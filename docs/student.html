@@ -22,6 +22,7 @@
       <li><a href="#starting-a-build">Starting a build</a></li>
       <li><a href="#placing-racks">Placing racks</a></li>
       <li><a href="#placing-equipment">Placing equipment</a></li>
+      <li class="toc-sub"><a href="#extended-badge">The Extended badge</a></li>
       <li><a href="#moving-and-removing">Moving and removing</a></li>
       <li><a href="#locking-equipment">Locking equipment</a></li>
       <li><a href="#reading-the-readouts">Reading the readouts</a></li>
@@ -67,7 +68,16 @@
   <li><strong>Drag a palette item</strong> onto either: a) a U slot in the rack-elevation pane (the highlighted band shows the footprint), or b) a rack in the overhead room (the elevation pane switches to that rack automatically — drop on a U slot from there).</li>
   <li>If the slot is free for the device's full U height, the drop succeeds and the device appears as a colored bar in the rack. If the slot is already used or doesn't have enough room, the highlight goes red and the drop is rejected.</li>
 </ol>
-<p>The catalog ships with realistic 1U/2U servers, 1G/10G/100G switches, 24–144 TB NAS units, 2–8 GPU pods, 3–10 kVA UPS units, and a couple of PDUs. See <a href="faculty.html#custom-catalog">Faculty Guide → Custom catalog</a> for how to add your own.</p>
+
+<h3 id="extended-badge">The Extended badge</h3>
+<p>At the very top of the palette is a pill labeled <strong>Extended</strong>. It controls a second tier of catalog items:</p>
+<ul>
+  <li><strong>White</strong> (default): only the generic teaching items are shown — 1U Eco / Standard / High-Density Server, 4U GPU Pod (4x / 8x), 2U / 3U / 4U NAS, 1G / 10G / 100G switches, 3 / 6 / 10 kVA UPS, two PDUs.</li>
+  <li><strong>Green</strong> (click to toggle): folds in 29 real-vendor items — Dell PowerEdge R650 / R660 / R750 / R760xa / XE9680; HPE ProLiant DL360 / DL380 Gen11 + Apollo 6500; Lenovo SR630 V3; Supermicro 1029U / 821GE; NVIDIA DGX H100; Cisco Catalyst 9300-48P + Nexus 93180YC-FX3; Arista 7050SX3 + 7060CX-32S; Juniper QFX5120; NetApp AFF C250; Pure FlashArray //X20; Dell PowerStore 500T; QNAP TS-h2490FU; APC Smart-UPS / Symmetra / AP8959 / AP8941; Eaton 9PX / ePDU; Raritan PX3. Vendor entries carry a green chip (<code>Dell</code>, <code>HPE</code>, <code>Cisco</code>, …) next to the name.</li>
+</ul>
+<p>The toggle persists across reloads (except on Firefox, which resets accessibility preferences on every reload). When you <em>place</em> a vendor device, its full spec is copied into the share code's custom catalog automatically — so a faculty member opening your build later sees the exact device even if they have Extended off, or are running from a USB stick where the vendor catalog can't load.</p>
+
+<p>See <a href="faculty.html#custom-catalog">Faculty Guide → Custom catalog</a> for how to add your own device (vendor not on the list, or a teaching-specific variant).</p>
 
 <h2 id="moving-and-removing">Moving and removing</h2>
 <p>To <strong>move</strong> a placed device, drag its colored bar to a new U slot — either in the same rack or in a different one (drag over a rack in the overhead view to switch the elevation pane, then drop on a U slot).</p>

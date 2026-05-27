@@ -23,6 +23,7 @@
       <li><a href="#load-order">Module load order</a></li>
       <li><a href="#namespace-and-iife">Namespace and IIFE convention</a></li>
       <li><a href="#data-module">data — catalog</a></li>
+      <li class="toc-sub"><a href="#csv-catalog">CSV at boot</a></li>
       <li><a href="#engine-module">engine — summarize / validate / heat</a></li>
       <li><a href="#room-module">room — state model</a></li>
       <li><a href="#encoding-module">encoding — share code</a></li>
@@ -63,14 +64,16 @@
   styles.css
   lz-string.min.js          (vendored from w:\ene)
   src\
-    data.js                 Hotrack.data
+    data.js                 Hotrack.data (catalog + CSV loader)
     engine.js               Hotrack.engine
     room.js                 Hotrack.room
     encoding.js             Hotrack.encoding
     scenarios.js            Hotrack.scenarios
     ui.js                   Hotrack.ui
     menu.js                 Hotrack.menu
-    app.js                  boot
+    app.js                  boot (also kicks off CSV fetch)
+  files\
+    catalog.csv             canonical equipment catalog (HTTP-loaded)
   images\
     ducky-small-canvas-clear-rack.png
   docs\
@@ -81,14 +84,14 @@
 <h2 id="load-order">Module load order</h2>
 <p>Classic <code>&lt;script&gt;</code> tags at end of <code>&lt;body&gt;</code>, in this order:</p>
 <pre><code>lz-string.min.js
-src/data.js     → Hotrack.data
+src/data.js     → Hotrack.data (catalog + loadCsvCatalog)
 src/engine.js   → Hotrack.engine
 src/room.js     → Hotrack.room
 src/encoding.js → Hotrack.encoding
 src/scenarios.js→ Hotrack.scenarios
-src/ui.js       → Hotrack.ui
+src/ui.js       → Hotrack.ui (subscribes to data.onCatalogLoad)
 src/menu.js     → Hotrack.menu
-src/app.js      (boots; reads Hotrack.menu.init, etc.)
+src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
 </code></pre>
 <p>Dependency direction is strict: <em>data → engine → room → encoding/scenarios → ui/menu → app</em>. Never let a lower module reach up. Encoding may reference <code>Hotrack.room.DEFAULTS</code> at module-load time; everything else is referenced lazily inside functions, so order changes within the same tier are usually safe.</p>
 
@@ -110,20 +113,30 @@ src/app.js      (boots; reads Hotrack.menu.init, etc.)
 <p><code>Hotrack.data</code> exports:</p>
 <ul>
   <li><code>CATEGORIES</code> — the seven canonical strings (<code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>other</code>).</li>
-  <li><code>BUILTIN_CATALOG</code> — array of generic teaching catalog entries (default tier). Each entry shape: <code>{ id, name, category, u, cost, watts, btu?, bwUpBps, bwDownBps, abilities[], vmCapacity?, gpuCount?, storageTB?, plugStyle?, runtimeMinAtLoad?, vendor?, model? }</code>. The <code>plugStyle</code> and <code>runtimeMinAtLoad</code> fields are reserved for backlog items E2/E3; <code>vendor</code>/<code>model</code> are populated on extended-tier entries.</li>
-  <li><code>mergeCatalog(builtin, custom, opts?)</code> — returns a single de-duplicated list. <code>opts.includeExtended</code> (default false) folds in the vendor-tier catalog from <code>Hotrack.catalogExtended.ENTRIES</code>. Custom always wins on id collision; extended sits between custom and built-in.</li>
-  <li><code>getEntry(id, customCatalog?)</code> — id lookup. Order: custom → built-in → extended. The fallthrough to extended is unconditional (independent of the "Extended Catalog" menu toggle) so a shared code that references a Dell R650 always resolves.</li>
+  <li><code>BUILTIN_CATALOG</code> — default-tier array. Embedded in <code>src/data.js</code> as the offline fallback; replaced in place by the CSV loader at boot. Each entry shape: <code>{ id, name, category, u, cost, watts, btu?, bwUpBps, bwDownBps, abilities[], vmCapacity?, gpuCount?, storageTB?, plugStyle?, runtimeMinAtLoad?, vendor?, model? }</code>.</li>
+  <li><code>EXTENDED_CATALOG</code> — extended-tier array. Starts empty; populated by the CSV loader at boot. Empty on <code>file://</code> where the fetch is blocked.</li>
+  <li><code>isBuiltin(id)</code> — boolean lookup against <code>BUILTIN_CATALOG</code>. Used by <code>room.placeDevice</code> to decide whether to auto-copy an entry into <code>state.customCatalog</code>.</li>
+  <li><code>loadCsvCatalog()</code> — async; fetches <code>files/catalog.csv</code>, parses with the in-house <code>parseCsv</code>, splits rows by the <code>tier</code> column, and replaces both arrays in place (so existing references stay valid). Returns a Promise resolving to <code>{defaults, extended}</code> counts, or <code>null</code> on failure. Called once from <code>app.js</code> after mount; safe to call again.</li>
+  <li><code>onCatalogLoad(fn)</code> — subscribe to be notified when the CSV finishes loading. <code>ui.mount</code> wires a callback that re-renders the palette so vendor entries appear when they arrive.</li>
+  <li><code>mergeCatalog(builtin, custom, opts?)</code> — returns a de-duplicated list. <code>opts.includeExtended</code> (default false) folds in <code>EXTENDED_CATALOG</code>. Custom always wins on id collision; extended sits between custom and built-in.</li>
+  <li><code>getEntry(id, customCatalog?)</code> — id lookup. Order: custom → built-in → extended. The fallthrough to extended is unconditional (independent of the palette badge) so a shared code that references a Dell R650 always resolves on HTTP; on <code>file://</code> with no CSV, it resolves from the auto-copied <code>customCatalog</code> entry in the payload.</li>
   <li><code>btuOf(entry)</code> — returns <code>entry.btu</code> if set, else <code>watts * 3.412</code>.</li>
 </ul>
 
-<h3>Dual-source: <code>files/catalog.csv</code> ↔ JS modules</h3>
-<p>The catalog has two synchronized representations:</p>
-<ul>
-  <li><strong><code>files/catalog.csv</code></strong> is the canonical human-editable source. Columns: <code>tier, id, name, category, u, cost_usd, watts, bw_up_bps, bw_down_bps, abilities, vm_capacity, gpu_count, storage_tb, plug_style, runtime_min_at_load, vendor, model</code>. The <code>abilities</code> column uses <code>|</code> as the in-cell separator (no CSV quoting needed). Two tiers: <code>default</code> (~20 generic teaching entries) and <code>extended</code> (~30 vendor-specific entries — Dell, HPE, Cisco, Arista, Juniper, NetApp, Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).</li>
-  <li><strong><code>src/data.js</code></strong> (<code>BUILTIN_CATALOG</code>, default tier) and <strong><code>src/catalog-extended.js</code></strong> (<code>ENTRIES</code>, extended tier) are the runtime sources. The app never reads the CSV at runtime because <code>fetch()</code> of a local file is blocked on <code>file://</code> in Chromium browsers — that would defeat the double-click-and-run deployment model.</li>
-</ul>
-<p>When you add or edit entries, update BOTH the CSV and the matching JS module. There is no regen script yet; sync is manual. The CSV is what faculty hand around for review or import into a spreadsheet for procurement comparisons; the JS modules are what the running app sees.</p>
-<p>The hamburger menu's <strong>Extended Catalog</strong> toggle gates whether the vendor tier appears in the palette. Persisted in <code>localStorage</code> as <code>hotrack.catalogExt</code>; cleared on Firefox reload like the other accessibility preferences.</p>
+<h3 id="csv-catalog">CSV at boot — <code>files/catalog.csv</code></h3>
+<p>The catalog has one canonical source — <code>files/catalog.csv</code> — and one embedded fallback (the default tier in <code>src/data.js</code>). At boot, <code>app.js</code> calls <code>Hotrack.data.loadCsvCatalog()</code> which does:</p>
+<pre><code>fetch('files/catalog.csv', { cache: 'no-cache' })
+  .then(r =&gt; r.text())
+  .then(parseCsv)               // → array of row objects
+  .then(rows =&gt; rows.map(rowToEntry).filter(byTier))
+  .then(replace BUILTIN_CATALOG and EXTENDED_CATALOG in place)
+  .then(fireLoad)               // → ui re-renders palette
+  .catch(warn + keep embedded)  // file://, offline, missing</code></pre>
+<p>CSV columns: <code>tier, id, name, category, u, cost_usd, watts, bw_up_bps, bw_down_bps, abilities, vm_capacity, gpu_count, storage_tb, plug_style, runtime_min_at_load, vendor, model</code>. The <code>abilities</code> column uses <code>|</code> as the in-cell separator (no CSV quoting needed). Two tiers: <code>default</code> (~19 generic teaching entries) and <code>extended</code> (29 vendor-specific entries — Dell, HPE, Cisco, Arista, Juniper, NetApp, Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).</p>
+<p>The CSV parser is intentionally minimal: no quoted-comma handling, no escaping. That works because our data values never contain commas. If you need a value with a comma (an unusual product name, say), either move the comma to a different position or rework the parser to handle quotes.</p>
+<p><strong>The vendor catalog requires HTTP.</strong> Under <code>file://</code> the fetch fails with CORS, the catch handler logs a console warning, and the embedded default-tier fallback stays in effect. <code>EXTENDED_CATALOG</code> stays empty. That is the intended graceful degradation. The primary deployment is <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a> where the fetch works; <code>file://</code> from a USB stick is supported but limited.</p>
+<p>Editing the catalog: open <code>files/catalog.csv</code> in Excel / Google Sheets / any text editor, change or add rows, save. No regen step is needed — the runtime reads the CSV directly. The embedded default-tier in <code>src/data.js</code> should mirror the <code>default</code> rows in the CSV; if you add or change a default-tier item, update both. Vendor-tier (extended) rows live ONLY in the CSV and do not need a JS counterpart.</p>
+<p>The palette's <strong>Extended</strong> badge (top of the equipment list) gates whether the vendor tier appears in the palette. White background = default-tier-only; green = vendor tier folded in. Persisted in <code>localStorage</code> as <code>hotrack.catalogExt</code>; cleared on Firefox reload like the other accessibility preferences.</p>
 
 <h2 id="engine-module">engine — pure summarize / validate / heat</h2>
 <p>All functions are pure (no DOM, no globals beyond <code>Hotrack.data</code>):</p>

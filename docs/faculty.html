@@ -25,6 +25,9 @@
       <li><a href="#allowed-categories">Allowed categories</a></li>
       <li><a href="#starter-equipment">Starter equipment and locks</a></li>
       <li><a href="#custom-catalog">Custom catalog</a></li>
+      <li class="toc-sub"><a href="#extended-tier">Extended (vendor) tier</a></li>
+      <li class="toc-sub"><a href="#custom-devices">In-app custom devices</a></li>
+      <li class="toc-sub"><a href="#auto-copy">Auto-copy on place</a></li>
       <li><a href="#reviewing-builds">Reviewing student builds</a></li>
       <li><a href="#grading-rubrics">Grading rubrics (future)</a></li>
       <li><a href="#mcp-server">MCP authoring server (future)</a></li>
@@ -91,13 +94,28 @@
 <p>Common patterns: lock a core switch so students can't accidentally take the network down; lock a starter UPS so they don't trade away resiliency for budget; lock a NAS that "production" depends on.</p>
 
 <h2 id="custom-catalog">Custom catalog</h2>
-<p>The built-in catalog is intentionally small and educationally-named (1U Standard Server, 4U GPU Pod, etc.). When you want vendor-specific gear or unusual specs, add a custom device:</p>
+<p>There are two ways to give students additional equipment beyond the default-tier built-ins:</p>
+<h3 id="extended-tier">Extended (vendor) tier — toggle on the palette</h3>
+<p>A pre-populated tier of 29 real-vendor items ships with the app: Dell PowerEdge R650 / R660 / R750 / R760xa / XE9680; HPE ProLiant DL360 / DL380 Gen11 + Apollo 6500; Lenovo SR630 V3; Supermicro 1029U / 821GE; NVIDIA DGX H100; Cisco Catalyst 9300-48P + Nexus 93180YC-FX3; Arista 7050SX3 + 7060CX-32S; Juniper QFX5120; NetApp AFF C250; Pure FlashArray //X20; Dell PowerStore 500T; QNAP TS-h2490FU; APC Smart-UPS / Symmetra / AP8959 / AP8941; Eaton 9PX / ePDU; Raritan PX3. Click the <strong>Extended</strong> pill at the top of the palette to fold them into the device list. Specs are educational approximations from public datasheets — round numbers for teaching clarity, not vendor-configurator-exact.</p>
+<p>The canonical source for this tier is <code>files/catalog.csv</code>. Edit it in Excel or any text editor to add or revise vendor entries; the runtime reads it at boot (under HTTP). Columns are documented in the <a href="maintainer.html#data-module">Maintainer Guide</a>. On <code>file://</code> the CSV can't be fetched, so file-mode students see only the default tier — distribute via the live URL to ensure everyone has access to the vendor list.</p>
+<h3 id="custom-devices">In-app custom devices</h3>
+<p>For one-off gear that isn't in the extended tier (or shouldn't be):</p>
 <ol>
   <li><strong>Hamburger → Add Custom Device</strong>.</li>
   <li>Fill in id (e.g. <code>poweredge-r650</code>), name, category, U size, cost, watts, uplink/downlink Gbps, VMs, GPUs, storage TB.</li>
-  <li>Click <em>Add</em>. The device appears in the palette under its category with a <em>custom</em> tag, ready to drag.</li>
+  <li>Click <em>Add</em>. The device appears in the palette under its category with an orange <em>custom</em> tag, ready to drag.</li>
 </ol>
-<p>The custom entry is stored on <code>state.customCatalog</code>, which is part of the share-code payload. When a student loads your code, the custom device comes along — they see it in their palette and any pre-placed instance you put in a rack works for them too. They can also add their own custom devices to the same payload; on round-trip, their additions plus yours are merged (collisions resolved by overwrite, most-recent wins).</p>
+<p>The custom entry is stored on <code>state.customCatalog</code>, which is part of the share-code payload. When a student loads your code, the custom device comes along — they see it in their palette and any pre-placed instance you put in a rack works for them too.</p>
+
+<h3 id="auto-copy">Auto-copy on place (the share-code mechanic)</h3>
+<p>When any non-default-tier device is <em>placed</em> in a rack — whether from the extended tier or a custom-added entry — Hotrack automatically copies its full spec into <code>state.customCatalog</code>. That means the entire share code carries everything a recipient needs to reproduce the build, even if they:</p>
+<ul>
+  <li>have the Extended pill turned off,</li>
+  <li>are running from a USB stick on <code>file://</code> where the vendor CSV can't load, or</li>
+  <li>are on an offline laptop that never fetched the catalog.</li>
+</ul>
+<p>This eliminates the "missing device" failure mode in shared codes. The trade-off: codes that use many vendor entries are larger than codes that stick to default-tier items, because each unique vendor spec rides verbatim. Typical 5-rack builds stay under 1 kB; very large builds (20+ racks, all-vendor) can hit 5–10 kB. Both fit comfortably in a URL hash in most chat tools.</p>
+
 <blockquote>
   <p>If two faculty distribute scenarios that both define a custom device with id <code>acme-r1</code> but different specs, the more-recently-loaded code wins on collision. Pick distinctive ids (vendor prefix + model) to avoid surprises.</p>
 </blockquote>
