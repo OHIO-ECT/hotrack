@@ -365,6 +365,24 @@
       }
     });
 
+    // Right-click on a device pops the Copy/Paste/Delete menu;
+    // right-click on an empty slot pops "Paste Here" when the clipboard
+    // has content. The browser's native menu is suppressed either way.
+    els.rackElev.addEventListener('contextmenu', function (ev) {
+      ev.preventDefault();
+      var dev = ev.target.closest('.hr-dev');
+      if (dev) {
+        showDeviceContextMenu(ev.clientX, ev.clientY,
+          dev.dataset.rackId, +dev.dataset.uStart);
+        return;
+      }
+      var slot = ev.target.closest('.hr-slot');
+      if (slot && deviceClipboard) {
+        showEmptySlotContextMenu(ev.clientX, ev.clientY,
+          slot.dataset.rackId, +slot.dataset.u);
+      }
+    });
+
     // palette drag-start
     els.paletteInner.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 0) return;
@@ -391,7 +409,25 @@
         if (redo()) ev.preventDefault();
         return;
       }
+      // Ctrl/Cmd+C = copy current selection (rack or device).
+      if (mod && (ev.key === 'c' || ev.key === 'C') && !ev.shiftKey) {
+        if (copySelection()) ev.preventDefault();
+        return;
+      }
+      // Ctrl/Cmd+V (standard paste) and Ctrl/Cmd+P (user request -
+      // overrides browser print) both paste the most-recent clipboard.
+      if (mod && (ev.key === 'v' || ev.key === 'V' || ev.key === 'p' || ev.key === 'P')) {
+        if (pasteFromClipboard()) ev.preventDefault();
+        return;
+      }
     });
+
+    // Track cursor position over the room so keyboard paste can target
+    // the tile under the cursor.
+    document.addEventListener('mousemove', function (ev) {
+      lastMouseX = ev.clientX;
+      lastMouseY = ev.clientY;
+    }, { passive: true });
 
     // window resize: refit
     window.addEventListener('resize', function () { renderRoom(); });
@@ -722,6 +758,7 @@
       var r = deps.room.findRack(state, rackId);
       if (r) {
         rackClipboard = JSON.parse(JSON.stringify(r));
+        lastClipboardKind = 'rack';
         toast('Rack copied.');
       }
       return;
@@ -782,6 +819,246 @@
     select({ kind: 'rack', rackId: newRack.id });
     renderRoom(); renderRack(); renderDetails();
     toast('Rack pasted.');
+  }
+
+  // ── device (in-rack) context menu ────────────────────────────────────
+
+  var deviceClipboard = null;          // { cid, locked }
+
+  function showDeviceContextMenu(x, y, rackId, uStart) {
+    closeRackContextMenu();
+    var r = deps.room.findRack(state, rackId);
+    if (!r) return;
+    var sl = r.slots[uStart];
+    if (!sl || !sl.cid) return;
+    var locked = !!sl.locked;
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML =
+      '<button data-ctx="copy-dev">Copy</button>' +
+      '<button data-ctx="paste-dev"' + (deviceClipboard ? '' : ' disabled') + '>Paste</button>' +
+      '<button data-ctx="delete-dev" class="hr-ctx-danger"' +
+        (locked ? ' disabled title="Unlock first"' : '') + '>Delete</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.left = Math.max(0, Math.min(vw - menu.offsetWidth - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b || b.disabled) return;
+      handleDeviceCtx(b.dataset.ctx, rackId, uStart);
+      closeRackContextMenu();
+    });
+    wireCtxClose(menu);
+    ctxMenuEl = menu;
+  }
+
+  function showEmptySlotContextMenu(x, y, rackId, u) {
+    closeRackContextMenu();
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML = '<button data-ctx="paste-here-dev">Paste Here</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.left = Math.max(0, Math.min(vw - menu.offsetWidth - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b) return;
+      if (b.dataset.ctx === 'paste-here-dev' && deviceClipboard) {
+        pasteDeviceAt(rackId, u);
+      }
+      closeRackContextMenu();
+    });
+    wireCtxClose(menu);
+    ctxMenuEl = menu;
+  }
+
+  // Shared close-on-outside-click + Escape wiring for any context menu.
+  function wireCtxClose(menu) {
+    ctxDocClose = function (ev) {
+      if (menu.contains(ev.target)) return;
+      closeRackContextMenu();
+    };
+    setTimeout(function () {
+      if (ctxDocClose) document.addEventListener('mousedown', ctxDocClose);
+    }, 0);
+    ctxEscClose = function (ev) { if (ev.key === 'Escape') closeRackContextMenu(); };
+    document.addEventListener('keydown', ctxEscClose);
+  }
+
+  function handleDeviceCtx(action, rackId, uStart) {
+    var r = deps.room.findRack(state, rackId);
+    var sl = r && r.slots[uStart];
+    if (!r || !sl || !sl.cid) return;
+    if (action === 'copy-dev') {
+      deviceClipboard = { cid: sl.cid, locked: !!sl.locked };
+      lastClipboardKind = 'device';
+      toast('Device copied.');
+      return;
+    }
+    if (action === 'paste-dev') {
+      if (!deviceClipboard) return;
+      var entry = deps.data.getEntry(deviceClipboard.cid, state.customCatalog);
+      if (!entry) { toast('Catalog entry missing for paste.'); return; }
+      var span = entry.u || 1;
+      var u = findEmptyContiguousSlot(r, span);
+      if (u == null) { toast('No free space for this device.'); return; }
+      var res = deps.room.placeDevice(state, rackId, u, entry,
+        { locked: deviceClipboard.locked });
+      if (res.ok) {
+        select({ kind: 'device', rackId: rackId, uStart: u });
+        renderRack(); renderDetails(); mutated();
+      } else if (res.reason === 'overlap') {
+        toast('Slot collision.');
+      }
+      return;
+    }
+    if (action === 'delete-dev') {
+      var rem = deps.room.removeDevice(state, rackId, uStart);
+      if (rem.ok) {
+        if (ui.selection.kind === 'device' &&
+            ui.selection.rackId === rackId &&
+            ui.selection.uStart === uStart) {
+          select({ kind: 'rack', rackId: rackId });
+        }
+        renderRack(); renderDetails(); mutated();
+      } else if (rem.reason === 'locked') {
+        toast('Device is locked; unlock first.');
+      }
+    }
+  }
+
+  function pasteDeviceAt(rackId, u) {
+    if (!deviceClipboard) return;
+    var entry = deps.data.getEntry(deviceClipboard.cid, state.customCatalog);
+    if (!entry) { toast('Catalog entry missing for paste.'); return; }
+    var res = deps.room.placeDevice(state, rackId, u, entry,
+      { locked: deviceClipboard.locked });
+    if (res.ok) {
+      select({ kind: 'device', rackId: rackId, uStart: u });
+      renderRack(); renderDetails(); mutated();
+    } else if (res.reason === 'overlap') {
+      toast('Not enough room here.');
+    }
+  }
+
+  function findEmptyContiguousSlot(rack, span) {
+    for (var u = 0; u + span <= rack.slots.length; u++) {
+      if (deps.room.slotsFree(rack, u, span)) return u;
+    }
+    return null;
+  }
+
+  // ── keyboard copy / paste ────────────────────────────────────────────
+  //
+  // Ctrl+C copies the current selection (rack or device). Ctrl+V (and
+  // Ctrl+P, per user spec) pastes whichever clipboard was filled most
+  // recently. Sets `lastClipboardKind` so the paste path knows which
+  // payload to use - both `rackClipboard` and `deviceClipboard` can
+  // hold content simultaneously without either kind shadowing the
+  // other.
+
+  var lastClipboardKind = null;        // 'rack' | 'device'
+  var lastMouseX = 0, lastMouseY = 0;  // tracked from document mousemove for cursor-targeted paste
+
+  function copySelection() {
+    if (ui.selection.kind === 'rack') {
+      var r = selectedRack();
+      if (!r) return false;
+      rackClipboard = JSON.parse(JSON.stringify(r));
+      lastClipboardKind = 'rack';
+      toast('Rack copied.');
+      return true;
+    }
+    if (ui.selection.kind === 'device') {
+      var rk = selectedRack();
+      var sl = rk && rk.slots[ui.selection.uStart];
+      if (!sl || !sl.cid) return false;
+      deviceClipboard = { cid: sl.cid, locked: !!sl.locked };
+      lastClipboardKind = 'device';
+      toast('Device copied.');
+      return true;
+    }
+    return false;
+  }
+
+  function pasteFromClipboard() {
+    if (lastClipboardKind === 'rack' && rackClipboard) return pasteRackFromKeyboard();
+    if (lastClipboardKind === 'device' && deviceClipboard) return pasteDeviceFromKeyboard();
+    // Fall back: try whichever clipboard has content.
+    if (rackClipboard) return pasteRackFromKeyboard();
+    if (deviceClipboard) return pasteDeviceFromKeyboard();
+    toast('Nothing to paste.');
+    return false;
+  }
+
+  function pasteRackFromKeyboard() {
+    // Prefer the tile under the cursor when the cursor is over the
+    // room. If that tile is occupied (or the cursor is elsewhere),
+    // fall back to nearest-empty adjacent to whatever's anchoring
+    // the user's attention (selected rack → first rack → first empty).
+    var cell = cellUnderCursor();
+    if (cell && deps.room.cellOccupied(state, cell.x, cell.y)) {
+      cell = findEmptyAdjacentCell([cell.x, cell.y]);
+    }
+    if (!cell) {
+      var anchor = null;
+      if (ui.selection.kind === 'rack' || ui.selection.kind === 'device') {
+        anchor = deps.room.findRack(state, ui.selection.rackId);
+      }
+      if (!anchor && state.racks.length) anchor = state.racks[0];
+      cell = anchor ? findEmptyAdjacentCell(anchor.gridCell) : findFirstEmptyCell();
+    }
+    if (!cell) { toast('No empty tile to paste into.'); return true; }
+    pasteRackAt(cell);
+    mutated();
+    return true;
+  }
+
+  // Returns the room cell under the current mouse cursor, or null if
+  // the cursor isn't currently over the room view.
+  function cellUnderCursor() {
+    if (!els.roomView) return null;
+    var rect = els.roomView.getBoundingClientRect();
+    if (lastMouseX < rect.left || lastMouseX > rect.right ||
+        lastMouseY < rect.top  || lastMouseY > rect.bottom) return null;
+    return pointToCell(lastMouseX, lastMouseY);
+  }
+
+  function pasteDeviceFromKeyboard() {
+    // Need a target rack. Use the currently-selected rack/device's
+    // rack, or fall back to the first rack in the room.
+    var rackId = null;
+    if (ui.selection.kind === 'rack' || ui.selection.kind === 'device') {
+      rackId = ui.selection.rackId;
+    } else if (state.racks.length) {
+      rackId = state.racks[0].id;
+    }
+    if (!rackId) { toast('No rack to paste into.'); return true; }
+    var r = deps.room.findRack(state, rackId);
+    if (!r) return true;
+    var entry = deps.data.getEntry(deviceClipboard.cid, state.customCatalog);
+    if (!entry) { toast('Catalog entry missing for paste.'); return true; }
+    var span = entry.u || 1;
+    var u = findEmptyContiguousSlot(r, span);
+    if (u == null) { toast('No free space for this device.'); return true; }
+    var res = deps.room.placeDevice(state, rackId, u, entry,
+      { locked: deviceClipboard.locked });
+    if (res.ok) {
+      select({ kind: 'device', rackId: rackId, uStart: u });
+      renderRack(); renderDetails(); mutated();
+    }
+    return true;
+  }
+
+  function findFirstEmptyCell() {
+    for (var y = 0; y < state.heightTiles; y++) {
+      for (var x = 0; x < state.widthTiles; x++) {
+        if (!deps.room.cellOccupied(state, x, y)) return { x: x, y: y };
+      }
+    }
+    return null;
   }
 
   function wireDivider(el, axis) {
@@ -1256,14 +1533,15 @@
     var s = ui.lastSummary;
     var fmtInt    = function (n) { return Math.round(n).toLocaleString(); };
     var fmtDollar = function (n) { return '$' + Math.round(n).toLocaleString(); };
+    // All three bars always render. Budget falls back to a "no cap"
+    // bar (`$X` only, muted fill) when the loaded state has no
+    // scenario-locked budget.
+    var budget = state.scenario && state.scenario.locked && state.scenario.locked.budgetUsd;
     var rows = [
       barRow('Power',   s.watts, s.powerCap,   'W',   fmtInt),
-      barRow('Cooling', s.btu,   s.coolingCap, 'BTU', fmtInt)
+      barRow('Cooling', s.btu,   s.coolingCap, 'BTU', fmtInt),
+      barRow('Budget',  s.cost,  budget != null ? budget : 0, '', fmtDollar, true)
     ];
-    var budget = state.scenario && state.scenario.locked && state.scenario.locked.budgetUsd;
-    if (budget != null) {
-      rows.push(barRow('Budget', s.cost, budget, '', fmtDollar, true));
-    }
     els.toolbarBars.innerHTML = rows.join('');
     // The legacy below-toolbar strip is no longer used; clear it so it
     // collapses via the `:empty { display: none }` rule.
@@ -1304,7 +1582,13 @@
   function barRow(label, used, cap, unit, fmt, pctOnly) {
     var pct = (cap > 0) ? Math.min(100, (used / cap) * 100) : 0;
     var level = headroomLevel(used, cap);
-    var rightTxt = fmt(used) + ' / ' + fmt(cap) + (pctOnly ? '' : (unit ? ' ' + unit : ''));
+    var rightTxt;
+    if (cap > 0) {
+      rightTxt = fmt(used) + ' / ' + fmt(cap) + (pctOnly ? '' : (unit ? ' ' + unit : ''));
+    } else {
+      // No cap set - just show the running value (muted fill).
+      rightTxt = fmt(used) + (pctOnly ? '' : (unit ? ' ' + unit : ''));
+    }
     return '<div class="hr-headroom-row hr-headroom-' + level + '">' +
              '<span class="hr-headroom-label">' + label + '</span>' +
              '<div class="hr-headroom-track">' +
@@ -1400,7 +1684,7 @@
                   'grid-row: span ' + span + '"' +
                   ' title="' + esc(describeEntry(e)) + (sl.locked ? ' (locked)' : '') + '">' +
                   lockedBadge +
-                  '<span class="hr-dev-u">U' + (u + 1) + '-U' + (u + span) + '</span>' +
+                  '<span class="hr-dev-u">U' + (u + 1) + (span > 1 ? '-U' + (u + span) : '') + '</span>' +
                   '<span class="hr-dev-name">' + esc(e.name) + '</span>' +
                   '<span class="hr-dev-watts">' + e.watts + 'W</span>' +
                   '</div>';

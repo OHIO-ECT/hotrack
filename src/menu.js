@@ -279,7 +279,7 @@
     var scenarioItems = buildScenarioFlyoutHtml();
     m.innerHTML = '' +
       '<a href="#" data-act="new">New Build</a>' +
-      '<a href="#" data-act="gen-code">Generate URL / Load State</a>' +
+      '<a href="#" data-act="gen-code">Generate URL/Load State</a>' +
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="scenariosgroup">Scenarios ▸</a>' +
         '<div id="hr-scenariosgroup" class="hr-flyout" role="menu">' +
@@ -365,7 +365,7 @@
         '<li>Grab the door symbol and drop it on any wall to move the entrance.</li>',
       '</ol>',
       '<h3>Saving + sharing</h3>',
-      '<p><b>Generate URL / Load State</b> packages your build into a code or a link, ',
+      '<p><b>Generate URL/Load State</b> packages your build into a code or a link, ',
       'and the same modal accepts a pasted code / URL to restore one. Faculty hand out URLs with a scenario locked in.</p>',
       '<h3>Scenarios</h3>',
       '<p>Pick one from <b>Scenario Library</b> to load a starter room with budget / cooling / ',
@@ -894,6 +894,7 @@
     return t || 'scenario';
   }
 
+
   // ── Builder DOM helpers ──────────────────────────────────────────────
 
   function el(tag, cls, txt) {
@@ -1023,16 +1024,18 @@
 
   function genCodeHtml(code, url) {
     return [
-      '<h2>Generate URL / Load State</h2>',
+      '<h2>Generate URL/Load State</h2>',
       '<p class="hr-muted">Hand this code to a student or paste the URL into a chat. ',
       'Long codes (over ~8000 chars) may break in some tools; paste the bare code there instead.</p>',
       '<label class="hr-field"><b>Name</b> <input id="hr-meta-name" placeholder="e.g. Doug B."></label>',
       '<label class="hr-field"><b>Lab</b>  <input id="hr-meta-lab"  placeholder="e.g. ITS-3450-W1"></label>',
-      '<label class="hr-field hr-field-block"><b>Code</b><textarea id="hr-code" readonly rows="5">' + esc(code) + '</textarea></label>',
       '<label class="hr-field hr-field-block"><b>URL</b><textarea id="hr-url" readonly rows="3">' + esc(url) + '</textarea></label>',
       '<div class="hr-modal-actions">',
-        '<button data-act="copy-code">Copy code</button>',
         '<button data-act="copy-url">Copy URL</button>',
+      '</div>',
+      '<label class="hr-field hr-field-block"><b>State Code</b><textarea id="hr-code" readonly rows="5">' + esc(code) + '</textarea></label>',
+      '<div class="hr-modal-actions">',
+        '<button data-act="copy-state-code">Copy State Code</button>',
       '</div>',
       // Load section - mirrors ENE's gen-import block: pasted code or URL
       // gets decoded + rehydrated + applied, replacing the current build.
@@ -1136,7 +1139,7 @@
       closeModal();
       return;
     }
-    if (act === 'copy-code') { copyTextarea('hr-code'); return; }
+    if (act === 'copy-state-code') { copyTextarea('hr-code'); return; }
     if (act === 'copy-url')  { copyTextarea('hr-url');  return; }
     if (act === 'scenariosgroup') {
       var grp = $('hr-scenariosgroup');

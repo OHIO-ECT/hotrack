@@ -3,7 +3,7 @@
  *
  * Each scenario carries three plain CSV columns of metadata (category,
  * name, description) plus an opaque LZ-compressed state_code - the same
- * format produced by the Generate URL / Load State modal. The code
+ * format produced by the Generate URL/Load State modal. The code
  * carries everything the student sees: room dims, pre-placed racks /
  * devices, custom catalog, and `state.scenario = { id, title, brief,
  * goalText, locked }`. The description column is faculty-facing prose
@@ -23,7 +23,7 @@
   // scenario state produced by the live editor. To regenerate one: build
   // the scenario in the app, set state.scenario.id + title + brief +
   // goalText + locked (so they ride in the code), then copy the code
-  // from the Generate URL / Load State modal.
+  // from the Generate URL/Load State modal.
   var LIBRARY = [
     {
       category: 'Introductory',
@@ -43,8 +43,8 @@
       category: 'Advanced',
       name: 'GPU-Crunch',
       description: 'Fit a 4-GPU pod inside an 18 kW power ceiling',
-      notes: '18 kW hard power cap and a custom 4U GPU pod is in the catalog. The room has plenty of cooling and budget headroom - the constraint is power. Students must fit at least 4 GPUs and 256 VM-equivalent compute under that ceiling.',
-      state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBVp2ZnJKAFgB00anQBaxCpFAQY8AOpRodeAAkVleAGNCkABzVj1eAAcA7iqPHdOqAG1QASwAmmHQFcyJBgHMzTwZBT2JkdExOACckZwQ4vwACAHEABQBVRMF04h0kEjQ-AHsogE9MAND4UMhBXSKfKABmG1MQC3zyKEobeHwLdLMAITMZMRMJkz6LABEiiwQRscmV+AJnHGcSZzQZBxBK3KKUQIKQAF14SoBhIs8EEihBAF9LkDJ7WRA3CsCGHSi9x0AAtiDgijoANZodxfMzzNBRRSdMatZ7wbYkHAYSAgNKZa6AhAg4j4KI7ABmmEEDHxiXhrkScTIbjQiWgBkSkMUwmIxSQOE4aAAHo9cQAxLaJfKJbFIHxZFIZMjShCMyjMOiJABqAFkGGgAI6eZxgAVoB6JHTHU5sixbYFxdmc7m857uoA'
+      notes: '18 kW hard power cap and a custom 4U GPU pod is in the catalog. The room has plenty of cooling and budget headroom - the constraint is power. A starter compute rack and a half-built GPU rack are in place; finish the job. Students must fit at least 4 GPUs and 256 VM-equivalent compute under that ceiling.',
+      state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBUbJn3IALNAB01AewBaxCpFAQY8AOpRodeAAkVleAGNCkABzVj1eAAcA7iqPH4AJygBtUAEsAJpjvRiAczvuAYTQcHCdmWDoAXXgZZxAAVyhTEB13TDILBmh4rOofBgEDEABfWFBEhRS0yBAyOzAsnLISD1LyqG0qjxq6huyGZtayhKgAZl1q2vrGgZaS4YqBCe6pvqa5tpHeZfTpyhz8JFDiyM3Ju0pffzcgkKd2COjap3bIZNSVnzMc-bYAD3mr06H3SmX60DyBSKmwq4y6uwav0Ox1OTx0OheIEmOnizQYXxyAkS8GQ6EwnDsSBcCGpPgABABxAAKAFU6QIWcQdEgSGgfAB7OwAT0wBOIi10-OaYxsyQsPPIHRs8HwFhZZgAQmYZBCTHqTCqLAARfkWBBanX6q3wAguHAuEguNCxEBiyUob68kBPAkBfnxBAkKACE4xDGyLGfb4MHR2AM6AAWxEdJBwGBqzLZATjCETxHw-jQADNMAIGJm6WZ+W46dSyO40HToAY6QBrRTCXz8o6cNB-IM1ABiDrpPLpaaQzXZjNZZFHCBrlGYdDpADUALIMNAAR3iLjARzQgbpOn5HvivLpFgdCepTZb7c7uH5OlbaG6oCrFjQdkUCp1srFEBxRAA'
     }
   ];
 
