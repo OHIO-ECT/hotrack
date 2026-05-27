@@ -390,6 +390,25 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   text-overflow: ellipsis;
 }
 .hr-readout-bad { color: var(--hr-err-fg); font-weight: 600; }
+/* Budget chip in the top readout (UI2). Shown only when the loaded
+   scenario has lockedConstraints.budgetUsd. Green = under, red = over. */
+.hr-budget-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hr-budget-under {
+  background: rgba(0, 200, 120, 0.18);
+  color: var(--hr-accent);
+  border: 1px solid var(--hr-accent);
+}
+.hr-budget-over {
+  background: rgba(255, 60, 60, 0.22);
+  color: var(--hr-err-fg);
+  border: 1px solid var(--hr-err-fg);
+}
 .hr-armed {
   font-size: 0.85rem; color: var(--hr-accent);
   font-style: italic;

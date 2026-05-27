@@ -1031,9 +1031,19 @@
   function renderTopReadout() {
     if (!ui.lastSummary) return;
     var s = ui.lastSummary;
+    var budget = state.scenario && state.scenario.locked && state.scenario.locked.budgetUsd;
     var parts = [];
     parts.push('Racks: ' + s.rackCount);
-    parts.push('$ ' + Math.round(s.cost).toLocaleString());
+    // Cost chip: when the loaded scenario locks a budget, show
+    // `$cost / $budget` in a green-or-red chip. Otherwise just $cost.
+    if (budget != null) {
+      var over = s.cost > budget;
+      var chipCls = 'hr-budget-chip ' + (over ? 'hr-budget-over' : 'hr-budget-under');
+      parts.push('<span class="' + chipCls + '">$' + Math.round(s.cost).toLocaleString() +
+                 ' / $' + budget.toLocaleString() + '</span>');
+    } else {
+      parts.push('$ ' + Math.round(s.cost).toLocaleString());
+    }
     parts.push(Math.round(s.watts) + ' / ' + s.powerCap + ' W');
     parts.push(Math.round(s.btu) + ' / ' + s.coolingCap + ' BTU');
     if (s.vmCapacity) parts.push(s.vmCapacity + ' VM');
@@ -1043,7 +1053,7 @@
     var classes = '';
     if (s.powerHeadroom < 0 || s.coolingHeadroom < 0) classes = ' hr-readout-bad';
     els.roomReadout.className = 'hr-readout' + classes;
-    els.roomReadout.textContent = parts.join('  ·  ');
+    els.roomReadout.innerHTML = parts.join('  ·  ');
   }
 
   function renderArmed() {

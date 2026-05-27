@@ -148,6 +148,13 @@
         message: 'Heat output ' + Math.round(rs.btu) + ' BTU/hr exceeds cooling ' +
           rs.coolingCap + '.' });
     }
+    var budget = room.scenario && room.scenario.locked && room.scenario.locked.budgetUsd;
+    if (budget != null && rs.cost > budget) {
+      out.push({ severity: 'error', code: 'ROOM_OVER_BUDGET',
+        location: { kind: 'room' },
+        message: 'Build costs $' + Math.round(rs.cost).toLocaleString() +
+          ' (budget $' + budget.toLocaleString() + ').' });
+    }
     if (rs.bwUpBps < 0 || rs.bwDownBps < 0) {
       out.push({ severity: 'warn', code: 'BW_NEG',
         location: { kind: 'room' },
