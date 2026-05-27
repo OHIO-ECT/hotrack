@@ -12,7 +12,7 @@ School of Emerging Communication Technologies (ECT), Ohio University.
 
 ## Try it
 
-Open <https://www.its.ohio.edu/tools/hotrack/> in any browser — that's
+Open <https://www.its.ohio.edu/tools/hotrack/> in any browser - that's
 the live deploy.
 
 Local copy works too: clone the directory and double-click `index.html`.
@@ -31,9 +31,9 @@ catalog needs HTTP to populate).
    real-vendor items (Dell, HPE, Cisco, Arista, Juniper, NetApp,
    Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).
 3. **Read the readouts**: cost, watts vs. cap, BTU vs. cooling cap, VMs,
-   GPUs, storage, aggregate uplink — top of the overhead pane.
+   GPUs, storage, aggregate uplink - top of the overhead pane.
    Red = over budget.
-4. **Watch the heat map** — each rack pushes BTU out its hot side; the
+4. **Watch the heat map** - each rack pushes BTU out its hot side; the
    gradient diffuses across room tiles. Concentrate too much heat in
    one zone and the cooling cap goes red.
 5. **Lock decisions** with the 🔒 toggle so they don't move while you
@@ -43,9 +43,9 @@ catalog needs HTTP to populate).
 
 ## Scenarios (in the hamburger menu)
 
-- **Budget Lab** — stand up a serviceable lab on $5,000.
-- **Heat Wave** — cooling has degraded to 40 kBTU/hr; sustain 30 VMs.
-- **GPU Crunch** — fit ≥ 4 GPUs and ≥ 256 VM-equivalent compute within
+- **Budget Lab** - stand up a serviceable lab on $5,000.
+- **Heat Wave** - cooling has degraded to 40 kBTU/hr; sustain 30 VMs.
+- **GPU Crunch** - fit ≥ 4 GPUs and ≥ 256 VM-equivalent compute within
   18 kW.
 
 Faculty can also distribute a custom starter state by exporting their
@@ -55,25 +55,25 @@ own share code (no library entry required).
 
 Full docs live in [`docs/`](docs/index.html):
 
-- **[docs/index.html](docs/index.html)** — landing page with role tiles.
-- **[docs/student.html](docs/student.html)** — how to use the three
+- **[docs/index.html](docs/index.html)** - landing page with role tiles.
+- **[docs/student.html](docs/student.html)** - how to use the three
   panes, drag/drop, lock, the heat map, share codes, keyboard shortcuts.
-- **[docs/faculty.html](docs/faculty.html)** — teaching uses, scenario
+- **[docs/faculty.html](docs/faculty.html)** - teaching uses, scenario
   authoring, locked constraints, allowed categories, starter equipment
   & locks, custom catalog, reviewing student builds.
-- **[docs/maintainer.html](docs/maintainer.html)** — `file://` constraint
+- **[docs/maintainer.html](docs/maintainer.html)** - `file://` constraint
   vs. HTTP, module boundaries, share-code schema, heat-diffusion
   algorithm, the CSV-at-boot catalog loader, Firefox-reset invariant,
   verification harness.
 
 ## Project files
 
-- [`CLAUDE.md`](CLAUDE.md) — non-obvious things a Claude agent needs to
+- [`CLAUDE.md`](CLAUDE.md) - non-obvious things a Claude agent needs to
   know before touching the code (invariants, UX decisions, theme
   specificity gotcha, verification harness).
-- [`TODO.md`](TODO.md) — ranked feature backlog (Remaining / Deferred /
+- [`TODO.md`](TODO.md) - ranked feature backlog (Remaining / Deferred /
   Done). 26 done · 16 remaining · 3 deferred.
-- [`files/catalog.csv`](files/catalog.csv) — canonical equipment
+- [`files/catalog.csv`](files/catalog.csv) - canonical equipment
   catalog. Fetched at boot under HTTP. Edit in Excel or any text editor.
 
 ## Architecture (one-paragraph)

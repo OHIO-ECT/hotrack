@@ -2,7 +2,7 @@
  * Hotrack catalog: device categories and the equipment list.
  *
  * Architecture: `files/catalog.csv` is the canonical source. The runtime
- * fetches it at boot (HTTP — the primary deployment is
+ * fetches it at boot (HTTP - the primary deployment is
  * https://www.its.ohio.edu/tools/hotrack). On success the parsed CSV
  * replaces both BUILTIN_CATALOG (default tier) and EXTENDED_CATALOG
  * (vendor tier) in place. Subscribers registered via onCatalogLoad get
@@ -209,11 +209,11 @@
         return info;
       })
       .catch(function (err) {
-        // file:// CORS, offline, missing CSV — keep the embedded fallback.
+        // file:// CORS, offline, missing CSV - keep the embedded fallback.
         if (typeof console !== 'undefined' && console.warn) {
           console.warn('[hotrack] catalog.csv load failed (' +
             (err && err.message ? err.message : 'unknown') +
-            ') — using embedded default-tier fallback.');
+            ') - using embedded default-tier fallback.');
         }
         return null;
       });

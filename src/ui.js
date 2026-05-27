@@ -421,7 +421,7 @@
     if (e.gpuCount)   parts.push(e.gpuCount + ' GPU');
     if (e.storageTB)  parts.push(e.storageTB + ' TB');
     if (e.bwUpBps)    parts.push(prettyBps(e.bwUpBps));
-    return e.name + ' — ' + parts.join(', ');
+    return e.name + ' - ' + parts.join(', ');
   }
 
   function prettyBps(b) {
@@ -691,7 +691,7 @@
                   'grid-row: span ' + span + '"' +
                   ' title="' + esc(describeEntry(e)) + (sl.locked ? ' (locked)' : '') + '">' +
                   lockedBadge +
-                  '<span class="hr-dev-u">U' + (u + 1) + '–U' + (u + span) + '</span>' +
+                  '<span class="hr-dev-u">U' + (u + 1) + '-U' + (u + span) + '</span>' +
                   '<span class="hr-dev-name">' + esc(e.name) + '</span>' +
                   '<span class="hr-dev-watts">' + e.watts + 'W</span>' +
                   '</div>';
@@ -847,7 +847,7 @@
         if (a === 'remove-device') {
           if (ui.selection.kind !== 'device') return;
           var res = deps.room.removeDevice(state, ui.selection.rackId, ui.selection.uStart);
-          if (!res.ok && res.reason === 'locked') { toast('Device is locked — unlock first.'); return; }
+          if (!res.ok && res.reason === 'locked') { toast('Device is locked - unlock first.'); return; }
           select({ kind: 'rack', rackId: ui.selection.rackId });
           renderRack(); renderDetails(); mutated();
         }
@@ -900,7 +900,7 @@
   function removeSelected() {
     if (ui.selection.kind === 'device') {
       var res = deps.room.removeDevice(state, ui.selection.rackId, ui.selection.uStart);
-      if (!res.ok && res.reason === 'locked') { toast('Device is locked — unlock first.'); return; }
+      if (!res.ok && res.reason === 'locked') { toast('Device is locked - unlock first.'); return; }
       select({ kind: 'rack', rackId: ui.selection.rackId });
       renderRack(); renderDetails(); mutated();
     } else if (ui.selection.kind === 'rack') {
@@ -1023,7 +1023,7 @@
     var r = deps.room.findRack(state, rackId);
     if (!r) return;
     // Ignore the source device itself when checking overlap, but only when
-    // dragging within the same rack — across racks, the source slot is not
+    // dragging within the same rack - across racks, the source slot is not
     // even in `r.slots`, so this is harmless when null.
     var exceptId = null;
     if (ui.drag && ui.drag.kind === 'device' && ui.drag.fromRackId === rackId) {

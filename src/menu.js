@@ -158,7 +158,7 @@
     return [
       '<img class="hr-modal-logo" src="images/ducky-small-canvas-clear-rack.png" alt="">',
       '<h2>About Hotrack</h2>',
-      '<p><b>Hotrack</b> — a data-center build sandbox for teaching ',
+      '<p><b>Hotrack</b> - a data-center build sandbox for teaching ',
       'opportunity cost in rack and room design.</p>',
       '<h3>Author</h3>',
       '<p>Dr. Douglas R. Bowie<br>',
@@ -214,7 +214,7 @@
       '<h2>Edit Room</h2>',
       st.scenario ?
         '<p class="hr-muted">Scenario: <b>' + esc(NS.scenarios.getMeta(st.scenario.id).title) +
-        '</b> — locked fields are read-only.</p>' : '',
+        '</b> - locked fields are read-only.</p>' : '',
       '<label class="hr-field"><b>Width (tiles)</b>  <input type="number" min="2" max="80" id="hr-room-w" value="' + st.widthTiles + '"></label>',
       '<label class="hr-field"><b>Height (tiles)</b> <input type="number" min="2" max="80" id="hr-room-h" value="' + st.heightTiles + '"></label>',
       '<label class="hr-field"><b>Tile size (ft)</b> <input type="number" min="1" max="6" step="0.5" id="hr-room-tf" value="' + st.tileFeet + '"></label>',

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ECT Hotrack — Student Guide</title>
+<title>ECT Hotrack - Student Guide</title>
 <link rel="stylesheet" href="docs.css">
 <link rel="icon" href="../images/ducky-small-canvas-clear-rack.png">
 </head>
@@ -42,15 +42,15 @@
 <h2 id="the-three-panes">The three panes</h2>
 <p>Hotrack uses a Wireshark-style three-pane layout:</p>
 <ul>
-  <li><strong>Top pane — overhead room.</strong> The whole room from above on a tile grid. Each rack appears as a small box at its grid cell, labeled <code>R1</code>, <code>R2</code>, and so on. A blue strip on one edge of each rack marks the cold side; the opposite edge is the hot side. The heat-diffusion overlay blooms outward from each rack's hot side.</li>
-  <li><strong>Lower-left pane — rack elevation.</strong> A vertical strip showing all U slots of the currently selected rack (U1 at the bottom, U48 at the top). Placed devices appear as colored bars sized by U height. Toggle between <strong>Front</strong> and <strong>Back</strong> with the buttons in the toolbar.</li>
-  <li><strong>Lower-right pane — details.</strong> Context-sensitive. With nothing selected: shows the whole-room readout (size, power, cooling, cost, total racks/devices, scenario goal). With a rack selected: shows that rack's totals and editable label / rack-U / max-watts. With a device selected: shows the device specs and a Lock / Remove action row.</li>
+  <li><strong>Top pane - overhead room.</strong> The whole room from above on a tile grid. Each rack appears as a small box at its grid cell, labeled <code>R1</code>, <code>R2</code>, and so on. A blue strip on one edge of each rack marks the cold side; the opposite edge is the hot side. The heat-diffusion overlay blooms outward from each rack's hot side.</li>
+  <li><strong>Lower-left pane - rack elevation.</strong> A vertical strip showing all U slots of the currently selected rack (U1 at the bottom, U48 at the top). Placed devices appear as colored bars sized by U height. Toggle between <strong>Front</strong> and <strong>Back</strong> with the buttons in the toolbar.</li>
+  <li><strong>Lower-right pane - details.</strong> Context-sensitive. With nothing selected: shows the whole-room readout (size, power, cooling, cost, total racks/devices, scenario goal). With a rack selected: shows that rack's totals and editable label / rack-U / max-watts. With a device selected: shows the device specs and a Lock / Remove action row.</li>
 </ul>
 <p>A thin <strong>Equipment</strong> palette lives on the left edge, collapsed by default. Hover it (or any other dock interaction) to expand and see all available device categories.</p>
 
 <h2 id="starting-a-build">Starting a build</h2>
 <p>Open <code>index.html</code>. A fresh room is 30 × 14 tiles (60 × 28 ft if the default 2-ft tile is in effect) with 30,000 W of power and 60,000 BTU/hr of cooling. The overhead view is empty except for the room outline and the south-wall door symbol.</p>
-<p>To pick up where someone left off, paste a share code instead — see <a href="#share-codes">Share codes</a>.</p>
+<p>To pick up where someone left off, paste a share code instead - see <a href="#share-codes">Share codes</a>.</p>
 
 <h2 id="placing-racks">Placing racks</h2>
 <ol>
@@ -65,22 +65,22 @@
 <p>Drag a device from the left-edge palette into a U slot on the rack-elevation pane.</p>
 <ol>
   <li>Hover the palette tab on the far left to expand the equipment list. Items are grouped by category: <em>Servers</em>, <em>Switches</em>, <em>Storage</em>, <em>GPU</em>, <em>UPS</em>, <em>PDU</em>, <em>Other</em>. Each row shows the U height badge, the name, and the wattage.</li>
-  <li><strong>Drag a palette item</strong> onto either: a) a U slot in the rack-elevation pane (the highlighted band shows the footprint), or b) a rack in the overhead room (the elevation pane switches to that rack automatically — drop on a U slot from there).</li>
+  <li><strong>Drag a palette item</strong> onto either: a) a U slot in the rack-elevation pane (the highlighted band shows the footprint), or b) a rack in the overhead room (the elevation pane switches to that rack automatically - drop on a U slot from there).</li>
   <li>If the slot is free for the device's full U height, the drop succeeds and the device appears as a colored bar in the rack. If the slot is already used or doesn't have enough room, the highlight goes red and the drop is rejected.</li>
 </ol>
 
 <h3 id="extended-badge">The Extended badge</h3>
 <p>At the very top of the palette is a pill labeled <strong>Extended</strong>. It controls a second tier of catalog items:</p>
 <ul>
-  <li><strong>White</strong> (default): only the generic teaching items are shown — 1U Eco / Standard / High-Density Server, 4U GPU Pod (4x / 8x), 2U / 3U / 4U NAS, 1G / 10G / 100G switches, 3 / 6 / 10 kVA UPS, two PDUs.</li>
-  <li><strong>Green</strong> (click to toggle): folds in 29 real-vendor items — Dell PowerEdge R650 / R660 / R750 / R760xa / XE9680; HPE ProLiant DL360 / DL380 Gen11 + Apollo 6500; Lenovo SR630 V3; Supermicro 1029U / 821GE; NVIDIA DGX H100; Cisco Catalyst 9300-48P + Nexus 93180YC-FX3; Arista 7050SX3 + 7060CX-32S; Juniper QFX5120; NetApp AFF C250; Pure FlashArray //X20; Dell PowerStore 500T; QNAP TS-h2490FU; APC Smart-UPS / Symmetra / AP8959 / AP8941; Eaton 9PX / ePDU; Raritan PX3. Vendor entries carry a green chip (<code>Dell</code>, <code>HPE</code>, <code>Cisco</code>, …) next to the name.</li>
+  <li><strong>White</strong> (default): only the generic teaching items are shown - 1U Eco / Standard / High-Density Server, 4U GPU Pod (4x / 8x), 2U / 3U / 4U NAS, 1G / 10G / 100G switches, 3 / 6 / 10 kVA UPS, two PDUs.</li>
+  <li><strong>Green</strong> (click to toggle): folds in 29 real-vendor items - Dell PowerEdge R650 / R660 / R750 / R760xa / XE9680; HPE ProLiant DL360 / DL380 Gen11 + Apollo 6500; Lenovo SR630 V3; Supermicro 1029U / 821GE; NVIDIA DGX H100; Cisco Catalyst 9300-48P + Nexus 93180YC-FX3; Arista 7050SX3 + 7060CX-32S; Juniper QFX5120; NetApp AFF C250; Pure FlashArray //X20; Dell PowerStore 500T; QNAP TS-h2490FU; APC Smart-UPS / Symmetra / AP8959 / AP8941; Eaton 9PX / ePDU; Raritan PX3. Vendor entries carry a green chip (<code>Dell</code>, <code>HPE</code>, <code>Cisco</code>, …) next to the name.</li>
 </ul>
-<p>The toggle persists across reloads (except on Firefox, which resets accessibility preferences on every reload). When you <em>place</em> a vendor device, its full spec is copied into the share code's custom catalog automatically — so a faculty member opening your build later sees the exact device even if they have Extended off, or are running from a USB stick where the vendor catalog can't load.</p>
+<p>The toggle persists across reloads (except on Firefox, which resets accessibility preferences on every reload). When you <em>place</em> a vendor device, its full spec is copied into the share code's custom catalog automatically - so a faculty member opening your build later sees the exact device even if they have Extended off, or are running from a USB stick where the vendor catalog can't load.</p>
 
 <p>See <a href="faculty.html#custom-catalog">Faculty Guide → Custom catalog</a> for how to add your own device (vendor not on the list, or a teaching-specific variant).</p>
 
 <h2 id="moving-and-removing">Moving and removing</h2>
-<p>To <strong>move</strong> a placed device, drag its colored bar to a new U slot — either in the same rack or in a different one (drag over a rack in the overhead view to switch the elevation pane, then drop on a U slot).</p>
+<p>To <strong>move</strong> a placed device, drag its colored bar to a new U slot - either in the same rack or in a different one (drag over a rack in the overhead view to switch the elevation pane, then drop on a U slot).</p>
 <p>To <strong>remove</strong> a device, select it and click <strong>Remove device</strong> in the details pane, or just press the <strong>Delete</strong> key.</p>
 
 <h2 id="locking-equipment">Locking equipment</h2>
@@ -91,7 +91,7 @@
   <li>A 🔒 badge appears next to the device name, the rack-elevation bar gets a marigold left border, and the <em>Remove device</em> button greys out.</li>
   <li>Click <strong>Unlock</strong> to release the lock.</li>
 </ol>
-<p>The lock state rides inside the share code, so a shared build preserves which devices were locked. Faculty often hand out scenarios with a few devices already locked — see <a href="faculty.html#authoring">Faculty Guide</a>.</p>
+<p>The lock state rides inside the share code, so a shared build preserves which devices were locked. Faculty often hand out scenarios with a few devices already locked - see <a href="faculty.html#authoring">Faculty Guide</a>.</p>
 
 <h2 id="reading-the-readouts">Reading the readouts</h2>
 <p>Three readouts always reflect the current state:</p>
@@ -112,46 +112,46 @@
 <p>Both the overhead room and the rack elevation pane can be zoomed independently. Each toolbar has <strong>−</strong> / <strong>Fit</strong> / <strong>+</strong> buttons, and the scroll wheel over the pane zooms too. <em>Shift</em>+wheel on the rack pane falls through to native scrolling.</p>
 <p>The two dividers between panes are draggable:</p>
 <ul>
-  <li>The thin horizontal strip between the top (overhead) and bottom (rack + details) panes — drag up or down to give one half more space.</li>
-  <li>The thin vertical strip between the rack-elevation and details panes — drag left or right to widen one at the expense of the other.</li>
+  <li>The thin horizontal strip between the top (overhead) and bottom (rack + details) panes - drag up or down to give one half more space.</li>
+  <li>The thin vertical strip between the rack-elevation and details panes - drag left or right to widen one at the expense of the other.</li>
 </ul>
 <p>Both dividers clamp at 15 % / 85 % so no pane disappears.</p>
 
 <h2 id="scenarios">Scenarios</h2>
 <p>The hamburger menu has a <strong>Scenario library</strong> entry that pops out to the left, showing the built-in scenarios. Pick one to start that build:</p>
 <ul>
-  <li><strong>Budget Lab</strong> — stand up a serviceable lab on $5,000. Categories are restricted to server / switch / NAS / PDU.</li>
-  <li><strong>Heat Wave</strong> — cooling has been degraded to 40,000 BTU/hr. Sustain 30 VMs without tripping the cooling cap. Starts with a pre-placed rack of 4 servers + a 10 G switch.</li>
-  <li><strong>GPU Crunch</strong> — fit ≥ 4 GPUs and ≥ 256 VM-equivalent compute within 18,000 W. Custom-catalog GPU box included.</li>
+  <li><strong>Budget Lab</strong> - stand up a serviceable lab on $5,000. Categories are restricted to server / switch / NAS / PDU.</li>
+  <li><strong>Heat Wave</strong> - cooling has been degraded to 40,000 BTU/hr. Sustain 30 VMs without tripping the cooling cap. Starts with a pre-placed rack of 4 servers + a 10 G switch.</li>
+  <li><strong>GPU Crunch</strong> - fit ≥ 4 GPUs and ≥ 256 VM-equivalent compute within 18,000 W. Custom-catalog GPU box included.</li>
 </ul>
 <p>A scenario's locked constraints (cooling cap, power cap, budget, allowed categories) are applied on load and shown in the details pane's <em>Scenario</em> section. Locked fields are read-only when you open <em>Edit Room</em>.</p>
 
 <h2 id="share-codes">Share codes</h2>
-<p>Any build can be exported as a compact code that captures the entire state — room dimensions, budgets, every placed rack and device, custom catalog entries, scenario id and its locked snapshot.</p>
+<p>Any build can be exported as a compact code that captures the entire state - room dimensions, budgets, every placed rack and device, custom catalog entries, scenario id and its locked snapshot.</p>
 <ul>
   <li><strong>Hamburger → Generate code</strong>. The modal shows a paste-able code and a URL with the code in the <code>#</code> fragment. Optional Name and Lab fields embed labelling metadata. Click <em>Copy code</em> or <em>Copy URL</em>.</li>
-  <li><strong>Hamburger → Load code</strong>. Paste either the bare code or a full URL containing a code. Click <em>Load</em> — the build replaces the current state.</li>
-  <li>Codes are typically 200–2,000 characters. Very large builds can exceed ~8,000 characters, at which point some chat tools mangle the URL form — paste the bare code there instead.</li>
+  <li><strong>Hamburger → Load code</strong>. Paste either the bare code or a full URL containing a code. Click <em>Load</em> - the build replaces the current state.</li>
+  <li>Codes are typically 200-2,000 characters. Very large builds can exceed ~8,000 characters, at which point some chat tools mangle the URL form - paste the bare code there instead.</li>
 </ul>
-<p>Faculty hand out scenario codes; students hand back finished build codes for review. The faculty side may also distribute a starter code with some devices locked — those locks are honoured on reload.</p>
+<p>Faculty hand out scenario codes; students hand back finished build codes for review. The faculty side may also distribute a starter code with some devices locked - those locks are honoured on reload.</p>
 
 <h2 id="editing-the-room">Editing the room</h2>
 <p><strong>Hamburger → Edit Room</strong> opens a dialog with the room's width, height, tile size, cooling cap, and power cap. Changing the width or height drops any racks whose cells fall outside the new bounds. If a scenario is loaded, the fields it locked (cooling and/or power) are read-only.</p>
 
 <h2 id="accessibility">Accessibility</h2>
 <ul>
-  <li><strong>Dark Mode</strong> — hamburger → Dark Mode cycles through Auto (follows OS), Dark, and Light. The state pill on the right of the row shows the current choice.</li>
-  <li><strong>High-Visibility Mode</strong> — hamburger → High-Visibility Mode. Bumps the base font size and weight and increases contrast.</li>
+  <li><strong>Dark Mode</strong> - hamburger → Dark Mode cycles through Auto (follows OS), Dark, and Light. The state pill on the right of the row shows the current choice.</li>
+  <li><strong>High-Visibility Mode</strong> - hamburger → High-Visibility Mode. Bumps the base font size and weight and increases contrast.</li>
   <li>Both preferences persist via localStorage. (Firefox is the exception: it resets them on reload by design.)</li>
 </ul>
 
 <h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
 <ul>
-  <li><strong>R</strong> — rotate the selected rack one quarter-turn (N → E → S → W → N).</li>
-  <li><strong>Delete</strong> / <strong>Backspace</strong> — remove the selected device (or rack, with confirmation).</li>
-  <li><strong>Esc</strong> — cancel any in-progress drag and close any open menu or modal.</li>
-  <li><strong>Wheel</strong> over the overhead room — zoom in/out.</li>
-  <li><strong>Wheel</strong> over the rack-elevation pane — zoom in/out (use Shift+wheel for native scroll).</li>
+  <li><strong>R</strong> - rotate the selected rack one quarter-turn (N → E → S → W → N).</li>
+  <li><strong>Delete</strong> / <strong>Backspace</strong> - remove the selected device (or rack, with confirmation).</li>
+  <li><strong>Esc</strong> - cancel any in-progress drag and close any open menu or modal.</li>
+  <li><strong>Wheel</strong> over the overhead room - zoom in/out.</li>
+  <li><strong>Wheel</strong> over the rack-elevation pane - zoom in/out (use Shift+wheel for native scroll).</li>
 </ul>
 
 </main>

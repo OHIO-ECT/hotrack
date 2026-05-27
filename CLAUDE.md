@@ -1,4 +1,4 @@
-# Hotrack — Project Notes for Claude
+# Hotrack - Project Notes for Claude
 
 A client-side rack / data-center build simulator for university students.
 Teaches **opportunity cost** through limited cost / space / power / cooling
@@ -15,7 +15,7 @@ See [TODO.md](TODO.md) for the ranked feature backlog (Remaining / Deferred
 - **Must work from `file://`.** Faculty and students double-click
   `index.html` from a USB stick / network share. This rules out:
   - `<script type="module">` and any ES-module syntax (CORS blocks them
-    under `file://`). Use IIFEs attaching to `window.Hotrack` — same
+    under `file://`). Use IIFEs attaching to `window.Hotrack` - same
     pattern as hostbound/subatlas.
   - Any build step. The source files ARE the deployed app.
   - HTTP fetches between scripts. Everything ships in the directory.
@@ -44,7 +44,7 @@ src/app.js                          # boot wiring (also kicks off CSV fetch)
 Dependency direction is strict: data → engine → room → encoding/scenarios
 → ui/menu → app. Never let a lower module reach up.
 
-## Catalog — dual source (CSV + JS)
+## Catalog - dual source (CSV + JS)
 
 The equipment catalog has two synchronized representations:
 
@@ -54,18 +54,18 @@ The equipment catalog has two synchronized representations:
   storage_tb,plug_style,runtime_min_at_load,vendor,model`. The
   `abilities` column uses `|` as the separator (no quoting needed).
   Two tiers: `default` (~20 generic teaching entries) and `extended`
-  (~30 vendor-specific entries — Dell, HPE, Cisco, Arista, Juniper,
+  (~30 vendor-specific entries - Dell, HPE, Cisco, Arista, Juniper,
   NetApp, Pure, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).
 - **`src/data.js`** (`BUILTIN_CATALOG`, default tier) and
   **`src/catalog-extended.js`** (`ENTRIES`, extended tier) are the
   runtime sources. They mirror the CSV. The runtime never reads the
   CSV because `fetch()` of a local file is blocked on `file://` in
-  Chromium browsers — that would defeat the "double-click and run"
+  Chromium browsers - that would defeat the "double-click and run"
   deployment.
 
 **When you add or edit entries, update BOTH the CSV and the matching JS
 module.** No regen script exists yet; manual sync. The two are tested
-against each other only by eyeball — there's room here for a future
+against each other only by eyeball - there's room here for a future
 `tools/csv-check.py` that diffs the two and fails CI if they drift.
 
 `Hotrack.data.getEntry(id, customCatalog)` falls through to the
@@ -87,7 +87,7 @@ R650 still resolves the device. The toggle only gates palette display.
 
 2. **Firefox reset rule.** `menu.resetFFDefaults` clears only
    `hotrack.theme` and `hotrack.hivis`. **It must never touch
-   `location.hash`** — `encoding.applyHashIfPresent()` runs AFTER the
+   `location.hash`** - `encoding.applyHashIfPresent()` runs AFTER the
    reset so URL-fragment loads survive. Don't add `location.hash = ''`
    anywhere in boot.
 
@@ -108,7 +108,7 @@ Don't reverse these without asking:
   School text. Logo is the project ducky at 36 px (not the Ohio U primary
   logo). Subtitle is "Rack & Data Center Simulator" (no hyphen, no
   "opportunity cost" tagline).
-- **Hide Header is gone** — not just the option, the entire feature.
+- **Hide Header is gone** - not just the option, the entire feature.
   Don't reintroduce `hr-no-header`, the restore pill, or
   `hotrack.noheader` localStorage.
 - **Dark Mode cycles ENE-style** (`Auto → Dark → Light → Auto`) on a
@@ -170,7 +170,7 @@ Share-code payload (pre-compression):
 ## Verification harness (this session)
 
 PowerShell + headless Edge via Chrome DevTools Protocol. The helper script
-lives at `$env:TEMP\hotrack-smoke\cdp.ps1` (regenerate if missing — it's
+lives at `$env:TEMP\hotrack-smoke\cdp.ps1` (regenerate if missing - it's
 not in the repo, it's a session-only artifact). Pattern:
 
 ```powershell
@@ -197,14 +197,14 @@ first launch.
   include a screenshot. They scan images faster than text.
 - `TodoWrite` reminders fire often. Use it for genuinely multi-step
   work; skip it for tightly-scoped single-feature edits.
-- Don't bundle unrequested cleanups into a fix — they pile up and slow
+- Don't bundle unrequested cleanups into a fix - they pile up and slow
   review.
 
 ## Outstanding big-ticket work (also in TODO.md)
 
-- **D1** — Documentation site at `docs/` in ENE's shape (`index.html`,
+- **D1** - Documentation site at `docs/` in ENE's shape (`index.html`,
   `student.html`, `faculty.html`, `maintainer.html`, `docs.css`).
-- **MCP1** — Faculty assignment-authoring MCP server at
+- **MCP1** - Faculty assignment-authoring MCP server at
   `mcp/hotrack-assign/`. Thin Node wrapper around the already-DOM-free
   `engine.js` / `room.js` / `encoding.js` (add a CommonJS shim). Tools:
   `make_scenario`, `validate_scenario`, `list_solutions`. Stdio

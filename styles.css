@@ -1,5 +1,5 @@
 /* ============================================================
-   Hotrack — local styles. Pairs with ../iz.css for the ECT
+   Hotrack - local styles. Pairs with ../iz.css for the ECT
    header. Defines the three-pane layout, palette, heat map,
    rack elevation, details pane, menu submenus, modals, toasts,
    and dark/light/auto + high-visibility themes.
@@ -105,7 +105,7 @@ body {
   overflow: hidden;
 }
 
-/* iz.css already styles .ect-header — we add dark-mode tweaks and a hide affordance */
+/* iz.css already styles .ect-header - we add dark-mode tweaks and a hide affordance */
 .ect-header {
   background: var(--hr-surface);
   flex: 0 0 auto;
@@ -149,7 +149,7 @@ html[data-theme="dark"] .ect-hamburger-btn:hover {
 
 /* ── menu / submenu styling override (iz.css base + our submenu) ─ */
 
-/* ─── Hamburger menu — ENE-style light surface theme ───────────────────
+/* ─── Hamburger menu - ENE-style light surface theme ───────────────────
    Overrides iz.css's dark-green dropdown look with ENE's lighter,
    higher-contrast menu (white surface, green border, green-dark text,
    sycamore hover). */
@@ -183,7 +183,7 @@ html[data-theme="dark"] .ect-nav-menu a { color: var(--hr-accent); }
 }
 html[data-theme="dark"] .ect-nav-menu a:hover { color: var(--hr-accent); }
 .ect-nav-menu a.on::before { content: "✓ "; }
-/* Danger item — uses the error palette regardless of theme. Spelled out
+/* Danger item - uses the error palette regardless of theme. Spelled out
    per theme so the data-theme=dark rule above doesn't override us. */
 .ect-nav-menu a.hr-menu-danger,
 html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger {
@@ -210,7 +210,7 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   opacity: 1;
 }
 
-/* Dark-Mode item (label + state pill) — ENE's drawer-toggle layout */
+/* Dark-Mode item (label + state pill) - ENE's drawer-toggle layout */
 .ect-nav-menu a[data-act="cycle-dark-mode"] {
   display: flex;
   align-items: center;
@@ -227,7 +227,7 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   letter-spacing: 0.04em;
 }
 
-/* Flyout / popout submenu — same look as the main menu, anchored to the
+/* Flyout / popout submenu - same look as the main menu, anchored to the
    left of the parent item. */
 .hr-menu-flyout-host { position: relative; }
 .hr-flyout {
@@ -436,7 +436,7 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-wall-e { width: 4px; }
 .hr-wall-w { width: 4px; }
 
-/* Door — architectural symbol drawn in SVG (slab + swing arc + hinge dot) */
+/* Door - architectural symbol drawn in SVG (slab + swing arc + hinge dot) */
 .hr-door-svg {
   position: absolute;
   color: var(--hr-marigold, #aa8a00);
@@ -679,7 +679,7 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   color: var(--hr-ink-muted);
   font-weight: 700;
 }
-/* Extended-catalog badge — color-only state: white (off) or green (on) */
+/* Extended-catalog badge - color-only state: white (off) or green (on) */
 .hr-extcat-badge {
   border: 1px solid var(--hr-line);
   background: var(--hr-surface);

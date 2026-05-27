@@ -11,7 +11,7 @@
 <header class="page-header">
   <a class="back-link" href="../index.html">&larr; Open ECT Hotrack</a>
   <h1>ECT Hotrack Documentation</h1>
-  <p class="subtitle">A single-page browser app that teaches rack and data-center build through opportunity cost. Spend a limited budget across racks, equipment, power, cooling, and bandwidth — every choice trades against another.</p>
+  <p class="subtitle">A single-page browser app that teaches rack and data-center build through opportunity cost. Spend a limited budget across racks, equipment, power, cooling, and bandwidth - every choice trades against another.</p>
 </header>
 
 <main class="doc-body">
@@ -22,7 +22,7 @@
 
 <h2 id="what-students-do">What students actually do</h2>
 <ul>
-  <li><strong>Place racks</strong> on the overhead room view. Each rack faces a direction (N/E/S/W) — the side opposite the front is the cold side, the front is the hot side that pushes heat into the room.</li>
+  <li><strong>Place racks</strong> on the overhead room view. Each rack faces a direction (N/E/S/W) - the side opposite the front is the cold side, the front is the hot side that pushes heat into the room.</li>
   <li><strong>Drag equipment</strong> from the left-edge palette into U slots on the rack elevation pane. The default catalog ships with generic teaching items (1U server, 4U GPU pod, 2U NAS, …). Click the <strong>Extended</strong> badge at the top of the palette to fold in 29 real-vendor items (Dell, HPE, Cisco, Arista, Juniper, NetApp, Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP). Faculty and students can also add custom devices that ride inside the shared code.</li>
   <li><strong>Read the totals</strong> in the top readout: rack count, total cost, watts vs. cap, BTU vs. cooling cap, VMs, GPUs, storage, aggregate uplink. A red number means you're over budget on something.</li>
   <li><strong>Watch the heat map</strong> bloom on the overhead view as devices come online. Hot-side neighbors of a packed rack go red; rotate the rack or spread the load to control the gradient.</li>
@@ -35,14 +35,14 @@
   <li><strong>Static snapshot, not a live simulation.</strong> The numbers reflect "if every device is fully powered on right now". There is no time axis, no time-of-day load curve, and no live failure injection. That keeps the constraint math honest and the lesson focused on planning, not operations.</li>
   <li><strong>Square-cell floor plan</strong> with one rack per tile. Real data centers vary cell sizes; the 2-ft default tile is the most common convention.</li>
   <li><strong>Gradient heat diffusion</strong> across room tiles based on rack hot-side contribution. It is a visual proxy for opportunity cost (concentrate heat → cooling capacity gets eaten), not a CFD model.</li>
-  <li><strong>Per-device locking</strong>, not per-rack locking — for v1.</li>
+  <li><strong>Per-device locking</strong>, not per-rack locking - for v1.</li>
   <li><strong>Three built-in scenarios</strong> (Budget Lab, Heat Wave, GPU Crunch) cover the canonical trade-offs; faculty can hand out custom scenarios via share codes.</li>
   <li><strong>No network simulation</strong> on top of the build yet. The aggregate uplink number is informational; switches don't route packets. (See <a href="../TODO.md">TODO.md</a> item E6.)</li>
-  <li><strong>No PDU/plug/generator/UPS-runtime model yet</strong> — those fields are reserved on catalog entries for future work (TODO items E2/E3/E4).</li>
+  <li><strong>No PDU/plug/generator/UPS-runtime model yet</strong> - those fields are reserved on catalog entries for future work (TODO items E2/E3/E4).</li>
 </ul>
 
 <h2 id="sharing-a-build">Sharing a build</h2>
-<p>Every build can be exported as a compressed share code. The code carries the room dimensions, the cooling/power budgets, every placed rack and device, any custom catalog entries, and (if applicable) the scenario id with its locked constraints. Decoding a code rebuilds the entire state byte-for-byte. Codes ride either as a paste-able text blob or as the URL fragment after <code>#</code> — both work. Open Hotrack with a URL like <code>index.html#N4Ig…</code> to start in that state.</p>
+<p>Every build can be exported as a compressed share code. The code carries the room dimensions, the cooling/power budgets, every placed rack and device, any custom catalog entries, and (if applicable) the scenario id with its locked constraints. Decoding a code rebuilds the entire state byte-for-byte. Codes ride either as a paste-able text blob or as the URL fragment after <code>#</code> - both work. Open Hotrack with a URL like <code>index.html#N4Ig…</code> to start in that state.</p>
 
 <h2 id="who-uses-it">Who uses Hotrack</h2>
 <ul>
@@ -52,7 +52,7 @@
 </ul>
 
 <h2 id="under-the-hood">Under the hood</h2>
-<p>Hotrack is a static directory — one HTML file, one CSS file, eight small JS modules under <code>src/</code>, one vendored library (<code>lz-string.min.js</code>), a CSV-driven equipment catalog at <code>files/catalog.csv</code>, and an <code>images/</code> folder. There is no build step, no framework, and no external resources (no CDN, no fonts, no remote libraries). The live deploy is <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a>; the same files also run by double-clicking <code>index.html</code> from a local copy on <code>file://</code> (the vendor catalog only loads over HTTP, so file-mode shows the default tier only). Only two preferences persist across reloads: theme (light / dark / auto) and high-visibility mode. Build state is never persisted; every shareable thing rides inside the share code itself.</p>
+<p>Hotrack is a static directory - one HTML file, one CSS file, eight small JS modules under <code>src/</code>, one vendored library (<code>lz-string.min.js</code>), a CSV-driven equipment catalog at <code>files/catalog.csv</code>, and an <code>images/</code> folder. There is no build step, no framework, and no external resources (no CDN, no fonts, no remote libraries). The live deploy is <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a>; the same files also run by double-clicking <code>index.html</code> from a local copy on <code>file://</code> (the vendor catalog only loads over HTTP, so file-mode shows the default tier only). Only two preferences persist across reloads: theme (light / dark / auto) and high-visibility mode. Build state is never persisted; every shareable thing rides inside the share code itself.</p>
 
 </main>
 
