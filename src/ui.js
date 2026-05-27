@@ -211,8 +211,6 @@
         '</div>' +
         '<div id="hr-headroom-bars" class="hr-headroom-bars" aria-hidden="true"></div>' +
         '<div id="hr-room-view" class="hr-room-view">' +
-          '<button data-act="show-notes" id="hr-top-notes" class="hr-room-notes hr-hidden" ' +
-                  'title="Re-open the scenario notes window">Notes</button>' +
           '<div id="hr-room" class="hr-room">' +
             '<canvas id="hr-heat" class="hr-heat"></canvas>' +
             '<div id="hr-room-grid" class="hr-room-grid"></div>' +
@@ -267,7 +265,6 @@
     els.roomRacks     = $('hr-room-racks');
     els.roomReadout   = $('hr-room-readout');
     els.roomArmed     = $('hr-room-armed');
-    els.topNotes      = $('hr-top-notes');
     els.headroomBars  = $('hr-headroom-bars');
     els.toolbarBars   = $('hr-toolbar-bars');
     els.toasts        = $('hr-toasts');
@@ -990,7 +987,6 @@
     renderWalls();
     renderRacks();
     renderTopReadout();
-    refreshTopNotesBtn();
   }
 
   function renderGrid() {
@@ -1040,19 +1036,6 @@
               '</div>';
     }
     els.roomRacks.innerHTML = html;
-  }
-
-  // Show the toolbar "Notes" button only when the loaded scenario has
-  // a matching LIBRARY entry with a non-empty `notes` field. Hidden by
-  // default via the `.hr-hidden` class baked into the skeleton.
-  function refreshTopNotesBtn() {
-    if (!els.topNotes) return;
-    var show = false;
-    if (state && state.scenario && deps.scenarios && deps.scenarios.getMeta) {
-      var meta = deps.scenarios.getMeta(state.scenario.id);
-      show = !!(meta && meta.notes);
-    }
-    els.topNotes.classList.toggle('hr-hidden', !show);
   }
 
   function renderTopReadout() {
@@ -1297,9 +1280,15 @@
       var e  = sl ? deps.data.getEntry(sl.cid, state.customCatalog) : null;
       if (e) {
         var locked = !!(sl && sl.locked);
-        html += '<h3 class="hr-h">' + esc(e.name) +
-                (locked ? ' <span class="hr-lock-badge" title="Locked">🔒</span>' : '') +
-                '</h3>';
+        html += '<div class="hr-detail-h-row">' +
+                  '<h3 class="hr-h">' + esc(e.name) +
+                  (locked ? ' <span class="hr-lock-badge" title="Locked">🔒</span>' : '') +
+                  '</h3>' +
+                  '<div class="hr-detail-actions">' +
+                    '<button data-act-det="lock-device">' + (locked ? 'Unlock' : 'Lock in place') + '</button>' +
+                    '<button data-act-det="remove-device"' + (locked ? ' disabled title="Unlock first"' : '') + '>Remove</button>' +
+                  '</div>' +
+                '</div>';
         html += '<div class="hr-kv"><b>Category</b> ' + e.category + '</div>';
         html += '<div class="hr-kv"><b>Size</b> ' + e.u + 'U</div>';
         html += '<div class="hr-kv"><b>Cost</b> $' + (e.cost || 0).toLocaleString() + '</div>';
@@ -1313,17 +1302,19 @@
         if (e.abilities && e.abilities.length) {
           html += '<div class="hr-kv"><b>Abilities</b> ' + e.abilities.join(', ') + '</div>';
         }
-        html += '<div class="hr-actions">' +
-                  '<button data-act-det="lock-device">' + (locked ? 'Unlock' : 'Lock in place') + '</button>' +
-                  '<button data-act-det="remove-device"' + (locked ? ' disabled title="Unlock first"' : '') + '>Remove device</button>' +
-                '</div>';
       }
     } else if (ui.selection.kind === 'rack') {
       var r2 = selectedRack();
       if (r2) {
         var s = deps.engine.summarizeRack(r2, state);
         var label = deps.room.labelFor(state, r2);
-        html += '<h3 class="hr-h">Rack ' + esc(label) + '</h3>';
+        html += '<div class="hr-detail-h-row">' +
+                  '<h3 class="hr-h">Rack ' + esc(label) + '</h3>' +
+                  '<div class="hr-detail-actions">' +
+                    '<button data-act-det="rotate-rack" title="R">Rotate</button>' +
+                    '<button data-act-det="remove-rack">Remove</button>' +
+                  '</div>' +
+                '</div>';
         html += '<div class="hr-kv"><b>Position</b> (' + r2.gridCell[0] + ', ' + r2.gridCell[1] + ')</div>';
         html += '<div class="hr-kv"><b>Orientation</b> ' + r2.orientation + ' (cold side: ' + oppositeOf(r2.orientation) + ')</div>';
         html += '<div class="hr-kv"><b>Capacity</b> ' + s.uUsed + '/' + s.uMax + 'U · ' + Math.round(s.watts) + '/' + s.maxWatts + ' W</div>';
@@ -1337,15 +1328,27 @@
         html += '<label class="hr-field">Label <input data-edit-rack="label" value="' + esc(r2.label || label) + '"></label>';
         html += '<label class="hr-field">Rack U <input type="number" min="6" max="60" data-edit-rack="rackUnits" value="' + r2.rackUnits + '"></label>';
         html += '<label class="hr-field">Max W <input type="number" min="500" step="100" data-edit-rack="maxWatts" value="' + r2.maxWatts + '"></label>';
-        html += '<div class="hr-actions">' +
-                '<button data-act-det="rotate-rack">Rotate (R)</button>' +
-                '<button data-act-det="remove-rack">Remove rack</button>' +
-                '</div>';
       }
     } else {
       // room overview
       var rs = ui.lastSummary || deps.engine.summarizeRoom(state, state);
-      html += '<h3 class="hr-h">Room</h3>';
+      var roomMeta = state.scenario && deps.scenarios.getMeta(state.scenario.id);
+      var hasNotes = !!(roomMeta && roomMeta.notes);
+      html += '<div class="hr-detail-h-row">' +
+                '<h3 class="hr-h">Data Center Floor</h3>' +
+                '<button type="button" class="hr-room-edit" data-act-det="edit-room" ' +
+                        'title="Edit floor settings (size, cooling, power)" aria-label="Edit floor settings">' +
+                  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" ' +
+                       'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+                       'stroke-linejoin="round" aria-hidden="true">' +
+                    '<path d="M12 20h9"/>' +
+                    '<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' +
+                  '</svg>' +
+                '</button>' +
+                (hasNotes ?
+                  '<button type="button" class="hr-room-notes-btn" data-act-det="show-notes" ' +
+                          'title="Re-open the scenario notes window">Notes</button>' : '') +
+              '</div>';
       html += '<div class="hr-kv"><b>Size</b> ' + state.widthTiles + '×' + state.heightTiles + ' tiles (' + state.tileFeet + ' ft each)</div>';
       html += '<div class="hr-kv"><b>Power</b> ' + Math.round(rs.watts) + ' / ' + rs.powerCap + ' W' +
               ' (headroom ' + Math.round(rs.powerHeadroom) + ' W)</div>';
@@ -1370,14 +1373,8 @@
         if (lk.powerWatts != null) lockList.push('power ' + lk.powerWatts + ' W');
         if (lk.allowedCategories) lockList.push('categories: ' + lk.allowedCategories.join(', '));
         if (lockList.length) html += '<div class="hr-kv"><b>Locked</b> ' + lockList.join('  ·  ') + '</div>';
-        // ENE-parity Notes button: only render when the loaded scenario
-        // has a non-empty notes field in the CSV / LIBRARY.
-        var meta = deps.scenarios.getMeta(sc.id);
-        if (meta && meta.notes) {
-          html += '<div class="hr-actions">' +
-                  '<button data-act-det="show-notes" title="Re-open the scenario notes window">Notes</button>' +
-                  '</div>';
-        }
+        // Notes lives at the top of this pane next to the floor edit
+        // icon (rendered above); no separate button needed here.
       }
 
       var f = ui.lastFindings || [];
@@ -1413,6 +1410,7 @@
         if (a === 'rotate-rack') rotateSelectedRack();
         if (a === 'remove-rack') removeSelectedRack();
         if (a === 'show-notes' && NS.menu && NS.menu.reopenNotes) NS.menu.reopenNotes();
+        if (a === 'edit-room' && NS.menu && NS.menu.showModal && NS.menu.editRoomModal) NS.menu.editRoomModal();
       });
     });
     els.details.querySelectorAll('[data-edit-rack]').forEach(function (input) {

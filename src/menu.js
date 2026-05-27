@@ -302,7 +302,6 @@
         '<a href="#" data-act="settingsmenu">Settings ▸</a>' +
         '<div id="hr-settingssub" class="hr-flyout" role="menu">' +
           '<a href="#" data-act="add-custom">Add Custom Device</a>' +
-          '<a href="#" data-act="edit-room">Edit Room</a>' +
           '<a href="#" data-act="hivis">High-Visibility Mode</a>' +
           '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
         '</div>' +
@@ -1049,12 +1048,17 @@
     ].join('');
   }
 
+  function editRoomModal() {
+    menuOpen(false);
+    showModal(editRoomHtml());
+  }
+
   function editRoomHtml() {
     var st = NS.ui.getState();
     var locked = (st.scenario && st.scenario.locked) || {};
     function dis(key) { return (locked[key] != null) ? ' disabled' : ''; }
     return [
-      '<h2>Edit Room</h2>',
+      '<h2>Edit Data Center Floor</h2>',
       st.scenario ?
         '<p class="hr-muted">Scenario: <b>' +
         esc(st.scenario.title || st.scenario.id) +
@@ -1247,8 +1251,7 @@
     if (act === 'hivis') { toggleHiVis(); return; }
     if (act === 'toggle-extended-cat') { toggleExtended(); return; }
     if (act === 'edit-room') {
-      menuOpen(false);
-      showModal(editRoomHtml());
+      editRoomModal();
       return;
     }
     if (act === 'apply-room') {
@@ -1415,6 +1418,7 @@
     reopenNotes: reopenNotes,
     showScenarioBuilder: showScenarioBuilder,
     closeScenarioBuilder: closeScenarioBuilder,
+    editRoomModal: editRoomModal,
     init: init
   };
 })(window.Hotrack = window.Hotrack || {});

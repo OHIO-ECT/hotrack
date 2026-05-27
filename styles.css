@@ -641,25 +641,63 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   gap: 3px;
 }
 .hr-toolbar-actions button { padding: 1px 8px; font-size: 0.82rem; }
-/* Floating Notes button in the top-right of the room view, only
-   visible when the loaded scenario has a notes field. */
-.hr-room-view { position: relative; }
-.hr-room-notes {
-  position: absolute;
-  top: 8px; right: 12px;
-  z-index: 6;
+/* Details-pane heading row: the selection name on the left, action
+   buttons (Rotate/Remove/Lock/Edit/Notes/...) on the right of the
+   same line. Used for the Data Center Floor pane, the rack pane,
+   and the device pane. */
+.hr-detail-h-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.hr-detail-h-row .hr-h { margin: 0; flex: 0 0 auto; }
+.hr-detail-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+.hr-detail-actions button {
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 0.78rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.hr-detail-actions button:hover { background: var(--hr-line-soft); }
+.hr-detail-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+.hr-room-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px; height: 22px;
+  padding: 0;
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink-muted);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.hr-room-edit:hover {
+  color: var(--hr-accent);
+  border-color: var(--hr-accent);
+}
+.hr-room-notes-btn {
+  margin-left: auto;
   border: 1px solid var(--hr-accent-dk);
   background: var(--hr-accent);
   color: var(--hr-surface);
-  padding: 3px 10px;
+  padding: 2px 10px;
   font: inherit;
   font-size: 0.82rem;
   font-weight: 600;
   border-radius: 4px;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.18);
 }
-.hr-room-notes:hover { filter: brightness(1.08); }
+.hr-room-notes-btn:hover { filter: brightness(1.08); }
 .hr-readout {
   margin-left: auto;
   font-size: 0.85rem;
