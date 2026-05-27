@@ -106,7 +106,7 @@ Don't reverse these without asking:
 
 - **Header is "ECT Hotrack" only.** Removed the Scripps College + McClure
   School text. Logo is the project ducky at 36 px (not the Ohio U primary
-  logo). Subtitle is "Rack & Data Center Simulator" (no hyphen, no
+  logo). Subtitle is "Data Center Simulator" (no hyphen, no
   "opportunity cost" tagline).
 - **Hide Header is gone** - not just the option, the entire feature.
   Don't reintroduce `hr-no-header`, the restore pill, or
