@@ -137,7 +137,7 @@
       html += '<div class="hr-menu-tier-head">' + esc(name) + '</div>';
       for (var n = 0; n < list.length; n++) {
         html += '<a href="#" data-act="scenario-' + list[n].id + '">' +
-                esc(list[n].title) + '</a>';
+                esc(NS.scenarios.titleFor(list[n])) + '</a>';
       }
     }
     return html;
@@ -294,7 +294,8 @@
     return [
       '<h2>Edit Room</h2>',
       st.scenario ?
-        '<p class="hr-muted">Scenario: <b>' + esc(NS.scenarios.getMeta(st.scenario.id).title) +
+        '<p class="hr-muted">Scenario: <b>' +
+        esc(st.scenario.title || st.scenario.id) +
         '</b> - locked fields are read-only.</p>' : '',
       '<label class="hr-field"><b>Width (tiles)</b>  <input type="number" min="2" max="80" id="hr-room-w" value="' + st.widthTiles + '"></label>',
       '<label class="hr-field"><b>Height (tiles)</b> <input type="number" min="2" max="80" id="hr-room-h" value="' + st.heightTiles + '"></label>',

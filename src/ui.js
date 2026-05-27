@@ -149,10 +149,7 @@
           '<button data-act="add-rack">+ Rack</button>' +
           '<button data-act="rotate-rack" title="R">Rotate</button>' +
           '<button data-act="remove-rack">Remove</button>' +
-          '<span class="hr-toolbar-sep"></span>' +
-          '<button data-act="zoom-out" title="Zoom out (-)">−</button>' +
           '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
-          '<button data-act="zoom-in"  title="Zoom in (+)">+</button>' +
           '<span id="hr-room-readout" class="hr-readout"></span>' +
           '<span id="hr-room-armed" class="hr-armed"></span>' +
         '</div>' +
@@ -174,10 +171,7 @@
             '<span class="hr-spacer"></span>' +
             '<button data-act="rack-front" class="hr-on">Front</button>' +
             '<button data-act="rack-back">Back</button>' +
-            '<span class="hr-toolbar-sep"></span>' +
-            '<button data-act="rack-zoom-out" title="Zoom out">−</button>' +
             '<button data-act="rack-zoom-fit" title="Fit to pane">Fit</button>' +
-            '<button data-act="rack-zoom-in"  title="Zoom in">+</button>' +
             '<span id="hr-rack-readout" class="hr-readout"></span>' +
           '</div>' +
           '<div id="hr-rack-elev" class="hr-rack-elev"></div>' +
@@ -1196,18 +1190,17 @@
       if (rs.bwUpBps)    html += '<div class="hr-kv"><b>Aggregate uplink</b> ' + prettyBps(rs.bwUpBps) + '</div>';
 
       if (state.scenario) {
-        var meta = deps.scenarios.getMeta(state.scenario.id);
-        if (meta) {
-          html += '<h4 class="hr-h2">Scenario: ' + esc(meta.title) + '</h4>';
-          html += '<p class="hr-scenario-goal">' + esc(meta.goalText) + '</p>';
-          var lk = state.scenario.locked || {};
-          var lockList = [];
-          if (lk.budgetUsd  != null) lockList.push('budget $' + lk.budgetUsd.toLocaleString());
-          if (lk.coolingBtu != null) lockList.push('cooling ' + lk.coolingBtu + ' BTU');
-          if (lk.powerWatts != null) lockList.push('power ' + lk.powerWatts + ' W');
-          if (lk.allowedCategories) lockList.push('categories: ' + lk.allowedCategories.join(', '));
-          if (lockList.length) html += '<div class="hr-kv"><b>Locked</b> ' + lockList.join('  ·  ') + '</div>';
-        }
+        var sc = state.scenario;
+        var title = sc.title || sc.id;
+        html += '<h4 class="hr-h2">Scenario: ' + esc(title) + '</h4>';
+        if (sc.goalText) html += '<p class="hr-scenario-goal">' + esc(sc.goalText) + '</p>';
+        var lk = sc.locked || {};
+        var lockList = [];
+        if (lk.budgetUsd  != null) lockList.push('budget $' + lk.budgetUsd.toLocaleString());
+        if (lk.coolingBtu != null) lockList.push('cooling ' + lk.coolingBtu + ' BTU');
+        if (lk.powerWatts != null) lockList.push('power ' + lk.powerWatts + ' W');
+        if (lk.allowedCategories) lockList.push('categories: ' + lk.allowedCategories.join(', '));
+        if (lockList.length) html += '<div class="hr-kv"><b>Locked</b> ' + lockList.join('  ·  ') + '</div>';
       }
 
       var f = ui.lastFindings || [];
