@@ -244,6 +244,11 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   z-index: 1100;
 }
 .hr-flyout.open { display: block; }
+/* When the Scenarios group is "replaced" by its Library sub-flyout,
+   the group itself disappears so only Library is visible in the same
+   slot. The DOM also moves Library up one level so its
+   `right: calc(100% + 6px)` anchors against the outer host. */
+.hr-flyout.hr-flyout-replaced { display: none !important; }
 .hr-flyout a { font-weight: 500; }
 /* Tier heading inside the scenario flyout (legacy, kept for any future
    inline grouping). Small bold uppercase label. */
@@ -303,6 +308,29 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   font-size: 0.82rem;
   color: var(--hr-ink-muted);
 }
+/* "External" row in the Scenario Library flyout. Mirrors the look of
+   a category-host row but uses a different data-act that replaces the
+   Library body with the External body. Sits at the TOP of the Library
+   flyout with a bottom border to separate it from the built-in
+   categories below. */
+.hr-scenario-external-link {
+  display: block;
+  margin-bottom: 4px;
+  padding-bottom: 6px !important;
+  border-bottom: 1px solid var(--hr-line-soft);
+}
+/* Header label inside the External flyout body so users see where
+   the pane swap landed them. */
+.hr-external-header {
+  padding: 4px 10px 6px;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--hr-accent);
+  border-bottom: 1px solid var(--hr-line-soft);
+}
 
 /* Floating scenario-notes window (ENE parity). Non-modal - the room
    stays interactive while it's visible. Drag by the title bar. */
@@ -360,6 +388,128 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   line-height: 1.45;
   color: var(--hr-ink);
 }
+
+/* Floating scenario-builder window (SC2). Non-modal so the room stays
+   interactive while faculty author. Same drag-by-titlebar pattern as
+   the notes popup. */
+.hr-builder-window {
+  position: fixed;
+  right: 24px; top: 60px;
+  width: 460px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  background: var(--hr-surface);
+  border: 2px solid var(--hr-accent);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0,0,0,0.28);
+  z-index: 1200;
+  overflow: hidden;
+}
+.hr-builder-titlebar {
+  display: flex; align-items: center;
+  padding: 6px 8px 6px 12px;
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  cursor: grab;
+  user-select: none;
+  flex: 0 0 auto;
+}
+.hr-builder-titlebar:active { cursor: grabbing; }
+.hr-builder-name {
+  flex: 1 1 auto;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+.hr-builder-close {
+  border: 0;
+  background: transparent;
+  color: var(--hr-surface);
+  width: 26px; height: 22px;
+  border-radius: 4px;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.hr-builder-close:hover { background: rgba(255,255,255,0.18); }
+.hr-builder-body {
+  padding: 10px 14px 14px;
+  overflow: auto;
+  flex: 1 1 auto;
+}
+.hr-builder-h {
+  margin: 10px 0 4px;
+  color: var(--hr-accent);
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border-top: 1px solid var(--hr-line-soft);
+  padding-top: 8px;
+}
+.hr-builder-h:first-of-type { border-top: 0; padding-top: 0; margin-top: 4px; }
+.hr-builder-row {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 6px;
+}
+.hr-builder-row-block { flex-direction: column; align-items: stretch; }
+.hr-builder-row-block .hr-builder-label { margin-bottom: 2px; }
+.hr-builder-label {
+  flex: 0 0 110px;
+  font-size: 0.82rem;
+  color: var(--hr-ink-muted);
+}
+.hr-builder-input {
+  flex: 1 1 auto;
+  padding: 4px 8px;
+  border: 1px solid var(--hr-line);
+  border-radius: 4px;
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.hr-builder-input:focus {
+  outline: 2px solid var(--hr-accent);
+  outline-offset: -1px;
+  border-color: var(--hr-accent);
+}
+textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+.hr-builder-preview {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 0.75rem;
+  border: 1px solid var(--hr-line);
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: var(--hr-panel);
+  color: var(--hr-ink);
+  resize: vertical;
+}
+.hr-builder-actions {
+  display: flex; gap: 6px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.hr-builder-action {
+  padding: 5px 10px;
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.hr-builder-action:hover { border-color: var(--hr-accent); color: var(--hr-accent); }
+.hr-builder-primary {
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  border-color: var(--hr-accent-dk);
+  font-weight: 600;
+}
+.hr-builder-primary:hover { filter: brightness(1.08); color: var(--hr-surface); border-color: var(--hr-accent-dk); }
 .ect-nav-menu .hr-submenu {
   display: none;
   background: rgba(0,0,0,0.25);

@@ -105,22 +105,89 @@
       // Close any open flyouts so they don't flash open on next show.
       var fl = m.querySelectorAll('.hr-flyout.open');
       for (var i = 0; i < fl.length; i++) fl[i].classList.remove('open');
+      restoreLibraryToGroup();
     }
+  }
+
+  // When the user picks "Scenario Library" inside the Scenarios group,
+  // we hide the Scenarios group flyout entirely and re-anchor the
+  // Library category flyout to the SAME slot the group occupied (one
+  // level up in the DOM) so only one flyout is visible at a time.
+  // The External flyout body rides alongside Library (same DOM level)
+  // so it can later swap places via class toggles with no extra moves.
+  // Toggling Library off, clicking Scenarios ▸ again, or closing the
+  // menu restores the group view.
+  var libraryDetached = false;
+  var externalActive  = false;          // External pane shown instead of Library
+
+  function detachLibraryFromGroup() {
+    if (libraryDetached) return;
+    var grp = $('hr-scenariosgroup');
+    var sub = $('hr-scenariossub');
+    var ext = $('hr-scenariossub-external');
+    if (!grp || !sub || !grp.parentNode) return;
+    grp.parentNode.appendChild(sub);                  // move Library out to the outer host
+    if (ext) grp.parentNode.appendChild(ext);         // External rides alongside, shares the anchor
+    grp.classList.add('hr-flyout-replaced');          // hide the group via CSS
+    libraryDetached = true;
+  }
+  function restoreLibraryToGroup() {
+    if (!libraryDetached) return;
+    deactivateExternal();                             // collapse External if it was on top
+    var grp = $('hr-scenariosgroup');
+    var sub = $('hr-scenariossub');
+    var ext = $('hr-scenariossub-external');
+    if (!grp || !sub) { libraryDetached = false; return; }
+    var innerHost = grp.querySelector('.hr-menu-flyout-host');
+    if (innerHost) {
+      innerHost.appendChild(sub);
+      if (ext) innerHost.appendChild(ext);
+    }
+    sub.classList.remove('open');
+    grp.classList.remove('hr-flyout-replaced');
+    libraryDetached = false;
+  }
+
+  // External pane swap: same anchor as Library, just toggle which one
+  // is `.open` and which is `.hr-flyout-replaced`.
+  function activateExternal() {
+    if (externalActive) return;
+    var sub = $('hr-scenariossub');
+    var ext = $('hr-scenariossub-external');
+    if (!sub || !ext) return;
+    sub.classList.remove('open');
+    sub.classList.add('hr-flyout-replaced');
+    ext.classList.remove('hr-flyout-replaced');
+    ext.classList.add('open');
+    externalActive = true;
+  }
+  function deactivateExternal() {
+    if (!externalActive) return;
+    var sub = $('hr-scenariossub');
+    var ext = $('hr-scenariossub-external');
+    if (ext) {
+      ext.classList.remove('open');
+      ext.classList.remove('hr-flyout-replaced');
+    }
+    if (sub) {
+      sub.classList.remove('hr-flyout-replaced');
+      sub.classList.add('open');
+    }
+    externalActive = false;
   }
   function menuToggle() { menuOpen(!$('hr-menu').classList.contains('open')); }
 
-  // Build the scenario flyout: one parent row per category, each row
-  // pops out its own sub-flyout to the left containing that category's
-  // scenarios rendered as title-over-description cards. Category order
-  // follows NS.scenarios.CATEGORY_ORDER; every category in the order is
-  // shown even if empty, plus a trailing bucket for anything outside.
-  function buildScenarioFlyoutHtml() {
-    var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
+  // Generic flyout-body builder: takes a filtered scenario list and a
+  // suffix used to namespace the per-category sub-flyout ids + actions.
+  // Suffix '' produces the built-in Library hosts (`scenariocat-Foo` /
+  // `hr-scenariossub-Foo`); suffix 'ext-' produces the External pane
+  // (`scenariocat-ext-Foo` / `hr-scenariossub-ext-Foo`).
+  function buildScenarioFlyoutBody(scenarios, suffix) {
     var order = (NS.scenarios && NS.scenarios.CATEGORY_ORDER) ||
                 ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex'];
     var groups = {};
-    for (var i = 0; i < lib.length; i++) {
-      var s = lib[i];
+    for (var i = 0; i < scenarios.length; i++) {
+      var s = scenarios[i];
       var c = s.category || 'Other';
       (groups[c] = groups[c] || []).push(s);
     }
@@ -136,10 +203,10 @@
       var list = groups[cat] || [];
       var empty = list.length === 0;
       html += '<div class="hr-menu-flyout-host hr-scenario-cat-host">';
-      html += '<a href="#" data-act="scenariocat-' + esc(cat) + '"' +
+      html += '<a href="#" data-act="scenariocat-' + suffix + esc(cat) + '"' +
               (empty ? ' aria-disabled="true"' : '') + '>' +
               esc(cat) + '</a>';
-      html += '<div id="hr-scenariossub-' + esc(cat) + '" ' +
+      html += '<div id="hr-scenariossub-' + suffix + esc(cat) + '" ' +
               'class="hr-flyout hr-scenario-cat-sub" role="menu">';
       if (empty) {
         html += '<div class="hr-scenario-empty">No scenarios yet.</div>';
@@ -161,6 +228,35 @@
     return html;
   }
 
+  // Library flyout = an "External ▸" entry at the top (only when
+  // external scenarios are present) followed by the built-in scenarios
+  // in their 5 categories. Clicking External swaps the Library body
+  // out for the External body (same anchor; the External flyout is a
+  // sibling DOM node).
+  function buildScenarioFlyoutHtml() {
+    var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
+    var builtin  = lib.filter(function (s) { return !s.external; });
+    var external = lib.filter(function (s) { return s.external; });
+    var html = '';
+    if (external.length) {
+      html += '<a href="#" class="hr-scenario-external-link" data-act="external-library">' +
+              'External ▸</a>';
+    }
+    html += buildScenarioFlyoutBody(builtin, '');
+    return html;
+  }
+
+  // External flyout body: same 5-category structure as Library, with
+  // a header label at the top so users see where they are after the
+  // pane swap. Populated from externally loaded entries only.
+  function buildExternalFlyoutHtml() {
+    var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
+    var external = lib.filter(function (s) { return s.external; });
+    if (!external.length) return '';
+    return '<div class="hr-external-header">External</div>' +
+           buildScenarioFlyoutBody(external, 'ext-');
+  }
+
   // Close every per-category sub-flyout. Called when the top-level
   // Scenario library flyout closes or when the user picks a scenario.
   function closeScenarioSubFlyouts() {
@@ -173,6 +269,8 @@
   function refreshScenarioFlyout() {
     var el = $('hr-scenariossub');
     if (el) el.innerHTML = buildScenarioFlyoutHtml();
+    var ext = $('hr-scenariossub-external');
+    if (ext) ext.innerHTML = buildExternalFlyoutHtml();
   }
 
   function buildMenu() {
@@ -180,11 +278,21 @@
     if (!m) return;
     var scenarioItems = buildScenarioFlyoutHtml();
     m.innerHTML = '' +
-      '<a href="#" data-act="new">New build</a>' +
+      '<a href="#" data-act="new">New Build</a>' +
       '<a href="#" data-act="gen-code">Generate URL / Load State</a>' +
       '<div class="hr-menu-flyout-host">' +
-        '<a href="#" data-act="scenariosmenu">Scenario library ▸</a>' +
-        '<div id="hr-scenariossub" class="hr-flyout" role="menu">' + scenarioItems + '</div>' +
+        '<a href="#" data-act="scenariosgroup">Scenarios ▸</a>' +
+        '<div id="hr-scenariosgroup" class="hr-flyout" role="menu">' +
+          '<div class="hr-menu-flyout-host">' +
+            '<a href="#" data-act="scenariosmenu">Scenario Library ▸</a>' +
+            '<div id="hr-scenariossub" class="hr-flyout" role="menu">' + scenarioItems + '</div>' +
+            '<div id="hr-scenariossub-external" class="hr-flyout" role="menu">' +
+              buildExternalFlyoutHtml() +
+            '</div>' +
+          '</div>' +
+          '<a href="#" data-act="load-scenario">Load Scenario</a>' +
+          '<a href="#" data-act="scenario-builder">Scenario Builder</a>' +
+        '</div>' +
       '</div>' +
       '<a href="#" data-act="cycle-dark-mode" title="Light / Dark / Auto (follow OS)">' +
         '<span>Dark Mode</span>' +
@@ -199,10 +307,10 @@
           '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
         '</div>' +
       '</div>' +
+      '<a href="#" data-act="getting-started">Getting Started</a>' +
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="moremenu">More ▸</a>' +
         '<div id="hr-moresub" class="hr-flyout" role="menu">' +
-          '<a href="#" data-act="getting-started">Getting Started</a>' +
           '<a href="docs/index.html" target="_blank" rel="noopener">Docs</a>' +
           '<a href="#" data-act="about">About</a>' +
         '</div>' +
@@ -223,11 +331,17 @@
   }
 
   function closeOtherFlyouts(keepId) {
-    var ids = ['hr-scenariossub', 'hr-settingssub', 'hr-moresub'];
+    var ids = ['hr-scenariosgroup', 'hr-settingssub', 'hr-moresub'];
     for (var i = 0; i < ids.length; i++) {
       if (ids[i] === keepId) continue;
       var el = $(ids[i]);
       if (el) el.classList.remove('open');
+    }
+    // If Library was replacing the group, opening Settings / More
+    // collapses everything Scenarios-related back to its parked state.
+    if (keepId !== 'hr-scenariosgroup' && libraryDetached) {
+      closeScenarioSubFlyouts();
+      restoreLibraryToGroup();
     }
   }
 
@@ -255,7 +369,7 @@
       '<p><b>Generate URL / Load State</b> packages your build into a code or a link, ',
       'and the same modal accepts a pasted code / URL to restore one. Faculty hand out URLs with a scenario locked in.</p>',
       '<h3>Scenarios</h3>',
-      '<p>Pick one from <b>Scenario library</b> to load a starter room with budget / cooling / ',
+      '<p>Pick one from <b>Scenario Library</b> to load a starter room with budget / cooling / ',
       'power constraints set by faculty. Your job is to fit the goal under those caps.</p>',
       '<p class="hr-muted">More detail in the <a href="docs/index.html" target="_blank" rel="noopener">Docs</a> (Student / Faculty / Maintainer pages).</p>',
       '<div class="hr-modal-actions">',
@@ -415,6 +529,476 @@
     handle.addEventListener('pointercancel', end);
   }
 
+  // ── Scenario Builder (SC2) ───────────────────────────────────────────
+  //
+  // Floating, non-modal window: faculty wraps the current live build
+  // into a scenario row. Mirrors V40's notes-window pattern (drag,
+  // close, Escape) but the body is a form, not a static text block.
+  //
+  // Two flows in one window:
+  //   - Create new:     "(new scenario)" in the source dropdown leaves
+  //                     fields blank; the user fills them and exports.
+  //   - Edit existing:  picking a LIBRARY entry calls loadScenario so
+  //                     the room becomes that scenario, then prefills
+  //                     the metadata fields. The user tweaks the build
+  //                     (the room stays interactive while the window
+  //                     is open) and the fields, then re-exports.
+  //
+  // Output is a CSV row + the state_code; both update live in a
+  // readonly preview area whenever any field changes OR the live
+  // state mutates (subscribed via NS.ui.onChange). Adding to the
+  // in-memory LIBRARY refreshes the scenario flyout so the new entry
+  // shows up without a reload.
+
+  var builderState = null;          // { win, onKey, fields, preview, sourceSel, onChange }
+
+  function showScenarioBuilder() {
+    closeScenarioBuilder();
+    var win = el('div', 'hr-builder-window');
+
+    // Title bar
+    var titleBar = el('div', 'hr-builder-titlebar');
+    titleBar.appendChild(el('span', 'hr-builder-name', 'Scenario Builder'));
+    var closeBtn = elBtn('hr-builder-close', '×', 'Close');
+    titleBar.appendChild(closeBtn);
+    win.appendChild(titleBar);
+
+    // Body
+    var body = el('div', 'hr-builder-body');
+
+    // Source picker
+    var srcRow = el('div', 'hr-builder-row');
+    srcRow.appendChild(el('label', 'hr-builder-label', 'Source:'));
+    var srcSel = document.createElement('select');
+    srcSel.className = 'hr-builder-input';
+    srcSel.id = 'hr-build-src';
+    var optNew = document.createElement('option');
+    optNew.value = '';
+    optNew.textContent = '(new scenario)';
+    srcSel.appendChild(optNew);
+    var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
+    for (var li = 0; li < lib.length; li++) {
+      var opt = document.createElement('option');
+      opt.value = lib[li].name;
+      opt.textContent = '[' + lib[li].category + '] ' + lib[li].name;
+      srcSel.appendChild(opt);
+    }
+    srcRow.appendChild(srcSel);
+    body.appendChild(srcRow);
+
+    // CSV metadata fields
+    body.appendChild(el('h3', 'hr-builder-h', 'CSV metadata'));
+    var fields = {};
+    fields.category = builderSelect(body, 'Category', 'hr-build-cat',
+      NS.scenarios.CATEGORY_ORDER || ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex']);
+    fields.name        = builderInput(body, 'Name (slug)',  'hr-build-name', 'e.g. my-lab');
+    fields.description = builderInput(body, 'Description',  'hr-build-desc', 'Short tagline shown in the scenario flyout');
+    fields.notes       = builderTextarea(body, 'Notes',     'hr-build-notes', 'Long-form student-facing instructions (the auto-popup body)', 4);
+
+    // State-code metadata (rides inside the encoded state)
+    body.appendChild(el('h3', 'hr-builder-h', 'Display + goal'));
+    fields.title    = builderInput(body, 'Title',     'hr-build-title', 'Bold name shown in the flyout card');
+    fields.goalText = builderTextarea(body, 'Goal',   'hr-build-goal',  'What the student is trying to achieve', 2);
+
+    // Locked constraints
+    body.appendChild(el('h3', 'hr-builder-h', 'Locked constraints'));
+    fields.budget  = builderNumber(body, 'Budget ($)',       'hr-build-budget',  '');
+    fields.cooling = builderNumber(body, 'Cooling (BTU/hr)', 'hr-build-cooling', '');
+    fields.power   = builderNumber(body, 'Power (W)',        'hr-build-power',   '');
+
+    // Live preview
+    body.appendChild(el('h3', 'hr-builder-h', 'Output preview'));
+    var preview = document.createElement('textarea');
+    preview.className = 'hr-builder-preview';
+    preview.id = 'hr-build-preview';
+    preview.readOnly = true;
+    preview.rows = 4;
+    body.appendChild(preview);
+
+    // Actions
+    var actions = el('div', 'hr-builder-actions');
+    var copyRowBtn  = elBtn('hr-builder-action', 'Copy CSV row', 'Copy a properly-quoted line ready to paste into files/scenarios.csv');
+    var copyCodeBtn = elBtn('hr-builder-action', 'Copy state code', 'Copy just the LZ-compressed state code');
+    var saveBtn     = elBtn('hr-builder-action hr-builder-primary', 'Save Scenario', 'Download a CSV file containing this scenario so it can be emailed / shared');
+    actions.appendChild(copyRowBtn);
+    actions.appendChild(copyCodeBtn);
+    actions.appendChild(saveBtn);
+    body.appendChild(actions);
+
+    win.appendChild(body);
+    document.body.appendChild(win);
+    setupBuilderDrag(win, titleBar);
+
+    // Wire close
+    closeBtn.addEventListener('click', closeScenarioBuilder);
+    function onKey(ev) { if (ev.key === 'Escape') closeScenarioBuilder(); }
+    document.addEventListener('keydown', onKey);
+
+    builderState = {
+      win: win,
+      onKey: onKey,
+      sourceSel: srcSel,
+      fields: fields,
+      preview: preview,
+      currentName: null,
+      onChange: null
+    };
+
+    // Wire field listeners
+    function refresh() { refreshBuilderPreview(); }
+    srcSel.addEventListener('change', onSourcePick);
+    for (var fk in fields) {
+      if (Object.prototype.hasOwnProperty.call(fields, fk)) {
+        fields[fk].addEventListener('input', refresh);
+      }
+    }
+    // Live state edits also trigger a re-encode.
+    builderState.onChange = function () { refreshBuilderPreview(); };
+    if (NS.ui && NS.ui.onChange) NS.ui.onChange(builderState.onChange);
+
+    // Action wiring
+    copyRowBtn.addEventListener('click', function () {
+      copyTextWithFlash(copyRowBtn, 'Copy CSV row', buildCsvRow());
+    });
+    copyCodeBtn.addEventListener('click', function () {
+      copyTextWithFlash(copyCodeBtn, 'Copy state code', encodeBuilderState());
+    });
+    saveBtn.addEventListener('click', function () {
+      saveScenarioFile(saveBtn);
+    });
+
+    // Prefill from the current live state if it already has a scenario.
+    prefillFromLiveScenario();
+    refreshBuilderPreview();
+  }
+
+  function closeScenarioBuilder() {
+    if (!builderState) return;
+    if (builderState.onKey) document.removeEventListener('keydown', builderState.onKey);
+    // No unsubscribe API on NS.ui.onChange; the callback is a no-op once
+    // builderState is null, so it stays attached but doesn't render.
+    var stale = builderState.onChange;
+    if (builderState.win && builderState.win.parentNode) {
+      builderState.win.parentNode.removeChild(builderState.win);
+    }
+    builderState = null;
+    // The previously-registered onChange checks `builderState` before
+    // running, so leaving it attached costs nothing.
+    void stale;
+  }
+
+  function onSourcePick(ev) {
+    if (!builderState) return;
+    var name = ev.target.value;
+    if (!name) {
+      builderState.currentName = null;
+      return;
+    }
+    var meta = NS.scenarios.getMeta(name);
+    if (!meta) return;
+    var st = NS.scenarios.loadScenario(name);
+    if (!st) return;
+    NS.ui.setState(st);                            // room becomes the loaded scenario
+    builderState.currentName = name;
+    prefillFromMeta(meta, st);
+    refreshBuilderPreview();
+  }
+
+  function prefillFromLiveScenario() {
+    if (!builderState) return;
+    var st = NS.ui.getState();
+    if (!st || !st.scenario) return;
+    var meta = NS.scenarios.getMeta(st.scenario.id);
+    if (meta) {
+      // Reflect this in the source dropdown so the user sees they're editing it.
+      builderState.sourceSel.value = meta.name;
+      builderState.currentName = meta.name;
+      prefillFromMeta(meta, st);
+    } else {
+      // Live state has a scenario.id that isn't in LIBRARY (e.g. a
+      // pasted code or a partial in-progress edit). Fall back to
+      // whatever state.scenario carries.
+      prefillFromMeta({
+        category: 'Introductory',
+        name: st.scenario.id || '',
+        description: st.scenario.brief || '',
+        notes: ''
+      }, st);
+    }
+  }
+
+  function prefillFromMeta(meta, st) {
+    if (!builderState) return;
+    var f = builderState.fields;
+    var sc = (st && st.scenario) || {};
+    var lk = sc.locked || {};
+    f.category.value    = meta.category || 'Introductory';
+    f.name.value        = meta.name || '';
+    f.description.value = meta.description || '';
+    f.notes.value       = meta.notes || '';
+    f.title.value       = sc.title || meta.name || '';
+    f.goalText.value    = sc.goalText || '';
+    f.budget.value      = lk.budgetUsd  != null ? lk.budgetUsd  : '';
+    f.cooling.value     = lk.coolingBtu != null ? lk.coolingBtu : '';
+    f.power.value       = lk.powerWatts != null ? lk.powerWatts : '';
+  }
+
+  // Encode the current live state with the builder's `state.scenario`
+  // overlay applied. Operates on a deep clone so the live editor isn't
+  // disturbed.
+  function encodeBuilderState() {
+    if (!builderState) return '';
+    var live = NS.ui.getState();
+    if (!live) return '';
+    var clone = JSON.parse(JSON.stringify(live));
+    var f = builderState.fields;
+    var locked = {};
+    if (f.budget.value  !== '') locked.budgetUsd  = +f.budget.value  || 0;
+    if (f.cooling.value !== '') locked.coolingBtu = +f.cooling.value || 0;
+    if (f.power.value   !== '') locked.powerWatts = +f.power.value   || 0;
+    clone.scenario = {
+      id: f.name.value || 'unnamed',
+      title: f.title.value || f.name.value || 'Unnamed',
+      goalText: f.goalText.value || '',
+      locked: locked
+    };
+    return NS.encoding.encodePayload({}, clone);
+  }
+
+  // CSV row: one line of category, name, description, notes, state_code.
+  // Cells with commas, quotes, or newlines get double-quoted; embedded
+  // quotes are doubled per the parser's contract.
+  function buildCsvRow() {
+    if (!builderState) return '';
+    var f = builderState.fields;
+    var code = encodeBuilderState();
+    return [
+      csvCell(f.category.value || ''),
+      csvCell(f.name.value || ''),
+      csvCell(f.description.value || ''),
+      csvCell(f.notes.value || ''),
+      csvCell(code)
+    ].join(',');
+  }
+
+  function csvCell(s) {
+    s = String(s == null ? '' : s);
+    if (s.indexOf(',') < 0 && s.indexOf('"') < 0 && s.indexOf('\n') < 0 && s.indexOf('\r') < 0) {
+      return s;
+    }
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function refreshBuilderPreview() {
+    if (!builderState) return;
+    builderState.preview.value = buildCsvRow();
+  }
+
+  // Open a hidden <input type="file"> picker, read the CSV the user
+  // picks, parse it with the same `parseCsv` the runtime uses for
+  // files/scenarios.csv, and merge every valid row into LIBRARY by
+  // case-insensitive name (replace on collision). Refresh the scenario
+  // flyout so the new entries appear immediately. In-memory only - a
+  // page reload restores the on-disk CSV.
+  function loadScenarioFile() {
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.csv,text/csv';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    input.addEventListener('change', function (ev) {
+      var file = ev.target.files && ev.target.files[0];
+      if (!file) { input.parentNode.removeChild(input); return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var rows = NS.scenarios.parseCsv(String(reader.result || ''));
+          var added = 0, replaced = 0;
+          var primary = null;                    // first valid row drives the immediate load
+          var lib = NS.scenarios.LIBRARY;
+          for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (!row.name || !row.state_code) continue;
+            var entry = {
+              category:    row.category || 'Other',
+              name:        row.name,
+              description: row.description || '',
+              notes:       row.notes || '',
+              state_code:  String(row.state_code).trim(),
+              external:    true               // distinguishes from built-in LIBRARY rows
+            };
+            var idx = -1;
+            for (var k = 0; k < lib.length; k++) {
+              if (String(lib[k].name).toLowerCase() === entry.name.toLowerCase()) { idx = k; break; }
+            }
+            if (idx >= 0) { lib[idx] = entry; replaced++; }
+            else { lib.push(entry); added++; }
+            if (!primary) primary = entry;
+          }
+          refreshScenarioFlyout();
+          if (added + replaced === 0) {
+            NS.ui.toast('No scenarios found in that CSV.');
+          } else if (primary) {
+            // Load the first scenario from the file into the live room so
+            // the user is dropped straight into it. Matches the in-app
+            // Scenario Library click - including the notes popup.
+            var st = NS.scenarios.loadScenario(primary.name);
+            if (st) {
+              NS.encoding.clearHash();
+              NS.ui.setState(st);
+              if (primary.notes) {
+                var title = (st.scenario && st.scenario.title) || primary.name;
+                showNotesPopup(title, primary.description || '', primary.notes);
+              }
+            }
+            NS.ui.toast('Loaded ' + primary.name +
+              (added + replaced > 1 ? ' (+' + (added + replaced - 1) + ' more in library)' : ''));
+          }
+        } catch (e) {
+          NS.ui.toast('Failed to load CSV: ' + (e && e.message ? e.message : 'parse error'));
+        }
+        if (input.parentNode) input.parentNode.removeChild(input);
+      };
+      reader.readAsText(file);
+    });
+    input.click();
+  }
+
+  // Download a one-scenario CSV (header + one data row) for sharing.
+  // Filename is `<sanitized name>.csv` so two saves don't auto-overwrite
+  // each other and the recipient can see which scenario the file is
+  // for. They drop the data row into their own `files/scenarios.csv`.
+  function saveScenarioFile(btn) {
+    if (!builderState) return;
+    var f = builderState.fields;
+    if (!f.name.value) { NS.ui.toast('Name is required.'); return; }
+    var content = 'category,name,description,notes,state_code\n' +
+                  buildCsvRow() + '\n';
+    var blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = sanitizeFilename(f.name.value) + '.csv';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+      if (a.parentNode) a.parentNode.removeChild(a);
+    }, 100);
+    NS.ui.toast('Saved ' + a.download + '.');
+    closeScenarioBuilder();
+  }
+
+  function sanitizeFilename(s) {
+    var t = String(s || 'scenario').replace(/[^A-Za-z0-9._-]+/g, '_');
+    return t || 'scenario';
+  }
+
+  // ── Builder DOM helpers ──────────────────────────────────────────────
+
+  function el(tag, cls, txt) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (txt != null) n.textContent = txt;
+    return n;
+  }
+  function elBtn(cls, txt, title) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.textContent = txt;
+    if (title) b.title = title;
+    return b;
+  }
+  function builderInput(parent, label, id, placeholder) {
+    var row = el('div', 'hr-builder-row');
+    row.appendChild(el('label', 'hr-builder-label', label));
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.className = 'hr-builder-input';
+    inp.id = id;
+    if (placeholder) inp.placeholder = placeholder;
+    row.appendChild(inp);
+    parent.appendChild(row);
+    return inp;
+  }
+  function builderNumber(parent, label, id, placeholder) {
+    var inp = builderInput(parent, label, id, placeholder);
+    inp.type = 'number';
+    inp.min = '0';
+    return inp;
+  }
+  function builderTextarea(parent, label, id, placeholder, rows) {
+    var row = el('div', 'hr-builder-row hr-builder-row-block');
+    row.appendChild(el('label', 'hr-builder-label', label));
+    var ta = document.createElement('textarea');
+    ta.className = 'hr-builder-input';
+    ta.id = id;
+    ta.rows = rows || 3;
+    if (placeholder) ta.placeholder = placeholder;
+    row.appendChild(ta);
+    parent.appendChild(row);
+    return ta;
+  }
+  function builderSelect(parent, label, id, options) {
+    var row = el('div', 'hr-builder-row');
+    row.appendChild(el('label', 'hr-builder-label', label));
+    var sel = document.createElement('select');
+    sel.className = 'hr-builder-input';
+    sel.id = id;
+    for (var i = 0; i < options.length; i++) {
+      var o = document.createElement('option');
+      o.value = options[i]; o.textContent = options[i];
+      sel.appendChild(o);
+    }
+    row.appendChild(sel);
+    parent.appendChild(row);
+    return sel;
+  }
+  function setupBuilderDrag(win, handle) {
+    var drag = null;
+    handle.addEventListener('pointerdown', function (ev) {
+      if (ev.target.closest('button')) return;
+      ev.preventDefault();
+      var r = win.getBoundingClientRect();
+      drag = { dx: ev.clientX - r.left, dy: ev.clientY - r.top, id: ev.pointerId };
+      try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    handle.addEventListener('pointermove', function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      var maxX = window.innerWidth  - 40;
+      var maxY = window.innerHeight - 40;
+      win.style.left = Math.max(0, Math.min(maxX, ev.clientX - drag.dx)) + 'px';
+      win.style.top  = Math.max(0, Math.min(maxY, ev.clientY - drag.dy)) + 'px';
+    });
+    function end() { drag = null; }
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
+  function copyTextWithFlash(btn, originalLabel, text) {
+    var done = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        navigator.clipboard.writeText(text).then(function () { flashLabel(btn, originalLabel, 'Copied ✓'); });
+        done = true;
+      } catch (e) {}
+    }
+    if (!done) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed'; ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); flashLabel(btn, originalLabel, 'Copied ✓'); } catch (e) {}
+      ta.parentNode.removeChild(ta);
+    }
+  }
+  function flashLabel(btn, originalLabel, transient) {
+    btn.textContent = transient;
+    setTimeout(function () { btn.textContent = originalLabel; }, 900);
+  }
+
   function aboutHtml() {
     var year = new Date().getFullYear();
     return [
@@ -550,11 +1134,55 @@
     }
     if (act === 'copy-code') { copyTextarea('hr-code'); return; }
     if (act === 'copy-url')  { copyTextarea('hr-url');  return; }
+    if (act === 'scenariosgroup') {
+      var grp = $('hr-scenariosgroup');
+      // If Library is currently replacing the group, treat this click
+      // as a "back" - restore the group view instead of toggling.
+      if (libraryDetached) {
+        closeScenarioSubFlyouts();
+        restoreLibraryToGroup();
+        grp.classList.add('open');
+        closeOtherFlyouts('hr-scenariosgroup');
+        return;
+      }
+      grp.classList.toggle('open');
+      // When the parent Scenarios flyout closes, collapse every nested
+      // flyout inside it so they don't flash open on next show.
+      if (!grp.classList.contains('open')) {
+        var inner = grp.querySelectorAll('.hr-flyout.open');
+        for (var z = 0; z < inner.length; z++) inner[z].classList.remove('open');
+        closeScenarioSubFlyouts();
+      }
+      closeOtherFlyouts('hr-scenariosgroup');
+      return;
+    }
     if (act === 'scenariosmenu') {
+      // Replace-the-parent UX: opening Scenario Library hides the
+      // Scenarios group flyout and re-anchors the Library categories
+      // to the same slot. Toggling Library off restores the group.
       var sub = $('hr-scenariossub');
-      sub.classList.toggle('open');
-      if (!sub.classList.contains('open')) closeScenarioSubFlyouts();
-      closeOtherFlyouts('hr-scenariossub');
+      if (sub.classList.contains('open')) {
+        sub.classList.remove('open');
+        closeScenarioSubFlyouts();
+        restoreLibraryToGroup();
+      } else {
+        detachLibraryFromGroup();
+        sub.classList.add('open');
+      }
+      return;
+    }
+    if (act === 'load-scenario') {
+      loadScenarioFile();
+      menuOpen(false);
+      return;
+    }
+    if (act === 'external-library') {
+      // Show the External pane in place of Library. Library must
+      // already be detached (the link is inside the Library body, which
+      // only renders when Library is the active flyout).
+      closeScenarioSubFlyouts();
+      if (externalActive) deactivateExternal();
+      else                activateExternal();
       return;
     }
     if (/^scenariocat-/.test(act)) {
@@ -582,6 +1210,14 @@
     if (act === 'getting-started') {
       menuOpen(false);
       showModal(gettingStartedHtml());
+      return;
+    }
+    // scenario-builder must be checked BEFORE the generic /^scenario-/
+    // pattern below or the load-by-name handler swallows it and tries
+    // to find a scenario named "builder".
+    if (act === 'scenario-builder') {
+      menuOpen(false);
+      showScenarioBuilder();
       return;
     }
     if (/^scenario-/.test(act)) {
@@ -777,6 +1413,8 @@
     showNotesPopup: showNotesPopup,
     closeNotesPopup: closeNotesPopup,
     reopenNotes: reopenNotes,
+    showScenarioBuilder: showScenarioBuilder,
+    closeScenarioBuilder: closeScenarioBuilder,
     init: init
   };
 })(window.Hotrack = window.Hotrack || {});

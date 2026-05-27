@@ -117,7 +117,17 @@ Don't reverse these without asking:
   Lives in the same surface style as the parent menu.
 - **Menu surface is ENE-light-theme** (white/dark-surface with green
   border + sycamore hover), not iz.css's solid dark-green dropdown.
-- **No trailing `…` on menu items** ("Load code", not "Load code…").
+- **Never use `…` (ellipsis) in menu entries.** Not on labels, not on
+  buttons inside flyouts, not anywhere in the hamburger nav. Examples:
+  `Scenario Builder`, not `Scenario Builder…`; `Load Code`, not
+  `Load Code…`. Modal headings + body prose may use ellipsis if there's
+  a real continuation; menu rows must not.
+- **Title-case every word in a menu entry.** All words capitalized,
+  including small ones: `New Build` (not `New build`), `Scenario Library`
+  (not `Scenario library`), `Edit Room`, `Add Custom Device`,
+  `Getting Started`, `Clear All Local Data`. Applies to the top-level
+  hamburger rows, every flyout child, and labels inside Settings / More
+  flyouts.
 - **Clear All Local Data renders in red** (`.hr-menu-danger`).
 - **Wheel = zoom** (no Ctrl modifier) on both the overhead room and the
   rack-elevation pane. Shift+wheel on the rack pane falls through to
