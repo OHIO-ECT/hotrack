@@ -245,6 +245,18 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
 }
 .hr-flyout.open { display: block; }
 .hr-flyout a { font-weight: 500; }
+/* Tier heading inside the scenario flyout. Small bold uppercase label
+   groups items by tier (Templates / Introductory / Basic / ...). */
+.hr-menu-tier-head {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  font-weight: 700;
+  color: var(--hr-ink-muted);
+  padding: 6px 10px 2px;
+  border-top: 1px solid var(--hr-line-soft);
+}
+.hr-menu-tier-head:first-child { border-top: 0; padding-top: 2px; }
 .ect-nav-menu .hr-submenu {
   display: none;
   background: rgba(0,0,0,0.25);

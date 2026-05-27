@@ -109,13 +109,49 @@
   }
   function menuToggle() { menuOpen(!$('hr-menu').classList.contains('open')); }
 
+  // Build the scenario flyout's inner HTML, grouped by tier with a
+  // small uppercase header above each group. Tier order follows
+  // NS.scenarios.TIER_ORDER; anything outside that list falls into a
+  // trailing "Other" group.
+  function buildScenarioFlyoutHtml() {
+    var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
+    var order = (NS.scenarios && NS.scenarios.TIER_ORDER) ||
+                ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex'];
+    var groups = {};
+    for (var i = 0; i < lib.length; i++) {
+      var s = lib[i];
+      var t = s.tier || 'Other';
+      (groups[t] = groups[t] || []).push(s);
+    }
+    var tiers = order.slice();
+    for (var k in groups) {
+      if (Object.prototype.hasOwnProperty.call(groups, k) && tiers.indexOf(k) < 0) {
+        tiers.push(k);
+      }
+    }
+    var html = '';
+    for (var j = 0; j < tiers.length; j++) {
+      var name = tiers[j];
+      var list = groups[name];
+      if (!list || !list.length) continue;
+      html += '<div class="hr-menu-tier-head">' + esc(name) + '</div>';
+      for (var n = 0; n < list.length; n++) {
+        html += '<a href="#" data-act="scenario-' + list[n].id + '">' +
+                esc(list[n].title) + '</a>';
+      }
+    }
+    return html;
+  }
+
+  function refreshScenarioFlyout() {
+    var el = $('hr-scenariossub');
+    if (el) el.innerHTML = buildScenarioFlyoutHtml();
+  }
+
   function buildMenu() {
     var m = $('hr-menu');
     if (!m) return;
-    var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
-    var scenarioItems = lib.map(function (s) {
-      return '<a href="#" data-act="scenario-' + s.id + '">' + esc(s.title) + '</a>';
-    }).join('');
+    var scenarioItems = buildScenarioFlyoutHtml();
     m.innerHTML = '' +
       '<a href="#" data-act="new">New build</a>' +
       '<a href="#" data-act="load-code">Load code</a>' +
@@ -487,6 +523,11 @@
     initTheme();
     initHiVis();
     initExtended();
+    // Re-render the scenario flyout when files/scenarios.csv finishes
+    // loading (HTTP only; file:// keeps the embedded fallback).
+    if (NS.scenarios && NS.scenarios.onScenarioLoad) {
+      NS.scenarios.onScenarioLoad(refreshScenarioFlyout);
+    }
 
     $('hr-menu-btn').addEventListener('click', function (ev) {
       ev.stopPropagation();

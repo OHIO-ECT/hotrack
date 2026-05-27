@@ -38,4 +38,9 @@
   // embedded default-tier fallback. Boot doesn't await this so first
   // paint stays fast.
   if (NS.data && NS.data.loadCsvCatalog) NS.data.loadCsvCatalog();
+
+  // 6. Fetch files/scenarios.csv (HTTP only). On success the scenario
+  // flyout re-renders via onScenarioLoad in menu.init; on failure the
+  // embedded LIBRARY fallback stays in effect.
+  if (NS.scenarios && NS.scenarios.loadCsvScenarios) NS.scenarios.loadCsvScenarios();
 })(window.Hotrack = window.Hotrack || {});
