@@ -1442,28 +1442,63 @@
   }
 
   function clearHighlights() {
-    var slots = document.querySelectorAll('.hr-slot.hr-slot-hi, .hr-slot.hr-slot-bad, .hr-dev.hr-dev-hi');
-    for (var i = 0; i < slots.length; i++) slots[i].classList.remove('hr-slot-hi', 'hr-slot-bad', 'hr-dev-hi');
+    var ghosts = document.querySelectorAll('.hr-preview-ghost');
+    for (var k = 0; k < ghosts.length; k++) ghosts[k].parentNode.removeChild(ghosts[k]);
     var cells = document.querySelectorAll('.hr-cell-hi, .hr-cell-bad');
     for (var j = 0; j < cells.length; j++) cells[j].classList.remove('hr-cell-hi', 'hr-cell-bad');
   }
 
+  // Highlight the proposed drop footprint by overlaying a single
+  // absolutely-positioned ghost on top of the rack strip. Computing top/
+  // height from the actual rendered row geometry avoids two pitfalls of
+  // per-row class-tagging: (1) rows covered by an existing multi-U
+  // device have no .hr-slot of their own, so the highlight would have
+  // holes; (2) appending the ghost as a grid child would bump auto-
+  // placed slots into implicit rows and distort the layout.
   function previewSlot(rackId, uStart, span) {
     var r = deps.room.findRack(state, rackId);
     if (!r) return;
-    // Ignore the source device itself when checking overlap, but only when
-    // dragging within the same rack - across racks, the source slot is not
-    // even in `r.slots`, so this is harmless when null.
     var exceptId = null;
     if (ui.drag && ui.drag.kind === 'device' && ui.drag.fromRackId === rackId) {
       exceptId = ui.drag.deviceId;
     }
     NS._currentCustomCatalog = state.customCatalog;
     var free = deps.room.slotsFree(r, uStart, span, exceptId);
-    for (var i = uStart; i < uStart + span; i++) {
-      var sl = els.rackElev.querySelector('.hr-slot[data-u="' + i + '"], .hr-dev[data-u-start="' + i + '"]');
-      if (sl) sl.classList.add(free ? 'hr-slot-hi' : 'hr-slot-bad');
+    var inner = els.rackElev.querySelector('.hr-rack-strip-inner');
+    if (!inner) return;
+    // Anchor against the topmost (uStart+span-1) and bottommost (uStart)
+    // rows of the proposed range. Either may be a .hr-slot or a .hr-dev
+    // (when the range overlaps an existing device).
+    var topU = uStart + span - 1;
+    var botU = uStart;
+    var topEl = rowElementForU(inner, topU);
+    var botEl = rowElementForU(inner, botU);
+    if (!topEl || !botEl) return;
+    // Use offsetTop/offsetHeight - they're relative to the offsetParent's
+    // padding edge (inner is `position: relative`), so we sidestep the
+    // 1-px border that getBoundingClientRect would include.
+    var top    = topEl.offsetTop;
+    var bottom = botEl.offsetTop + botEl.offsetHeight;
+    var ghost = document.createElement('div');
+    ghost.className = 'hr-preview-ghost ' + (free ? 'hr-preview-ok' : 'hr-preview-bad');
+    ghost.style.top = top + 'px';
+    ghost.style.height = (bottom - top) + 'px';
+    inner.appendChild(ghost);
+  }
+
+  // Find the DOM row anchoring a given U index. Either an empty
+  // .hr-slot[data-u=u] OR the .hr-dev that covers u (which may have a
+  // start at uStart <= u and span N > 1).
+  function rowElementForU(inner, u) {
+    var el = inner.querySelector('.hr-slot[data-u="' + u + '"]');
+    if (el) return el;
+    var devs = inner.querySelectorAll('.hr-dev');
+    for (var i = 0; i < devs.length; i++) {
+      var ds = +devs[i].dataset.uStart;
+      var sp = +devs[i].dataset.uSpan || 1;
+      if (ds <= u && u < ds + sp) return devs[i];
     }
+    return null;
   }
 
   function previewRackCell(x, y) {

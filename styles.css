@@ -540,6 +540,7 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
      scrolls vertically. */
   border: 1px solid var(--hr-line);
   background: var(--hr-surface);
+  position: relative;                       /* anchor for .hr-preview-ghost */
 }
 .hr-rack-back { transform: scaleX(-1); }
 .hr-rack-back .hr-dev, .hr-rack-back .hr-slot { transform: scaleX(-1); }
@@ -558,6 +559,24 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-slot-u { opacity: 0.6; min-width: 30px; text-align: right; }
 .hr-slot-hi { background: rgba(0, 200, 120, 0.18); }
 .hr-slot-bad{ background: rgba(255, 60, 60, 0.20); }
+/* Drop-preview overlay (UI4). Positioned absolutely inside the strip
+   so it can span the full proposed footprint without disturbing the
+   grid's auto-placement of slot/device children. Multi-U previews stay
+   visually continuous even where they cover an existing device. */
+.hr-preview-ghost {
+  position: absolute;
+  left: 0; right: 0;
+  box-sizing: border-box;                   /* border lives inside top/height */
+  pointer-events: none;
+  border: 2px dashed currentColor;
+  border-radius: 2px;
+  background: currentColor;
+  background-clip: padding-box;
+  opacity: 0.30;
+  z-index: 5;
+}
+.hr-preview-ok  { color: rgb(0, 200, 120); }
+.hr-preview-bad { color: rgb(255, 60, 60); }
 
 .hr-dev {
   display: flex; align-items: center; gap: 6px;
