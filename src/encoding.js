@@ -56,6 +56,15 @@
       out.cc = state.customCatalog;
     }
     if (state.scenario) out.sc = state.scenario;
+    // Door: encode only if user has moved it off the default
+    // (south wall, centered on current width).
+    if (state.door) {
+      var defW = (state.widthTiles != null) ? state.widthTiles : D.widthTiles;
+      var defPos = Math.max(0, Math.floor(defW / 2));
+      if (state.door.wall !== 's' || (state.door.pos | 0) !== defPos) {
+        out.d = { w: state.door.wall, p: state.door.pos | 0 };
+      }
+    }
     return out;
   }
 
@@ -156,7 +165,8 @@
       powerWatts:  (s.pw != null) ? s.pw : D.powerWatts,
       racks: [],
       customCatalog: s.cc ? s.cc.slice() : [],
-      scenario: s.sc || null
+      scenario: s.sc || null,
+      door: s.d ? { wall: s.d.w, pos: s.d.p | 0 } : null
     };
     if (s.r && s.r.length) {
       for (var i = 0; i < s.r.length; i++) st.racks.push(rehydrateRack(s.r[i]));

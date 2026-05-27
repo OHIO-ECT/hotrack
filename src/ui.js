@@ -34,6 +34,17 @@
   var MIN_ROW_PX = 6;
   var MAX_ROW_PX = 32;
 
+  // Equipment palette: pin + width persistence (V9-style reset on Firefox).
+  var PAL_PIN_KEY   = 'hotrack.palettePinned';
+  var PAL_WIDTH_KEY = 'hotrack.paletteW';
+  var PAL_FILT_KEY  = 'hotrack.palFilter';
+  var PAL_MIN_W = 160;
+  var PAL_MAX_W = 800;
+  var PAL_DEF_W = 280;
+
+  // Search / sort / vendor filter (UI-local; not part of share-code state).
+  var palFilter = { q: '', sort: null, sortDir: 'asc', vendor: null };
+
   var changeListeners = [];
   var deps = null;             // { room, engine, encoding, scenarios, data }
 
@@ -104,13 +115,34 @@
         '<div class="hr-palette-tab" title="Equipment palette">Equipment ›</div>' +
         '<div class="hr-palette-inner">' +
           '<div class="hr-palette-header">' +
+            '<button type="button" class="hr-pal-pin" data-act="toggle-palette-pin" ' +
+                    'title="Pin palette open" aria-pressed="false" aria-label="Pin palette open">' +
+              '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+                '<path d="M9.5 1 L14.5 6 L11.7 7.4 L11 11.5 L8.5 9 L4 13.5 L3 12.5 L7.5 8 L5 5.5 L9.1 4.8 Z" ' +
+                  'fill="currentColor"/>' +
+              '</svg>' +
+            '</button>' +
             '<span class="hr-palette-title">Equipment</span>' +
             '<button type="button" class="hr-extcat-badge" data-act="toggle-extended-cat" ' +
                     'title="Show vendor-specific catalog (Dell, HPE, Cisco, NVIDIA, APC, …)" ' +
                     'aria-pressed="false">Extended</button>' +
           '</div>' +
+          '<div class="hr-palette-filter">' +
+            '<input type="search" class="hr-pal-search" placeholder="Search name / vendor / model…" ' +
+                   'aria-label="Search equipment">' +
+            '<div class="hr-pal-chips">' +
+              '<button type="button" class="hr-pal-chip" data-sort="cost"  title="Sort by cost">$</button>' +
+              '<button type="button" class="hr-pal-chip" data-sort="power" title="Sort by power">W</button>' +
+              '<button type="button" class="hr-pal-chip" data-sort="btu"   title="Sort by heat output (BTU/hr)">B</button>' +
+              '<button type="button" class="hr-pal-chip" data-sort="u"     title="Sort by U-height">U</button>' +
+              '<select class="hr-pal-vendor" aria-label="Filter by vendor"><option value="">All vendors</option></select>' +
+              '<button type="button" class="hr-pal-clear" data-act="palfilter-clear" title="Clear filters">×</button>' +
+            '</div>' +
+          '</div>' +
           '<div class="hr-palette-groups"></div>' +
         '</div>' +
+        '<div class="hr-palette-resize" role="separator" aria-orientation="vertical" ' +
+             'title="Drag to resize palette"></div>' +
       '</aside>' +
       '<section id="hr-top" class="hr-pane hr-pane-top" aria-label="Room overhead view">' +
         '<div id="hr-top-toolbar" class="hr-toolbar">' +
@@ -159,6 +191,12 @@
     els.palette       = $('hr-palette');
     els.paletteInner  = els.palette.querySelector('.hr-palette-inner');
     els.paletteGroups = els.palette.querySelector('.hr-palette-groups');
+    els.palettePin    = els.palette.querySelector('.hr-pal-pin');
+    els.paletteResize = els.palette.querySelector('.hr-palette-resize');
+    els.palSearch     = els.palette.querySelector('.hr-pal-search');
+    els.palChips      = els.palette.querySelectorAll('.hr-pal-chip');
+    els.palVendor     = els.palette.querySelector('.hr-pal-vendor');
+    els.palClear      = els.palette.querySelector('.hr-pal-clear');
     els.top           = $('hr-top');
     els.heat          = $('hr-heat');
     els.roomView      = $('hr-room-view');
@@ -211,6 +249,11 @@
     // top-pane: click empty room to place rack (when armed); click rack to select
     els.room.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 0) return;
+      var doorEl = ev.target.closest('[data-role="door"]');
+      if (doorEl) {
+        startDoorDrag(ev);
+        return;
+      }
       var rackEl = ev.target.closest('.hr-rack-tile');
       if (rackEl) {
         var id = rackEl.dataset.rackId;
@@ -284,6 +327,11 @@
       setZoom(ui.zoom * (ev.deltaY < 0 ? 1.1 : 1 / 1.1));
     }, { passive: false });
 
+    // Right-click and middle-click drag pan the overhead view. Useful
+    // when the user has zoomed past fit and the room overflows the pane.
+    // Left-click is reserved for selection / placement / drag.
+    wireRoomPan();
+
     // Wheel on the rack-elevation pane zooms the elevation strip.
     els.rackElev.addEventListener('wheel', function (ev) {
       if (ev.shiftKey) return;   // shift+wheel falls through to normal scroll
@@ -296,6 +344,190 @@
     // from #hr-app and #hr-bot respectively.
     wireDivider(els.dividerH, 'v');
     wireDivider(els.dividerV, 'h');
+
+    initPalettePrefs();
+    wirePalettePin();
+    wirePaletteResize();
+    wirePaletteFilter();
+  }
+
+  // ── palette: pin open + resize width (UI8, UI9) ───────────────────────
+
+  function initPalettePrefs() {
+    var pinned = false;
+    var w = PAL_DEF_W;
+    try {
+      pinned = (localStorage.getItem(PAL_PIN_KEY) === '1');
+      var stored = parseInt(localStorage.getItem(PAL_WIDTH_KEY), 10);
+      if (stored && stored >= PAL_MIN_W && stored <= PAL_MAX_W) w = stored;
+      var rawFilt = localStorage.getItem(PAL_FILT_KEY);
+      if (rawFilt) {
+        var parsed = JSON.parse(rawFilt);
+        if (parsed && typeof parsed === 'object') {
+          palFilter.q       = typeof parsed.q === 'string' ? parsed.q : '';
+          palFilter.sort    = ['cost', 'power', 'btu', 'u'].indexOf(parsed.sort) >= 0 ? parsed.sort : null;
+          palFilter.sortDir = parsed.sortDir === 'desc' ? 'desc' : 'asc';
+          palFilter.vendor  = typeof parsed.vendor === 'string' ? parsed.vendor : null;
+        }
+      }
+    } catch (e) {}
+    setPaletteWidth(w, false);
+    setPalettePinned(pinned, false);
+  }
+
+  function persistPalFilter() {
+    try {
+      var anyActive = !!(palFilter.q || palFilter.sort || palFilter.vendor);
+      if (anyActive) localStorage.setItem(PAL_FILT_KEY, JSON.stringify(palFilter));
+      else localStorage.removeItem(PAL_FILT_KEY);
+    } catch (e) {}
+  }
+
+  function setPalettePinned(on, persist) {
+    els.palette.classList.toggle('hr-palette-pinned', !!on);
+    if (els.palettePin) {
+      els.palettePin.classList.toggle('on', !!on);
+      els.palettePin.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (persist !== false) {
+      try { localStorage.setItem(PAL_PIN_KEY, on ? '1' : '0'); } catch (e) {}
+    }
+  }
+
+  function setPaletteWidth(w, persist) {
+    w = Math.max(PAL_MIN_W, Math.min(PAL_MAX_W, w | 0));
+    els.palette.style.setProperty('--hr-palette-w', w + 'px');
+    if (persist !== false) {
+      try { localStorage.setItem(PAL_WIDTH_KEY, String(w)); } catch (e) {}
+    }
+  }
+
+  function wirePalettePin() {
+    if (!els.palettePin) return;
+    els.palettePin.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var on = !els.palette.classList.contains('hr-palette-pinned');
+      setPalettePinned(on, true);
+    });
+  }
+
+  function wirePaletteFilter() {
+    if (els.palSearch) {
+      els.palSearch.addEventListener('input', function () {
+        palFilter.q = els.palSearch.value;
+        persistPalFilter();
+        renderPalette();
+      });
+      // Don't let the palette's pointerdown drag-handler grab text-selection clicks.
+      els.palSearch.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    }
+    if (els.palChips) {
+      for (var i = 0; i < els.palChips.length; i++) {
+        els.palChips[i].addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var key = this.dataset.sort;
+          if (palFilter.sort !== key)       { palFilter.sort = key;  palFilter.sortDir = 'asc';  }
+          else if (palFilter.sortDir === 'asc') { palFilter.sortDir = 'desc';                     }
+          else                              { palFilter.sort = null; palFilter.sortDir = 'asc'; }
+          persistPalFilter();
+          renderPalette();
+        });
+        els.palChips[i].addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      }
+    }
+    if (els.palVendor) {
+      els.palVendor.addEventListener('change', function () {
+        palFilter.vendor = els.palVendor.value || null;
+        persistPalFilter();
+        renderPalette();
+      });
+      els.palVendor.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    }
+    if (els.palClear) {
+      els.palClear.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        palFilter.q = ''; palFilter.sort = null; palFilter.sortDir = 'asc'; palFilter.vendor = null;
+        if (els.palSearch) els.palSearch.value = '';
+        if (els.palVendor) els.palVendor.value = '';
+        persistPalFilter();
+        renderPalette();
+      });
+      els.palClear.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    }
+  }
+
+  function wirePaletteResize() {
+    if (!els.paletteResize) return;
+    var dragging = false;
+    els.paletteResize.addEventListener('pointerdown', function (ev) {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      dragging = true;
+      els.paletteResize.setPointerCapture(ev.pointerId);
+      els.paletteResize.classList.add('hr-divider-active');
+      // Auto-pin while resizing so the new width is actually visible.
+      if (!els.palette.classList.contains('hr-palette-pinned')) {
+        setPalettePinned(true, true);
+      }
+    });
+    els.paletteResize.addEventListener('pointermove', function (ev) {
+      if (!dragging) return;
+      var rect = els.palette.getBoundingClientRect();
+      setPaletteWidth(ev.clientX - rect.left, false);
+      renderRoom();
+    });
+    function release(ev) {
+      if (!dragging) return;
+      dragging = false;
+      try { els.paletteResize.releasePointerCapture(ev.pointerId); } catch (e) {}
+      els.paletteResize.classList.remove('hr-divider-active');
+      // Persist final width.
+      var w = parseInt(getComputedStyle(els.palette).getPropertyValue('--hr-palette-w'), 10);
+      if (w) {
+        try { localStorage.setItem(PAL_WIDTH_KEY, String(w)); } catch (e) {}
+      }
+      renderRoom();
+    }
+    els.paletteResize.addEventListener('pointerup', release);
+    els.paletteResize.addEventListener('pointercancel', release);
+  }
+
+  // Right-click (button 2) or middle-click (button 1) and drag inside the
+  // overhead view scrolls the pane. Suppresses the native context menu
+  // while the user is panning so the gesture doesn't pop up a menu on
+  // release.
+  function wireRoomPan() {
+    var pan = null;                                 // { id, lastX, lastY, button }
+    els.roomView.addEventListener('pointerdown', function (ev) {
+      if (ev.button !== 1 && ev.button !== 2) return;
+      ev.preventDefault();
+      pan = { id: ev.pointerId, lastX: ev.clientX, lastY: ev.clientY, button: ev.button };
+      try { els.roomView.setPointerCapture(ev.pointerId); } catch (e) {}
+      els.roomView.classList.add('hr-room-panning');
+    });
+    els.roomView.addEventListener('pointermove', function (ev) {
+      if (!pan || ev.pointerId !== pan.id) return;
+      els.roomView.scrollLeft -= (ev.clientX - pan.lastX);
+      els.roomView.scrollTop  -= (ev.clientY - pan.lastY);
+      pan.lastX = ev.clientX;
+      pan.lastY = ev.clientY;
+    });
+    function endPan(ev) {
+      if (!pan || ev.pointerId !== pan.id) return;
+      try { els.roomView.releasePointerCapture(pan.id); } catch (e) {}
+      pan = null;
+      els.roomView.classList.remove('hr-room-panning');
+    }
+    els.roomView.addEventListener('pointerup', endPan);
+    els.roomView.addEventListener('pointercancel', endPan);
+    // Block the default right-click menu over the room view; the gesture
+    // is reserved for panning.
+    els.roomView.addEventListener('contextmenu', function (ev) {
+      ev.preventDefault();
+    });
   }
 
   function wireDivider(el, axis) {
@@ -358,13 +590,14 @@
       state.customCatalog,
       { includeExtended: includeExtended }
     );
-    var groups = {};
     var locked = state.scenario && state.scenario.locked &&
                  state.scenario.locked.allowedCategories;
+    // Pre-flatten with scenario-allowed-category filter applied.
+    var pool = [];
     for (var i = 0; i < cat.length; i++) {
       var e = cat[i];
       if (locked && locked.indexOf(e.category) < 0) continue;
-      (groups[e.category] = groups[e.category] || []).push(e);
+      pool.push(e);
     }
     // mark custom group separately so users see them
     var customIds = {};
@@ -372,30 +605,122 @@
       for (var c = 0; c < state.customCatalog.length; c++) customIds[state.customCatalog[c].id] = true;
     }
 
-    var order = deps.data.CATEGORIES;
+    // Populate the vendor dropdown from the live (allowed) pool.
+    populateVendorOptions(pool);
+
+    // Apply UI filters: search query + vendor + sort. Filtering is
+    // case-insensitive across name, vendor, model.
+    var q = (palFilter.q || '').trim().toLowerCase();
+    var venF = palFilter.vendor || '';
+    var matches = pool.filter(function (e) {
+      if (venF && (e.vendor || '') !== venF) return false;
+      if (!q) return true;
+      var hay = (e.name || '') + ' ' + (e.vendor || '') + ' ' + (e.model || '');
+      return hay.toLowerCase().indexOf(q) >= 0;
+    });
+
+    var sorted = palFilter.sort ? sortPool(matches, palFilter.sort, palFilter.sortDir) : matches;
+    refreshChipState();
+    var filtersActive = !!(q || venF || palFilter.sort);
+
     var html = '';
-    for (var k = 0; k < order.length; k++) {
-      var cname = order[k];
-      var entries = groups[cname];
-      if (!entries || !entries.length) continue;
+    if (filtersActive) {
+      // Flat list when any filter is active - groupings no longer help.
       html += '<div class="hr-palette-group">';
-      html += '<div class="hr-palette-group-title">' + labelCategory(cname) + '</div>';
-      for (var j = 0; j < entries.length; j++) {
-        var ee = entries[j];
-        var tag = '';
-        if (customIds[ee.id]) tag = ' <span class="hr-pal-cust">custom</span>';
-        else if (ee.vendor)   tag = ' <span class="hr-pal-vendor">' + esc(ee.vendor) + '</span>';
-        html += '<div class="hr-palette-item" data-cid="' + esc(ee.id) + '" title="' +
-                esc(describeEntry(ee)) + '">' +
-                '<span class="hr-pal-u">' + ee.u + 'U</span>' +
-                '<span class="hr-pal-name">' + esc(ee.name) + tag + '</span>' +
-                '<span class="hr-pal-watts">' + ee.watts + 'W</span>' +
-                '</div>';
-      }
+      for (var f = 0; f < sorted.length; f++) html += renderPaletteItem(sorted[f], customIds);
       html += '</div>';
+    } else {
+      // Default view: original by-category grouping in catalog order.
+      var groups = {};
+      for (var g = 0; g < sorted.length; g++) {
+        var eg = sorted[g];
+        (groups[eg.category] = groups[eg.category] || []).push(eg);
+      }
+      var order = deps.data.CATEGORIES;
+      for (var k = 0; k < order.length; k++) {
+        var cname = order[k];
+        var entries = groups[cname];
+        if (!entries || !entries.length) continue;
+        html += '<div class="hr-palette-group">';
+        html += '<div class="hr-palette-group-title">' + labelCategory(cname) + '</div>';
+        for (var j = 0; j < entries.length; j++) html += renderPaletteItem(entries[j], customIds);
+        html += '</div>';
+      }
     }
-    if (!html) html = '<div class="hr-palette-empty">No items match this scenario filter.</div>';
+    if (!html) {
+      html = '<div class="hr-palette-empty">' +
+             (filtersActive ? 'No items match the current filter.'
+                            : 'No items match this scenario filter.') +
+             '</div>';
+    }
     els.paletteGroups.innerHTML = html;
+  }
+
+  function renderPaletteItem(ee, customIds) {
+    var tag = '';
+    if (customIds[ee.id]) tag = ' <span class="hr-pal-cust">custom</span>';
+    else if (ee.vendor)   tag = ' <span class="hr-pal-vendor">' + esc(ee.vendor) + '</span>';
+    return '<div class="hr-palette-item" data-cid="' + esc(ee.id) + '" title="' +
+           esc(describeEntry(ee)) + '">' +
+             '<span class="hr-pal-u">' + ee.u + 'U</span>' +
+             '<span class="hr-pal-name">' + esc(ee.name) + tag + '</span>' +
+             '<span class="hr-pal-watts">' + (ee.watts || 0) + 'W / $' +
+               (ee.cost || 0).toLocaleString() + '</span>' +
+           '</div>';
+  }
+
+  function sortPool(arr, key, dir) {
+    var mul = (dir === 'desc') ? -1 : 1;
+    var pluck = {
+      cost:  function (e) { return e.cost  || 0; },
+      power: function (e) { return e.watts || 0; },
+      btu:   function (e) { return (e.btu != null) ? e.btu : (e.watts || 0) * 3.412; },
+      u:     function (e) { return e.u     || 0; }
+    }[key] || function () { return 0; };
+    return arr.slice().sort(function (a, b) {
+      var d = pluck(a) - pluck(b);
+      if (d !== 0) return d * mul;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }
+
+  function populateVendorOptions(pool) {
+    if (!els.palVendor) return;
+    var seen = {};
+    var vendors = [];
+    for (var i = 0; i < pool.length; i++) {
+      var v = pool[i].vendor;
+      if (v && !seen[v]) { seen[v] = true; vendors.push(v); }
+    }
+    vendors.sort();
+    var current = palFilter.vendor || '';
+    var html = '<option value="">All vendors</option>';
+    for (var k = 0; k < vendors.length; k++) {
+      html += '<option value="' + esc(vendors[k]) + '"' +
+              (vendors[k] === current ? ' selected' : '') + '>' + esc(vendors[k]) + '</option>';
+    }
+    // Only rewrite if the option set changed (avoid blowing away the
+    // dropdown's focus while a user is interacting with it).
+    if (els.palVendor.innerHTML !== html) els.palVendor.innerHTML = html;
+    // Hide the dropdown entirely when no vendors are present (e.g.
+    // Extended catalog disabled + no vendor-tagged custom items).
+    els.palVendor.style.display = vendors.length ? '' : 'none';
+  }
+
+  function refreshChipState() {
+    if (!els.palChips) return;
+    for (var i = 0; i < els.palChips.length; i++) {
+      var b = els.palChips[i];
+      var active = (b.dataset.sort === palFilter.sort);
+      b.classList.toggle('on', active);
+      b.classList.toggle('desc', active && palFilter.sortDir === 'desc');
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    if (els.palSearch && document.activeElement !== els.palSearch) {
+      els.palSearch.value = palFilter.q || '';
+    }
+    var filtersActive = !!(palFilter.q || palFilter.vendor || palFilter.sort);
+    if (els.palClear) els.palClear.classList.toggle('on', filtersActive);
   }
 
   function labelCategory(c) {
@@ -476,55 +801,106 @@
     els.roomRacks.style.height = (H * px) + 'px';
   }
 
-  // Draw four walls around the room edge, with an architectural door
-  // symbol cut into the south wall at center. Walls are decorative
-  // (pointer-events:none); doors do not yet affect routing or constraints.
-  //
-  // Door symbol = door slab line opening 90° into the room (hinge at the
-  // west side of the opening) + a quarter-circle swing arc.
+  // Draw four walls around the room edge, with a draggable architectural
+  // door symbol cut into one of them. Wall strips themselves remain
+  // decorative (pointer-events:none in CSS); the door SVG re-enables
+  // pointer events so it can be picked up and dragged onto another wall.
   function renderWalls() {
     var W = state.widthTiles, H = state.heightTiles, px = ui.cellPx;
-    var doorTiles = 1;                              // door is 1 tile wide
-    var doorPos = Math.max(0, Math.floor(W / 2) - Math.floor(doorTiles / 2));
-    var doorPxStart = doorPos * px;
-    var doorPxEnd = (doorPos + doorTiles) * px;
-    var doorW = doorPxEnd - doorPxStart;            // door swing radius (px)
+    var door = deps.room.effectiveDoor(state);
+    var wall = door.wall;
+    var pos = deps.room.clampDoorPos(state, wall, door.pos);
     var totalW = W * px, totalH = H * px;
+    var r = px;                                     // door is 1 tile wide
+    var slab = Math.max(2, Math.floor(r * 0.10));   // door-slab thickness
 
     var html = '';
-    // North wall (full)
-    html += '<div class="hr-wall hr-wall-n" style="left:0;top:0;width:' + totalW + 'px"></div>';
-    // East wall (full)
-    html += '<div class="hr-wall hr-wall-e" style="right:0;top:0;height:' + totalH + 'px"></div>';
-    // West wall (full)
-    html += '<div class="hr-wall hr-wall-w" style="left:0;top:0;height:' + totalH + 'px"></div>';
-    // South wall split into two segments around the door opening
-    if (doorPxStart > 0) {
-      html += '<div class="hr-wall hr-wall-s" style="left:0;bottom:0;width:' + doorPxStart + 'px"></div>';
+    // Wall segments: every wall split into two pieces around the opening,
+    // unless the door is on a different wall (in which case the wall is
+    // drawn whole).
+    function horizSegments(side, totalLen, openStart, openEnd, otherStyle) {
+      var styleSide = side === 'n' ? 'top:0' : 'bottom:0';
+      if (openStart > 0) {
+        html += '<div class="hr-wall hr-wall-' + side + '" style="left:0;' + styleSide +
+                ';width:' + openStart + 'px"></div>';
+      }
+      if (openEnd < totalLen) {
+        html += '<div class="hr-wall hr-wall-' + side + '" style="left:' + openEnd + 'px;' +
+                styleSide + ';width:' + (totalLen - openEnd) + 'px"></div>';
+      }
     }
-    if (doorPxEnd < totalW) {
-      html += '<div class="hr-wall hr-wall-s" style="left:' + doorPxEnd + 'px;bottom:0;width:' + (totalW - doorPxEnd) + 'px"></div>';
+    function vertSegments(side, totalLen, openStart, openEnd) {
+      var styleSide = side === 'w' ? 'left:0' : 'right:0';
+      if (openStart > 0) {
+        html += '<div class="hr-wall hr-wall-' + side + '" style="' + styleSide +
+                ';top:0;height:' + openStart + 'px"></div>';
+      }
+      if (openEnd < totalLen) {
+        html += '<div class="hr-wall hr-wall-' + side + '" style="' + styleSide +
+                ';top:' + openEnd + 'px;height:' + (totalLen - openEnd) + 'px"></div>';
+      }
     }
-    // Architectural door symbol: SVG sized doorW × doorW, sitting just
-    // inside the room above the south-wall opening. Local coords:
-    //   hinge = (0, doorW)   bottom-left
-    //   door slab = vertical line from hinge up to (0, 0)
-    //   swing arc = quarter circle from (0,0) to (doorW, doorW) clockwise
-    var svgX = doorPxStart;
-    var svgY = totalH - doorW;
-    var r = doorW;
-    var slab = Math.max(2, Math.floor(r * 0.10));   // door-slab thickness
+
+    if (wall === 'n') {
+      horizSegments('n', totalW, pos * px, (pos + 1) * px);
+    } else {
+      html += '<div class="hr-wall hr-wall-n" style="left:0;top:0;width:' + totalW + 'px"></div>';
+    }
+    if (wall === 's') {
+      horizSegments('s', totalW, pos * px, (pos + 1) * px);
+    } else {
+      html += '<div class="hr-wall hr-wall-s" style="left:0;bottom:0;width:' + totalW + 'px"></div>';
+    }
+    if (wall === 'e') {
+      vertSegments('e', totalH, pos * px, (pos + 1) * px);
+    } else {
+      html += '<div class="hr-wall hr-wall-e" style="right:0;top:0;height:' + totalH + 'px"></div>';
+    }
+    if (wall === 'w') {
+      vertSegments('w', totalH, pos * px, (pos + 1) * px);
+    } else {
+      html += '<div class="hr-wall hr-wall-w" style="left:0;top:0;height:' + totalH + 'px"></div>';
+    }
+
+    // Door SVG: r × r box, positioned with one edge ON the wall and the
+    // opening pointing INTO the room. Per-wall path geometry below; the
+    // visual is always "door open 90° inward + dashed swing arc".
+    var svgX, svgY, arcPath, slabRect, hingeCx, hingeCy;
+    var hingeR = Math.max(1.5, slab * 0.8);
+    if (wall === 's') {
+      svgX = pos * px; svgY = totalH - r;
+      // Hinge at (0, r); slab up the left edge; arc (r,r) → (0,0) CW.
+      arcPath  = 'M ' + r + ' ' + r + ' A ' + r + ' ' + r + ' 0 0 1 0 0';
+      slabRect = 'x="0" y="0" width="' + slab + '" height="' + r + '"';
+      hingeCx = slab / 2; hingeCy = r;
+    } else if (wall === 'n') {
+      svgX = pos * px; svgY = 0;
+      // Hinge at (0, 0); slab down the left edge; arc (0, r) → (r, 0) CW.
+      arcPath  = 'M 0 ' + r + ' A ' + r + ' ' + r + ' 0 0 1 ' + r + ' 0';
+      slabRect = 'x="0" y="0" width="' + slab + '" height="' + r + '"';
+      hingeCx = slab / 2; hingeCy = 0;
+    } else if (wall === 'w') {
+      svgX = 0; svgY = pos * px;
+      // Hinge at (0, 0); slab along the top edge; arc (r, 0) → (0, r) CW.
+      arcPath  = 'M ' + r + ' 0 A ' + r + ' ' + r + ' 0 0 1 0 ' + r;
+      slabRect = 'x="0" y="0" width="' + r + '" height="' + slab + '"';
+      hingeCx = 0; hingeCy = slab / 2;
+    } else {                                            // wall === 'e'
+      svgX = totalW - r; svgY = pos * px;
+      // Hinge at (r, 0); slab along the top edge; arc (0, 0) → (r, r) CW.
+      arcPath  = 'M 0 0 A ' + r + ' ' + r + ' 0 0 1 ' + r + ' ' + r;
+      slabRect = 'x="0" y="0" width="' + r + '" height="' + slab + '"';
+      hingeCx = r; hingeCy = slab / 2;
+    }
     html +=
-      '<svg class="hr-door-svg" title="Door" ' +
+      '<svg class="hr-door-svg" data-role="door" tabindex="0" role="button" ' +
+      'title="Drag to move door to another wall" ' +
       'style="left:' + svgX + 'px;top:' + svgY + 'px;width:' + r + 'px;height:' + r + 'px" ' +
       'viewBox="0 0 ' + r + ' ' + r + '">' +
-        // swing arc
-        '<path d="M ' + r + ' ' + r + ' A ' + r + ' ' + r + ' 0 0 1 0 0" ' +
-        'fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7"/>' +
-        // door slab (open 90° into room)
-        '<rect x="0" y="0" width="' + slab + '" height="' + r + '" fill="currentColor"/>' +
-        // hinge marker
-        '<circle cx="' + (slab / 2) + '" cy="' + r + '" r="' + Math.max(1.5, slab * 0.8) + '" fill="currentColor"/>' +
+        '<path d="' + arcPath + '" fill="none" stroke="currentColor" ' +
+        'stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7"/>' +
+        '<rect ' + slabRect + ' fill="currentColor"/>' +
+        '<circle cx="' + hingeCx + '" cy="' + hingeCy + '" r="' + hingeR + '" fill="currentColor"/>' +
       '</svg>';
     els.roomWalls.innerHTML = html;
   }
@@ -948,6 +1324,41 @@
     document.addEventListener('pointercancel', cancelDrag, { once: true });
   }
 
+  function startDoorDrag(ev) {
+    ev.preventDefault();
+    ui.drag = {
+      kind: 'door',
+      ghost: null,                                  // door uses live preview, no ghost label
+      startX: ev.clientX, startY: ev.clientY,
+      moved: false,
+      target: null                                  // { wall, pos } | null
+    };
+    document.addEventListener('pointermove', onDragMove);
+    document.addEventListener('pointerup',   onDragEnd, { once: true });
+    document.addEventListener('pointercancel', cancelDrag, { once: true });
+  }
+
+  // Convert a screen point to a {wall, pos} snap on the room perimeter.
+  // Snaps to whichever wall is closest to the cursor; pos is clamped to a
+  // valid tile offset along that wall.
+  function pointToDoorSnap(clientX, clientY) {
+    var rect = els.room.getBoundingClientRect();
+    var px = ui.cellPx || 36;
+    var W = state.widthTiles, H = state.heightTiles;
+    var x = clientX - rect.left;
+    var y = clientY - rect.top;
+    var totalW = W * px, totalH = H * px;
+    var dN = y, dS = totalH - y, dW = x, dE = totalW - x;
+    var minD = Math.min(dN, dS, dW, dE);
+    var wall, pos;
+    if (minD === dN)       { wall = 'n'; pos = Math.floor(x / px); }
+    else if (minD === dS)  { wall = 's'; pos = Math.floor(x / px); }
+    else if (minD === dW)  { wall = 'w'; pos = Math.floor(y / px); }
+    else                   { wall = 'e'; pos = Math.floor(y / px); }
+    pos = deps.room.clampDoorPos(state, wall, pos);
+    return { wall: wall, pos: pos };
+  }
+
   function makeGhost(text) {
     var g = document.createElement('div');
     g.className = 'hr-ghost';
@@ -967,7 +1378,7 @@
     if (!ui.drag) return;
     var dx = Math.abs(ev.clientX - ui.drag.startX);
     var dy = Math.abs(ev.clientY - ui.drag.startY);
-    if (ui.drag.kind === 'rack' || ui.drag.kind === 'device') {
+    if (ui.drag.kind === 'rack' || ui.drag.kind === 'device' || ui.drag.kind === 'door') {
       if (!ui.drag.moved && dx < 4 && dy < 4) return;  // click threshold
       ui.drag.moved = true;
     }
@@ -1009,7 +1420,24 @@
       // top-pane drag: highlight target cell
       var cell = pointToCell(ev.clientX, ev.clientY);
       if (cell) previewRackCell(cell.x, cell.y);
+    } else if (ui.drag.kind === 'door') {
+      ui.drag.moved = true;
+      // Compute snap target and live-preview the door at that spot.
+      var snap = pointToDoorSnap(ev.clientX, ev.clientY);
+      ui.drag.target = snap;
+      previewDoor(snap);
     }
+  }
+
+  // Re-render walls with a hypothetical door position (no state mutation).
+  // Used during door drag for live feedback.
+  function previewDoor(snap) {
+    var saved = state.door;
+    state.door = { wall: snap.wall, pos: snap.pos };
+    renderWalls();
+    state.door = saved;
+    var svg = els.roomWalls.querySelector('[data-role="door"]');
+    if (svg) svg.classList.add('hr-door-preview');
   }
 
   function clearHighlights() {
@@ -1076,6 +1504,14 @@
         } else if (mres.reason === 'overlap') {
           toast('No room here.');
         }
+      }
+    } else if (d.kind === 'door') {
+      if (d.moved && d.target) {
+        deps.room.setDoor(state, d.target.wall, d.target.pos);
+        renderWalls();
+        mutated();
+      } else {
+        renderWalls();                              // clear preview class
       }
     } else if (d.kind === 'rack') {
       if (d.moved) {

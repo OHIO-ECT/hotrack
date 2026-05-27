@@ -119,25 +119,32 @@
     m.innerHTML = '' +
       '<a href="#" data-act="new">New build</a>' +
       '<a href="#" data-act="load-code">Load code</a>' +
-      '<a href="#" data-act="gen-code">Generate code</a>' +
-      '<div class="nav-divider"></div>' +
+      '<a href="#" data-act="gen-code">Generate URL/State</a>' +
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="scenariosmenu">Scenario library ▸</a>' +
         '<div id="hr-scenariossub" class="hr-flyout" role="menu">' + scenarioItems + '</div>' +
       '</div>' +
-      '<div class="nav-divider"></div>' +
       '<a href="#" data-act="cycle-dark-mode" title="Light / Dark / Auto (follow OS)">' +
         '<span>Dark Mode</span>' +
         '<span class="hr-menu-state" data-role="hr-dark-state">Auto</span>' +
       '</a>' +
-      '<a href="#" data-act="hivis">High-Visibility Mode</a>' +
-      '<div class="nav-divider"></div>' +
-      '<a href="#" data-act="edit-room">Edit Room</a>' +
-      '<a href="#" data-act="add-custom">Add Custom Device</a>' +
-      '<div class="nav-divider"></div>' +
-      '<a href="docs/index.html" target="_blank" rel="noopener">Docs</a>' +
-      '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
-      '<a href="#" data-act="about">About</a>';
+      '<div class="hr-menu-flyout-host">' +
+        '<a href="#" data-act="settingsmenu">Settings ▸</a>' +
+        '<div id="hr-settingssub" class="hr-flyout" role="menu">' +
+          '<a href="#" data-act="add-custom">Add Custom Device</a>' +
+          '<a href="#" data-act="edit-room">Edit Room</a>' +
+          '<a href="#" data-act="hivis">High-Visibility Mode</a>' +
+          '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hr-menu-flyout-host">' +
+        '<a href="#" data-act="moremenu">More ▸</a>' +
+        '<div id="hr-moresub" class="hr-flyout" role="menu">' +
+          '<a href="#" data-act="getting-started">Getting Started</a>' +
+          '<a href="docs/index.html" target="_blank" rel="noopener">Docs</a>' +
+          '<a href="#" data-act="about">About</a>' +
+        '</div>' +
+      '</div>';
   }
 
   // ── modal ────────────────────────────────────────────────────────────
@@ -151,6 +158,48 @@
   function closeModal() {
     var m = $('hr-modal');
     if (m) m.hidden = true;
+  }
+
+  function closeOtherFlyouts(keepId) {
+    var ids = ['hr-scenariossub', 'hr-settingssub', 'hr-moresub'];
+    for (var i = 0; i < ids.length; i++) {
+      if (ids[i] === keepId) continue;
+      var el = $(ids[i]);
+      if (el) el.classList.remove('open');
+    }
+  }
+
+  function gettingStartedHtml() {
+    return [
+      '<h2>Getting Started</h2>',
+      '<p>Hotrack is a sandbox for designing a small data-center room: pick equipment, ',
+      'fit it into racks, watch your power / cooling / budget headroom.</p>',
+      '<h3>The three panes</h3>',
+      '<ul>',
+        '<li><b>Top</b> - overhead view of the room. Walls + a door symbol around the perimeter, ',
+        'tiles inside, racks placed on tiles. A heat-diffusion overlay reacts to load.</li>',
+        '<li><b>Bottom-left</b> - elevation of the selected rack, with U slots and any devices placed in them.</li>',
+        '<li><b>Bottom-right</b> - details for whatever is selected (room / rack / device), plus the issues list.</li>',
+      '</ul>',
+      '<h3>Try it</h3>',
+      '<ol>',
+        '<li>Click <b>+ Rack</b> in the top toolbar, then click an empty tile to drop a rack.</li>',
+        '<li>Hover the <b>Equipment</b> palette on the left edge (or click the pin to keep it open).</li>',
+        '<li>Drag a server onto an empty slot in the rack-elevation pane.</li>',
+        '<li>Watch the readout at the top: racks, $ cost, watts vs. cap, BTU vs. cooling.</li>',
+        '<li>Grab the door symbol and drop it on any wall to move the entrance.</li>',
+      '</ol>',
+      '<h3>Saving + sharing</h3>',
+      '<p><b>Generate URL/State</b> packages your build into a code or a link. ',
+      '<b>Load code</b> brings one back. Faculty hand out URLs with a scenario locked in.</p>',
+      '<h3>Scenarios</h3>',
+      '<p>Pick one from <b>Scenario library</b> to load a starter room with budget / cooling / ',
+      'power constraints set by faculty. Your job is to fit the goal under those caps.</p>',
+      '<p class="hr-muted">More detail in the <a href="docs/index.html" target="_blank" rel="noopener">Docs</a> (Student / Faculty / Maintainer pages).</p>',
+      '<div class="hr-modal-actions">',
+        '<button data-act="modal-close">Got it</button>',
+      '</div>'
+    ].join('');
   }
 
   function aboutHtml() {
@@ -178,7 +227,7 @@
 
   function genCodeHtml(code, url) {
     return [
-      '<h2>Generate code</h2>',
+      '<h2>Generate URL/State</h2>',
       '<p class="hr-muted">Hand this code to a student or paste the URL into a chat. ',
       'Long codes (over ~8000 chars) may break in some tools; paste the bare code there instead.</p>',
       '<label class="hr-field"><b>Name</b> <input id="hr-meta-name" placeholder="e.g. Doug B."></label>',
@@ -297,6 +346,22 @@
     if (act === 'copy-url')  { copyTextarea('hr-url');  return; }
     if (act === 'scenariosmenu') {
       $('hr-scenariossub').classList.toggle('open');
+      closeOtherFlyouts('hr-scenariossub');
+      return;
+    }
+    if (act === 'settingsmenu') {
+      $('hr-settingssub').classList.toggle('open');
+      closeOtherFlyouts('hr-settingssub');
+      return;
+    }
+    if (act === 'moremenu') {
+      $('hr-moresub').classList.toggle('open');
+      closeOtherFlyouts('hr-moresub');
+      return;
+    }
+    if (act === 'getting-started') {
+      menuOpen(false);
+      showModal(gettingStartedHtml());
       return;
     }
     if (/^scenario-/.test(act)) {
@@ -360,6 +425,9 @@
         localStorage.removeItem(TH_KEY);
         localStorage.removeItem(HV_KEY);
         localStorage.removeItem(XC_KEY);
+        localStorage.removeItem('hotrack.palettePinned');
+        localStorage.removeItem('hotrack.paletteW');
+        localStorage.removeItem('hotrack.palFilter');
       } catch (e) {}
       menuOpen(false);
       NS.ui.toast('Cleared local preferences.');
@@ -407,6 +475,9 @@
       localStorage.removeItem(TH_KEY);
       localStorage.removeItem(HV_KEY);
       localStorage.removeItem(XC_KEY);
+      localStorage.removeItem('hotrack.palettePinned');
+      localStorage.removeItem('hotrack.paletteW');
+      localStorage.removeItem('hotrack.palFilter');
     } catch (e) {}
   }
 

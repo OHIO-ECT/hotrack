@@ -47,8 +47,38 @@
       powerWatts:  (opts.powerWatts != null) ? opts.powerWatts : DEFAULTS.powerWatts,
       racks: [],
       customCatalog: [],
-      scenario: null
+      scenario: null,
+      door: opts.door || null              // null = default (south wall, center)
     };
+  }
+
+  // Default door = south wall, centered. Returned as a fresh object so
+  // callers can mutate without disturbing other rooms.
+  function defaultDoor(room) {
+    return { wall: 's', pos: Math.max(0, Math.floor(room.widthTiles / 2)) };
+  }
+
+  function effectiveDoor(room) {
+    return room.door ? room.door : defaultDoor(room);
+  }
+
+  // Clamp a door position to a valid offset along its wall.
+  function clampDoorPos(room, wall, pos) {
+    var span = (wall === 'n' || wall === 's') ? room.widthTiles : room.heightTiles;
+    if (span < 1) return 0;
+    return Math.max(0, Math.min(span - 1, pos | 0));
+  }
+
+  function setDoor(room, wall, pos) {
+    if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
+    var clamped = clampDoorPos(room, wall, pos);
+    var def = defaultDoor(room);
+    if (wall === def.wall && clamped === def.pos) {
+      room.door = null;                    // collapse back to default
+    } else {
+      room.door = { wall: wall, pos: clamped };
+    }
+    return { ok: true, door: effectiveDoor(room) };
   }
 
   function createRack(opts) {
@@ -298,12 +328,20 @@
     room.racks = room.racks.filter(function (r) {
       return inBounds(room, r.gridCell[0], r.gridCell[1]);
     });
+    // Re-clamp the door so a resize doesn't leave it past the wall end.
+    if (room.door) {
+      room.door.pos = clampDoorPos(room, room.door.wall, room.door.pos);
+    }
     return { ok: true };
   }
 
   NS.room = {
     DEFAULTS: DEFAULTS,
     createRoom: createRoom,
+    defaultDoor: defaultDoor,
+    effectiveDoor: effectiveDoor,
+    clampDoorPos: clampDoorPos,
+    setDoor: setDoor,
     createRack: createRack,
     labelFor: labelFor,
     addRack: addRack,

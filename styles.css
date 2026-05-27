@@ -414,6 +414,7 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   /* width/height set inline by sizeHeatCanvas */
 }
 .hr-room-armed, .hr-room-view.hr-room-armed { cursor: crosshair; }
+.hr-room-view.hr-room-panning { cursor: grabbing; }
 .hr-heat, .hr-room-grid, .hr-room-walls, .hr-room-racks {
   position: absolute; inset: 0;
 }
@@ -436,14 +437,21 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-wall-e { width: 4px; }
 .hr-wall-w { width: 4px; }
 
-/* Door - architectural symbol drawn in SVG (slab + swing arc + hinge dot) */
+/* Door - architectural symbol drawn in SVG (slab + swing arc + hinge dot).
+   pointer-events: auto re-enables interactivity (the parent
+   .hr-room-walls disables it). Cursor doubles as the drag affordance. */
 .hr-door-svg {
   position: absolute;
   color: var(--hr-marigold, #aa8a00);
-  pointer-events: none;
-  z-index: 2;
+  pointer-events: auto;
+  z-index: 5;
   overflow: visible;
+  cursor: grab;
+  touch-action: none;
 }
+.hr-door-svg:active { cursor: grabbing; }
+.hr-door-svg:hover, .hr-door-svg:focus { filter: drop-shadow(0 0 3px var(--hr-marigold, #aa8a00)); outline: none; }
+.hr-door-svg.hr-door-preview { opacity: 0.55; filter: drop-shadow(0 0 4px var(--hr-accent)); }
 .hr-heat { z-index: 1; pointer-events: none; }
 .hr-room-grid {
   z-index: 2;
@@ -631,10 +639,15 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   display: flex;
   background: transparent;
   transition: width 0.18s ease;
-  overflow: hidden;
+  overflow: visible;
 }
 .hr-palette:hover, .hr-palette.hr-palette-pinned {
-  width: 280px;
+  width: var(--hr-palette-w, 280px);
+}
+/* While the user is dragging the resize handle, skip the width
+   transition so the palette tracks the cursor immediately. */
+.hr-palette:has(.hr-palette-resize.hr-divider-active) {
+  transition: none;
 }
 .hr-palette-tab {
   width: 18px;
@@ -678,6 +691,52 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   letter-spacing: 0.06em;
   color: var(--hr-ink-muted);
   font-weight: 700;
+  flex: 1 1 auto;
+}
+/* Push-pin toggle: latches the palette open so it doesn't auto-hide. */
+.hr-pal-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px; height: 22px;
+  padding: 0;
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink-muted);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.hr-pal-pin:hover {
+  color: var(--hr-accent);
+  border-color: var(--hr-accent);
+}
+.hr-pal-pin.on {
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  border-color: var(--hr-accent-dk);
+}
+.hr-pal-pin.on:hover { filter: brightness(1.08); }
+/* Right-edge drag handle for palette width (UI9). Hidden until the
+   palette is wide enough to be useful (pinned or hovered). */
+.hr-palette-resize {
+  position: absolute;
+  top: 0; bottom: 0; right: -3px;
+  width: 6px;
+  cursor: ew-resize;
+  background: transparent;
+  z-index: 11;
+  opacity: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease;
+}
+.hr-palette:hover .hr-palette-resize,
+.hr-palette.hr-palette-pinned .hr-palette-resize {
+  opacity: 1;
+  background: var(--hr-line);
+}
+.hr-palette-resize:hover,
+.hr-palette-resize.hr-divider-active {
+  background: var(--hr-accent);
 }
 /* Extended-catalog badge - color-only state: white (off) or green (on) */
 .hr-extcat-badge {
@@ -706,6 +765,96 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-extcat-badge.on:hover {
   filter: brightness(1.08);
 }
+/* Search + sort/filter row under the palette header (UI12). Sticky so
+   it stays visible as the catalog scrolls underneath. */
+.hr-palette-filter {
+  position: sticky;
+  top: 36px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--hr-panel);
+  border-bottom: 1px solid var(--hr-line);
+}
+.hr-pal-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid var(--hr-line);
+  border-radius: 4px;
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.hr-pal-search:focus {
+  outline: 2px solid var(--hr-accent);
+  outline-offset: -1px;
+  border-color: var(--hr-accent);
+}
+.hr-pal-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.hr-pal-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink-muted);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+.hr-pal-chip:hover { color: var(--hr-accent); border-color: var(--hr-accent); }
+.hr-pal-chip.on {
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  border-color: var(--hr-accent-dk);
+}
+.hr-pal-chip.on::after {
+  content: " \25B2";                       /* ▲ ascending marker */
+  font-size: 0.65rem;
+  margin-left: 2px;
+}
+.hr-pal-chip.on.desc::after { content: " \25BC"; }   /* ▼ descending */
+.hr-pal-vendor {
+  flex: 1 1 auto;
+  min-width: 80px;
+  padding: 2px 4px;
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.78rem;
+}
+.hr-pal-clear {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hr-ink-muted);
+  width: 22px; height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  visibility: hidden;
+}
+.hr-pal-clear.on { visibility: visible; }
+.hr-pal-clear:hover { color: var(--hr-err-fg); border-color: var(--hr-err-fg); }
 .hr-palette-groups {
   flex: 1 1 auto;
 }
