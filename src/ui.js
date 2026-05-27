@@ -62,6 +62,7 @@
     cacheEls();
     wireEvents();
     renderAll();
+    resetUndo();                                     // seed history with initial state
 
     // When the CSV catalog finishes loading (HTTP), re-render the palette
     // so newly-available vendor entries appear. On file:// the fetch fails
@@ -71,12 +72,20 @@
     }
   }
 
-  function setState(newState) {
+  function applyState(newState) {
     state = newState;
     ui.selection = { kind: 'none' };
     ui.armed = null;
     renderAll();
     fireChange();
+  }
+
+  // External setState (scenario load, paste code, new build, edit room,
+  // add custom device) resets the undo history - that path is "load a
+  // fresh state", not an undoable mutation.
+  function setState(newState) {
+    applyState(newState);
+    resetUndo();
   }
 
   function getState() { return state; }
@@ -105,7 +114,51 @@
   function mutated() {
     scheduleRecompute();
     fireChange();
+    pushUndoSnapshot();
   }
+
+  // ── undo / redo (UI13) ───────────────────────────────────────────────
+
+  var undoStack = [];                                // history of state snapshots, newest on top
+  var redoStack = [];                                // states popped by undo, newest on top
+  var UNDO_DEPTH = 50;                               // cap memory by trimming the oldest entries
+
+  function snapshotState() {
+    // JSON clone is enough - state is a plain tree with no functions or
+    // circular refs (encoding.stripState relies on the same property).
+    return JSON.parse(JSON.stringify(state));
+  }
+
+  function pushUndoSnapshot() {
+    undoStack.push(snapshotState());
+    if (undoStack.length > UNDO_DEPTH + 1) undoStack.shift();
+    redoStack.length = 0;                            // any fresh mutation invalidates the redo branch
+  }
+
+  function resetUndo() {
+    undoStack.length = 0;
+    redoStack.length = 0;
+    undoStack.push(snapshotState());                 // seed: top-of-stack always mirrors current state
+  }
+
+  function undo() {
+    if (ui.drag) return false;                       // never yank state out from under an in-flight drag
+    if (undoStack.length < 2) return false;          // only the seed left - nothing to undo
+    redoStack.push(undoStack.pop());                 // current state becomes the redo target
+    applyState(snapshotOf(undoStack[undoStack.length - 1]));
+    return true;
+  }
+
+  function redo() {
+    if (ui.drag) return false;
+    if (!redoStack.length) return false;
+    var target = redoStack.pop();
+    undoStack.push(target);
+    applyState(snapshotOf(target));                  // clone so further mutations don't alias the stack
+    return true;
+  }
+
+  function snapshotOf(s) { return JSON.parse(JSON.stringify(s)); }
 
   // ── skeleton ──────────────────────────────────────────────────────────
 
@@ -318,6 +371,16 @@
       if (ev.key === 'r' || ev.key === 'R') { rotateSelectedRack(); return; }
       if (ev.key === 'Delete' || ev.key === 'Backspace') { removeSelected(); ev.preventDefault(); return; }
       if (ev.key === 'Escape') { cancelDrag(); ui.armed = null; renderArmed(); return; }
+      // Ctrl/Cmd+Z = undo; Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z = redo.
+      var mod = ev.ctrlKey || ev.metaKey;
+      if (mod && (ev.key === 'z' || ev.key === 'Z')) {
+        if ((ev.shiftKey ? redo() : undo())) ev.preventDefault();
+        return;
+      }
+      if (mod && (ev.key === 'y' || ev.key === 'Y')) {
+        if (redo()) ev.preventDefault();
+        return;
+      }
     });
 
     // window resize: refit
