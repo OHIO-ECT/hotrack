@@ -203,6 +203,8 @@
           '<button data-act="rotate-rack" title="R">Rotate</button>' +
           '<button data-act="remove-rack">Remove</button>' +
           '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
+          '<button data-act="show-notes" id="hr-top-notes" class="hr-hidden" ' +
+                  'title="Re-open the scenario notes window">Notes</button>' +
           '<span id="hr-room-readout" class="hr-readout"></span>' +
           '<span id="hr-room-armed" class="hr-armed"></span>' +
         '</div>' +
@@ -261,6 +263,7 @@
     els.roomRacks     = $('hr-room-racks');
     els.roomReadout   = $('hr-room-readout');
     els.roomArmed     = $('hr-room-armed');
+    els.topNotes      = $('hr-top-notes');
     els.toasts        = $('hr-toasts');
     els.dividerH      = $('hr-divider-h');
     els.dividerV      = $('hr-divider-v');
@@ -287,6 +290,7 @@
       if (act === 'zoom-in')   { setZoom(ui.zoom * 1.25); return; }
       if (act === 'zoom-out')  { setZoom(ui.zoom / 1.25); return; }
       if (act === 'zoom-fit')  { setZoom(1); return; }
+      if (act === 'show-notes' && NS.menu && NS.menu.reopenNotes) { NS.menu.reopenNotes(); return; }
     });
 
     // rack pane toolbar
@@ -977,6 +981,7 @@
     renderWalls();
     renderRacks();
     renderTopReadout();
+    refreshTopNotesBtn();
   }
 
   function renderGrid() {
@@ -1026,6 +1031,19 @@
               '</div>';
     }
     els.roomRacks.innerHTML = html;
+  }
+
+  // Show the toolbar "Notes" button only when the loaded scenario has
+  // a matching LIBRARY entry with a non-empty `notes` field. Hidden by
+  // default via the `.hr-hidden` class baked into the skeleton.
+  function refreshTopNotesBtn() {
+    if (!els.topNotes) return;
+    var show = false;
+    if (state && state.scenario && deps.scenarios && deps.scenarios.getMeta) {
+      var meta = deps.scenarios.getMeta(state.scenario.id);
+      show = !!(meta && meta.notes);
+    }
+    els.topNotes.classList.toggle('hr-hidden', !show);
   }
 
   function renderTopReadout() {
@@ -1274,6 +1292,14 @@
         if (lk.powerWatts != null) lockList.push('power ' + lk.powerWatts + ' W');
         if (lk.allowedCategories) lockList.push('categories: ' + lk.allowedCategories.join(', '));
         if (lockList.length) html += '<div class="hr-kv"><b>Locked</b> ' + lockList.join('  ·  ') + '</div>';
+        // ENE-parity Notes button: only render when the loaded scenario
+        // has a non-empty notes field in the CSV / LIBRARY.
+        var meta = deps.scenarios.getMeta(sc.id);
+        if (meta && meta.notes) {
+          html += '<div class="hr-actions">' +
+                  '<button data-act-det="show-notes" title="Re-open the scenario notes window">Notes</button>' +
+                  '</div>';
+        }
       }
 
       var f = ui.lastFindings || [];
@@ -1308,6 +1334,7 @@
         }
         if (a === 'rotate-rack') rotateSelectedRack();
         if (a === 'remove-rack') removeSelectedRack();
+        if (a === 'show-notes' && NS.menu && NS.menu.reopenNotes) NS.menu.reopenNotes();
       });
     });
     els.details.querySelectorAll('[data-edit-rack]').forEach(function (input) {

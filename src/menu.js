@@ -109,38 +109,65 @@
   }
   function menuToggle() { menuOpen(!$('hr-menu').classList.contains('open')); }
 
-  // Build the scenario flyout's inner HTML, grouped by tier with a
-  // small uppercase header above each group. Tier order follows
-  // NS.scenarios.TIER_ORDER; anything outside that list falls into a
-  // trailing "Other" group.
+  // Build the scenario flyout: one parent row per category, each row
+  // pops out its own sub-flyout to the left containing that category's
+  // scenarios rendered as title-over-description cards. Category order
+  // follows NS.scenarios.CATEGORY_ORDER; every category in the order is
+  // shown even if empty, plus a trailing bucket for anything outside.
   function buildScenarioFlyoutHtml() {
     var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
-    var order = (NS.scenarios && NS.scenarios.TIER_ORDER) ||
+    var order = (NS.scenarios && NS.scenarios.CATEGORY_ORDER) ||
                 ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex'];
     var groups = {};
     for (var i = 0; i < lib.length; i++) {
       var s = lib[i];
-      var t = s.tier || 'Other';
-      (groups[t] = groups[t] || []).push(s);
+      var c = s.category || 'Other';
+      (groups[c] = groups[c] || []).push(s);
     }
-    var tiers = order.slice();
+    var cats = order.slice();
     for (var k in groups) {
-      if (Object.prototype.hasOwnProperty.call(groups, k) && tiers.indexOf(k) < 0) {
-        tiers.push(k);
+      if (Object.prototype.hasOwnProperty.call(groups, k) && cats.indexOf(k) < 0) {
+        cats.push(k);
       }
     }
     var html = '';
-    for (var j = 0; j < tiers.length; j++) {
-      var name = tiers[j];
-      var list = groups[name];
-      if (!list || !list.length) continue;
-      html += '<div class="hr-menu-tier-head">' + esc(name) + '</div>';
-      for (var n = 0; n < list.length; n++) {
-        html += '<a href="#" data-act="scenario-' + list[n].id + '">' +
-                esc(NS.scenarios.titleFor(list[n])) + '</a>';
+    for (var j = 0; j < cats.length; j++) {
+      var cat = cats[j];
+      var list = groups[cat] || [];
+      var empty = list.length === 0;
+      html += '<div class="hr-menu-flyout-host hr-scenario-cat-host">';
+      html += '<a href="#" data-act="scenariocat-' + esc(cat) + '"' +
+              (empty ? ' aria-disabled="true"' : '') + '>' +
+              esc(cat) + '</a>';
+      html += '<div id="hr-scenariossub-' + esc(cat) + '" ' +
+              'class="hr-flyout hr-scenario-cat-sub" role="menu">';
+      if (empty) {
+        html += '<div class="hr-scenario-empty">No scenarios yet.</div>';
+      } else {
+        for (var n = 0; n < list.length; n++) {
+          var meta = list[n];
+          html += '<a href="#" class="hr-scenario-item" ' +
+                  'data-act="scenario-' + meta.name + '" ' +
+                  'title="' + esc(meta.notes || '') + '">' +
+                  '<div class="hr-scenario-title">' +
+                  esc(NS.scenarios.titleFor(meta)) + '</div>' +
+                  '<div class="hr-scenario-desc">' +
+                  esc(meta.description || '') + '</div>' +
+                  '</a>';
+        }
       }
+      html += '</div></div>';
     }
     return html;
+  }
+
+  // Close every per-category sub-flyout. Called when the top-level
+  // Scenario library flyout closes or when the user picks a scenario.
+  function closeScenarioSubFlyouts() {
+    var subs = document.querySelectorAll('.hr-scenario-cat-sub');
+    for (var i = 0; i < subs.length; i++) subs[i].classList.remove('open');
+    var hosts = document.querySelectorAll('.hr-scenario-cat-host > a');
+    for (var k = 0; k < hosts.length; k++) hosts[k].setAttribute('aria-expanded', 'false');
   }
 
   function refreshScenarioFlyout() {
@@ -235,6 +262,157 @@
         '<button data-act="modal-close">Got it</button>',
       '</div>'
     ].join('');
+  }
+
+  // ── Scenario notes popup ─────────────────────────────────────────────
+  //
+  // Mirrors ENE's demo-notes feature: when a scenario carrying a `notes`
+  // string is loaded, a floating draggable window opens with the title +
+  // short description + the long-form notes. The window is non-modal -
+  // students can interact with the room while it's open. Close with the
+  // × button or Escape; re-open later from the details pane's Notes
+  // button (rendered by ui.js when state.scenario has notes). The
+  // window is UI-only - notes never round-trip through the share code.
+
+  var notesState = null;            // { win, onKey, last:{title,description,notes} }
+
+  function showNotesPopup(title, description, notes) {
+    closeNotesPopup();
+    var bodyText = (description ? description + '\n\n' : '') + (notes || '');
+
+    var titleSpan = document.createElement('span');
+    titleSpan.className = 'hr-notes-name';
+    titleSpan.textContent = title || 'Notes';
+
+    var copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'hr-notes-btn hr-notes-copy';
+    copyBtn.title = 'Copy to clipboard';
+    copyBtn.textContent = '⧉';
+
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'hr-notes-btn hr-notes-close';
+    closeBtn.title = 'Close';
+    closeBtn.textContent = '×';
+
+    var titleBar = document.createElement('div');
+    titleBar.className = 'hr-notes-titlebar';
+    titleBar.appendChild(titleSpan);
+    titleBar.appendChild(copyBtn);
+    titleBar.appendChild(closeBtn);
+
+    var bodyEl = document.createElement('div');
+    bodyEl.className = 'hr-notes-body';
+    bodyEl.textContent = bodyText;
+
+    var win = document.createElement('div');
+    win.className = 'hr-notes-window';
+    win.appendChild(titleBar);
+    win.appendChild(bodyEl);
+    document.body.appendChild(win);
+
+    closeBtn.addEventListener('click', closeNotesPopup);
+    copyBtn.addEventListener('click', function () { copyNotesText(copyBtn, bodyText); });
+    setupNotesDrag(win, titleBar);
+
+    function onKey(ev) { if (ev.key === 'Escape') closeNotesPopup(); }
+    document.addEventListener('keydown', onKey);
+
+    notesState = {
+      win: win,
+      onKey: onKey,
+      last: { title: title, description: description || '', notes: notes || '' }
+    };
+  }
+
+  function closeNotesPopup() {
+    if (!notesState) return;
+    if (notesState.onKey) document.removeEventListener('keydown', notesState.onKey);
+    if (notesState.win && notesState.win.parentNode) {
+      notesState.win.parentNode.removeChild(notesState.win);
+    }
+    notesState.win = null;
+    notesState.onKey = null;
+    // Note: `last` is preserved on notesState so reopenNotes can find it.
+  }
+
+  function reopenNotes() {
+    // Prefer the notes for the currently-loaded scenario if it still has
+    // an entry in the LIBRARY; fall back to the last popup we showed.
+    var st = NS.ui && NS.ui.getState ? NS.ui.getState() : null;
+    if (st && st.scenario && NS.scenarios) {
+      var meta = NS.scenarios.getMeta(st.scenario.id);
+      if (meta && meta.notes) {
+        var title = (st.scenario.title) || meta.name;
+        showNotesPopup(title, meta.description || '', meta.notes);
+        return true;
+      }
+    }
+    if (notesState && notesState.last && notesState.last.notes) {
+      var l = notesState.last;
+      showNotesPopup(l.title, l.description, l.notes);
+      return true;
+    }
+    return false;
+  }
+
+  // Best-effort clipboard copy. Falls back to a hidden textarea +
+  // execCommand('copy') for file:// where async clipboard is blocked.
+  function copyNotesText(btn, text) {
+    var done = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        navigator.clipboard.writeText(text).then(function () { flashCopied(btn); });
+        done = true;
+      } catch (e) { /* fall through */ }
+    }
+    if (!done) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); flashCopied(btn); } catch (e) {}
+      ta.parentNode.removeChild(ta);
+    }
+  }
+  function flashCopied(btn) {
+    if (!btn) return;
+    var old = btn.textContent;
+    btn.textContent = '✓';
+    setTimeout(function () { btn.textContent = old; }, 900);
+  }
+
+  // Drag the notes window by its title bar. Pointer events keep this
+  // consistent with the rest of the app's drag handling.
+  function setupNotesDrag(win, handle) {
+    var drag = null;                                  // { dx, dy, id }
+    handle.addEventListener('pointerdown', function (ev) {
+      // Ignore drags that start on a button so clicks still work.
+      if (ev.target.closest('button')) return;
+      ev.preventDefault();
+      var r = win.getBoundingClientRect();
+      drag = { dx: ev.clientX - r.left, dy: ev.clientY - r.top, id: ev.pointerId };
+      try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+      handle.classList.add('hr-notes-dragging');
+    });
+    handle.addEventListener('pointermove', function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      var maxX = window.innerWidth  - 40;
+      var maxY = window.innerHeight - 40;
+      win.style.left = Math.max(0, Math.min(maxX, ev.clientX - drag.dx)) + 'px';
+      win.style.top  = Math.max(0, Math.min(maxY, ev.clientY - drag.dy)) + 'px';
+    });
+    function end(ev) {
+      if (!drag) return;
+      try { handle.releasePointerCapture(drag.id); } catch (e) {}
+      drag = null;
+      handle.classList.remove('hr-notes-dragging');
+    }
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
   }
 
   function aboutHtml() {
@@ -373,8 +551,22 @@
     if (act === 'copy-code') { copyTextarea('hr-code'); return; }
     if (act === 'copy-url')  { copyTextarea('hr-url');  return; }
     if (act === 'scenariosmenu') {
-      $('hr-scenariossub').classList.toggle('open');
+      var sub = $('hr-scenariossub');
+      sub.classList.toggle('open');
+      if (!sub.classList.contains('open')) closeScenarioSubFlyouts();
       closeOtherFlyouts('hr-scenariossub');
+      return;
+    }
+    if (/^scenariocat-/.test(act)) {
+      var cat = act.slice('scenariocat-'.length);
+      var catSub = $('hr-scenariossub-' + cat);
+      if (!catSub) return;
+      var wasOpen = catSub.classList.contains('open');
+      closeScenarioSubFlyouts();
+      if (!wasOpen) {
+        catSub.classList.add('open');
+        if (target) target.setAttribute('aria-expanded', 'true');
+      }
       return;
     }
     if (act === 'settingsmenu') {
@@ -393,13 +585,26 @@
       return;
     }
     if (/^scenario-/.test(act)) {
-      var id = act.slice('scenario-'.length);
+      var name = act.slice('scenario-'.length);
       menuOpen(false);
-      var s = NS.scenarios.loadScenario(id);
+      var s = NS.scenarios.loadScenario(name);
       if (s) {
         NS.encoding.clearHash();
         NS.ui.setState(s);
+        // ENE-parity: auto-open the notes popup once on load when the
+        // CSV row has a non-empty notes field. Title comes from the
+        // state code's display title; description + notes from the
+        // CSV row.
+        var meta = NS.scenarios.getMeta(name);
+        if (meta && meta.notes) {
+          var title = (s.scenario && s.scenario.title) || meta.name;
+          showNotesPopup(title, meta.description || '', meta.notes);
+        }
       }
+      return;
+    }
+    if (act === 'show-notes') {
+      reopenNotes();
       return;
     }
     if (act === 'cycle-dark-mode') { cycleTheme(); return; }
@@ -569,6 +774,9 @@
     toggleExtended: toggleExtended,
     showModal: showModal,
     closeModal: closeModal,
+    showNotesPopup: showNotesPopup,
+    closeNotesPopup: closeNotesPopup,
+    reopenNotes: reopenNotes,
     init: init
   };
 })(window.Hotrack = window.Hotrack || {});

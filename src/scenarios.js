@@ -1,21 +1,20 @@
 /*
  * Hotrack scenario library.
  *
- * Each scenario is just two CSV columns of metadata (tier, id) plus an
- * opaque LZ-compressed state_code - the same format produced by the
- * Generate URL / Load State modal. The code carries everything the
- * student sees: room dims, pre-placed racks/devices, custom catalog,
- * and `state.scenario = { id, title, brief, goalText, locked }`. There
- * is no second schema to keep in sync; faculty author scenarios by
- * building one in the live app, copying the code, pasting it into a
- * CSV row.
+ * Each scenario carries three plain CSV columns of metadata (category,
+ * name, description) plus an opaque LZ-compressed state_code - the same
+ * format produced by the Generate URL / Load State modal. The code
+ * carries everything the student sees: room dims, pre-placed racks /
+ * devices, custom catalog, and `state.scenario = { id, title, brief,
+ * goalText, locked }`. The description column is faculty-facing prose
+ * about the scenario's teaching purpose and is NOT in the state code.
  *
  * Two sources, kept byte-equivalent:
  *   - files/scenarios.csv   canonical, Excel-editable (HTTP only)
  *   - LIBRARY below         file:// fallback
  *
- * Tier vocabulary copies ENE's files/demos.csv: Templates / Introductory
- * / Basic / Advanced / Complex.
+ * Column vocabulary mirrors `w:\ene\files\demos.csv`: Templates /
+ * Introductory / Basic / Advanced / Complex.
  */
 (function (NS) {
   'use strict';
@@ -27,27 +26,38 @@
   // from the Generate URL / Load State modal.
   var LIBRARY = [
     {
-      tier: 'Introductory',
-      id: 'budget-lab',
+      category: 'Introductory',
+      name: 'Budget-Lab',
+      description: 'Stand up a small lab under a $5000 cap',
+      notes: 'A tight $5,000 budget caps the build and only servers, switches, NAS, and PDUs are unlocked. Students choose which tradeoffs to make to land 16 VMs, 20 TB of storage, and a 10 Gbps uplink without going over.',
       state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBVp2ZnJKAFgB00FgC1iFSKAgx4AdSjRB8ABLLq8AMaFIAZmpGtIAA4B3ZTSPwy2qKACWAE0z4Ars4DmaEgzyEuAD22gDWaK4yIB7evgCqZJHMxvBIODhB5hEAwkgkaF5BAE6OaNIA2iBkaEVgNVLmjiTaABbEyBTwps7uIAC6AL7wJE04GJAgAEKePiQABAAyBMT4JWgAZpgAyiRICM5z7qZzSHMBc0EIcwAkzLDGwsSFaZxoAB4kmABiTXPQdHMAGoAWTIcwA1HMaHNOJM5mQSMUkD4IX9qHMAOL4Uxgo44RwIUKHfY1G53B4gAZUoA'
     },
     {
-      tier: 'Basic',
-      id: 'heat-wave',
+      category: 'Basic',
+      name: 'Heat-Wave',
+      description: 'Sustain 30 VMs with cooling capped at 40 kBTU/hr',
+      notes: 'Cooling capacity is degraded to 40,000 BTU/hr and a starter rack already holds 4 1U servers + 1 10G switch. Students must sustain 30 VMs without tripping the cooling headroom red - they have to think about heat density, not just compute.',
       state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBVp2ZnJKAFgB00anQBaxCpFAQY8AOpQa8AMaFIg6jurwATlADaoAJYATTPujEA5vosBhNDhzG6sOgF14MkyABXKD0QNQtMMn0wBmgAhjISSwBfWFAghVDwyBBI6Nj4xJAUtJV1LJyomLiE5NTAqABmMsts3KqC2pKtZoiAd3axWwZBAA4irySfHLUoMxaQAAs0JBIGXqQwDFwAezUAazQW0DVt7ZxTBFsAIRJ07V0U0lMSHAxsgAllkgACRQ2tkD4BxoABmmEcp3Ol2+5jQ9iQsPM3xI22+2m+eyunAAqgB6Bb6YR2bZIHCcNAADxImAAygEEkgLt8GtRvgA1ACyZG+vWeC22AR+JAcAAcRRdbN8TmcJd8lgj9KcUN99IciUkNUA'
     },
     {
-      tier: 'Advanced',
-      id: 'gpu-crunch',
+      category: 'Advanced',
+      name: 'GPU-Crunch',
+      description: 'Fit a 4-GPU pod inside an 18 kW power ceiling',
+      notes: '18 kW hard power cap and a custom 4U GPU pod is in the catalog. The room has plenty of cooling and budget headroom - the constraint is power. Students must fit at least 4 GPUs and 256 VM-equivalent compute under that ceiling.',
       state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBVp2ZnJKAFgB00anQBaxCpFAQY8AOpRodeAAkVleAGNCkABzVj1eAAcA7iqPHdOqAG1QASwAmmHQFcyJBgHMzTwZBT2JkdExOACckZwQ4vwACAHEABQBVRMF04h0kEjQ-AHsogE9MAND4UMhBXSKfKABmG1MQC3zyKEobeHwLdLMAITMZMRMJkz6LABEiiwQRscmV+AJnHGcSZzQZBxBK3KKUQIKQAF14SoBhIs8EEihBAF9LkDJ7WRA3CsCGHSi9x0AAtiDgijoANZodxfMzzNBRRSdMatZ7wbYkHAYSAgNKZa6AhAg4j4KI7ABmmEEDHxiXhrkScTIbjQiWgBkSkMUwmIxSQOE4aAAHo9cQAxLaJfKJbFIHxZFIZMjShCMyjMOiJABqAFkGGgAI6eZxgAVoB6JHTHU5sixbYFxdmc7m857uoA'
     }
   ];
 
-  var TIER_ORDER = ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex'];
+  var CATEGORY_ORDER = ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex'];
 
-  function getMeta(id) {
+  function getMeta(name) {
+    if (name == null) return null;
+    var lc = String(name).toLowerCase();
     for (var i = 0; i < LIBRARY.length; i++) {
-      if (LIBRARY[i].id === id) return LIBRARY[i];
+      // Case-insensitive: existing state codes carry `state.scenario.id`
+      // as the lowercase slug ("budget-lab") while the CSV may store
+      // names title-cased ("Budget-Lab"). Both resolve to the same row.
+      if (String(LIBRARY[i].name).toLowerCase() === lc) return LIBRARY[i];
     }
     return null;
   }
@@ -62,12 +72,12 @@
     try {
       var res = NS.encoding.decode(meta.state_code);
       if (res.ok && res.payload && res.payload.s && res.payload.s.sc) {
-        cached = res.payload.s.sc.title || meta.id;
+        cached = res.payload.s.sc.title || meta.name;
       } else {
-        cached = meta.id;
+        cached = meta.name;
       }
     } catch (e) {
-      cached = meta.id;
+      cached = meta.name;
     }
     meta._title = cached;
     return cached;
@@ -77,13 +87,13 @@
   // locked constraints, title, brief, goalText, and scenario.id all
   // ride inside the code, so the returned state is drop-in for
   // NS.ui.setState.
-  function loadScenario(id) {
-    var meta = getMeta(id);
+  function loadScenario(name) {
+    var meta = getMeta(name);
     if (!meta || !meta.state_code) return null;
     var res = NS.encoding.decode(meta.state_code);
     if (!res.ok) {
       if (typeof console !== 'undefined' && console.warn) {
-        console.warn('[hotrack] scenario "' + id + '" decode failed: ' + res.message);
+        console.warn('[hotrack] scenario "' + name + '" decode failed: ' + res.message);
       }
       return null;
     }
@@ -137,11 +147,13 @@
   }
 
   function rowToScenario(row) {
-    if (!row.id || !row.state_code) return null;
+    if (!row.name || !row.state_code) return null;
     return {
-      tier: row.tier || 'Other',
-      id: row.id,
-      state_code: row.state_code.trim()
+      category:    row.category || 'Other',
+      name:        row.name,
+      description: row.description || '',
+      notes:       row.notes || '',
+      state_code:  row.state_code.trim()
     };
   }
 
@@ -190,7 +202,7 @@
 
   NS.scenarios = {
     LIBRARY: LIBRARY,
-    TIER_ORDER: TIER_ORDER,
+    CATEGORY_ORDER: CATEGORY_ORDER,
     getMeta: getMeta,
     titleFor: titleFor,
     loadScenario: loadScenario,

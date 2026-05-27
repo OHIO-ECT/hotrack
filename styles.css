@@ -245,8 +245,8 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
 }
 .hr-flyout.open { display: block; }
 .hr-flyout a { font-weight: 500; }
-/* Tier heading inside the scenario flyout. Small bold uppercase label
-   groups items by tier (Templates / Introductory / Basic / ...). */
+/* Tier heading inside the scenario flyout (legacy, kept for any future
+   inline grouping). Small bold uppercase label. */
 .hr-menu-tier-head {
   font-size: 0.72rem;
   text-transform: uppercase;
@@ -257,6 +257,109 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   border-top: 1px solid var(--hr-line-soft);
 }
 .hr-menu-tier-head:first-child { border-top: 0; padding-top: 2px; }
+
+/* Scenario category rows in the top-level scenario flyout. Each row
+   pops its sub-flyout to the left; the trailing ▸ rotates to ◀ when the
+   category is open. Empty categories ("(no scenarios yet)") stay
+   greyed-out and non-interactive. */
+.hr-scenario-cat-host > a::after {
+  content: " \25B8";                                    /* ▸ */
+  margin-left: 8px;
+  color: var(--hr-ink-muted);
+  font-size: 0.9em;
+}
+.hr-scenario-cat-host > a[aria-expanded="true"]::after { content: " \25C2"; }   /* ◂ */
+.hr-scenario-cat-host > a[aria-disabled="true"] {
+  color: var(--hr-ink-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+/* Sub-flyout containing the scenarios for one category. Same surface
+   look as the parent flyout, sized for the title + description card. */
+.hr-scenario-cat-sub {
+  min-width: 260px;
+  max-width: 360px;
+}
+.hr-scenario-item {
+  display: block;
+  padding: 6px 10px;
+}
+.hr-scenario-item .hr-scenario-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.2;
+}
+.hr-scenario-item .hr-scenario-desc {
+  font-size: 0.78rem;
+  color: var(--hr-ink-muted);
+  font-weight: 400;
+  line-height: 1.3;
+  margin-top: 2px;
+  white-space: normal;
+}
+.hr-scenario-empty {
+  padding: 8px 10px;
+  font-style: italic;
+  font-size: 0.82rem;
+  color: var(--hr-ink-muted);
+}
+
+/* Floating scenario-notes window (ENE parity). Non-modal - the room
+   stays interactive while it's visible. Drag by the title bar. */
+.hr-notes-window {
+  position: fixed;
+  left: 120px; top: 96px;
+  width: 520px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--hr-surface);
+  border: 2px solid var(--hr-accent);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0,0,0,0.28);
+  z-index: 1200;
+  overflow: hidden;
+}
+.hr-notes-titlebar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px 6px 12px;
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  cursor: grab;
+  user-select: none;
+  flex: 0 0 auto;
+}
+.hr-notes-titlebar.hr-notes-dragging { cursor: grabbing; }
+.hr-notes-name {
+  flex: 1 1 auto;
+  font-weight: 700;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hr-notes-btn {
+  border: 0;
+  background: transparent;
+  color: var(--hr-surface);
+  width: 26px; height: 22px;
+  border-radius: 4px;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.hr-notes-btn:hover { background: rgba(255,255,255,0.18); }
+.hr-notes-close { font-size: 1.25rem; }
+.hr-notes-body {
+  padding: 12px 14px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--hr-ink);
+}
 .ect-nav-menu .hr-submenu {
   display: none;
   background: rgba(0,0,0,0.25);
@@ -390,6 +493,7 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   text-overflow: ellipsis;
 }
 .hr-readout-bad { color: var(--hr-err-fg); font-weight: 600; }
+.hr-hidden { display: none !important; }
 /* Budget chip in the top readout (UI2). Shown only when the loaded
    scenario has lockedConstraints.budgetUsd. Green = under, red = over. */
 .hr-budget-chip {
