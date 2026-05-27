@@ -109,6 +109,13 @@ body {
 .ect-header {
   background: var(--hr-surface);
   flex: 0 0 auto;
+  padding: 4px 12px;        /* tighter than iz.css default */
+}
+.ect-header img {
+  height: 36px;             /* shrink the ducky from iz.css's 68px */
+}
+.ect-header-divider {
+  height: 32px;             /* match the smaller logo */
 }
 html[data-theme="dark"] .ect-header {
   background: var(--hr-surface);
