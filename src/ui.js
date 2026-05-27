@@ -205,9 +205,11 @@
           '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
           '<button data-act="show-notes" id="hr-top-notes" class="hr-hidden" ' +
                   'title="Re-open the scenario notes window">Notes</button>' +
+          '<div id="hr-toolbar-bars" class="hr-toolbar-bars" aria-hidden="true"></div>' +
           '<span id="hr-room-readout" class="hr-readout"></span>' +
           '<span id="hr-room-armed" class="hr-armed"></span>' +
         '</div>' +
+        '<div id="hr-headroom-bars" class="hr-headroom-bars" aria-hidden="true"></div>' +
         '<div id="hr-room-view" class="hr-room-view">' +
           '<div id="hr-room" class="hr-room">' +
             '<canvas id="hr-heat" class="hr-heat"></canvas>' +
@@ -264,6 +266,8 @@
     els.roomReadout   = $('hr-room-readout');
     els.roomArmed     = $('hr-room-armed');
     els.topNotes      = $('hr-top-notes');
+    els.headroomBars  = $('hr-headroom-bars');
+    els.toolbarBars   = $('hr-toolbar-bars');
     els.toasts        = $('hr-toasts');
     els.dividerH      = $('hr-divider-h');
     els.dividerV      = $('hr-divider-v');
@@ -1072,6 +1076,75 @@
     if (s.powerHeadroom < 0 || s.coolingHeadroom < 0) classes = ' hr-readout-bad';
     els.roomReadout.className = 'hr-readout' + classes;
     els.roomReadout.innerHTML = parts.join('  ·  ');
+    renderHeadroomBars();
+  }
+
+  // Headroom bars (UI3). Power, Cooling, and (when locked by the
+  // scenario) Budget render as full label / track / value rows
+  // stacked vertically inside the top toolbar between the Notes
+  // button and the Racks readout. Each bar fills used / cap and
+  // steps through green -> amber -> red as headroom drops.
+  function renderHeadroomBars() {
+    if (!ui.lastSummary || !els.toolbarBars) return;
+    var s = ui.lastSummary;
+    var fmtInt    = function (n) { return Math.round(n).toLocaleString(); };
+    var fmtDollar = function (n) { return '$' + Math.round(n).toLocaleString(); };
+    var rows = [
+      barRow('Power',   s.watts, s.powerCap,   'W',   fmtInt),
+      barRow('Cooling', s.btu,   s.coolingCap, 'BTU', fmtInt)
+    ];
+    var budget = state.scenario && state.scenario.locked && state.scenario.locked.budgetUsd;
+    if (budget != null) {
+      rows.push(barRow('Budget', s.cost, budget, '', fmtDollar, true));
+    }
+    els.toolbarBars.innerHTML = rows.join('');
+    // The legacy below-toolbar strip is no longer used; clear it so it
+    // collapses via the `:empty { display: none }` rule.
+    if (els.headroomBars) els.headroomBars.innerHTML = '';
+  }
+
+  // Map used/cap to a level class once - reused by both row + chip.
+  function headroomLevel(used, cap) {
+    if (cap <= 0)         return 'muted';
+    if (used > cap)       return 'over';
+    var r = used / cap;
+    if (r >= 0.85)        return 'high';
+    if (r >= 0.70)        return 'mid';
+    return 'ok';
+  }
+
+  // Compact inline bar chip for the toolbar: short label + fill track,
+  // no inline value text (the readout already shows used / cap). The
+  // tooltip shows the raw values with an optional `prefix` (e.g. "$"
+  // for the budget chip).
+  function barChip(label, used, cap, prefix) {
+    var pct = (cap > 0) ? Math.min(100, (used / cap) * 100) : 0;
+    var level = headroomLevel(used, cap);
+    var pfx = prefix || '';
+    return '<div class="hr-bar-chip hr-headroom-' + level + '" ' +
+           'title="' + pfx + Math.round(used).toLocaleString() + ' / ' +
+                       pfx + Math.round(cap).toLocaleString() + '">' +
+             '<span class="hr-bar-chip-label">' + label + '</span>' +
+             '<div class="hr-headroom-track">' +
+               '<div class="hr-headroom-fill" style="width:' + pct.toFixed(1) + '%"></div>' +
+             '</div>' +
+           '</div>';
+  }
+
+  // Full-width row for the strip under the toolbar: label, fill track,
+  // used / cap text. `pctOnly`=true omits the unit suffix (used for
+  // the budget row which already prefixes "$").
+  function barRow(label, used, cap, unit, fmt, pctOnly) {
+    var pct = (cap > 0) ? Math.min(100, (used / cap) * 100) : 0;
+    var level = headroomLevel(used, cap);
+    var rightTxt = fmt(used) + ' / ' + fmt(cap) + (pctOnly ? '' : (unit ? ' ' + unit : ''));
+    return '<div class="hr-headroom-row hr-headroom-' + level + '">' +
+             '<span class="hr-headroom-label">' + label + '</span>' +
+             '<div class="hr-headroom-track">' +
+               '<div class="hr-headroom-fill" style="width:' + pct.toFixed(1) + '%"></div>' +
+             '</div>' +
+             '<span class="hr-headroom-value">' + rightTxt + '</span>' +
+           '</div>';
   }
 
   function renderArmed() {

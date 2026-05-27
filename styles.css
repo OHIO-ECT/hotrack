@@ -663,6 +663,86 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   color: var(--hr-err-fg);
   border: 1px solid var(--hr-err-fg);
 }
+
+/* Inline headroom bars inside the top toolbar (UI3). Full label /
+   track / value rows stacked vertically inside a fixed-width slot
+   between the Notes button and the Racks readout. Hidden via the
+   `:empty` rule until `lastSummary` is populated. */
+.hr-toolbar-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 8px;
+  flex: 1 1 auto;                    /* expand to fill the toolbar gap */
+  min-width: 0;                      /* let the grid track shrink below intrinsic width */
+  font-size: 0.7rem;
+  color: var(--hr-ink-muted);
+}
+.hr-toolbar-bars:empty { display: none; }
+.hr-toolbar-bars .hr-headroom-row {
+  display: grid;
+  grid-template-columns: 52px 1fr auto;
+  align-items: center;
+  gap: 6px;
+}
+.hr-toolbar-bars .hr-headroom-label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  font-size: 0.66rem;
+}
+.hr-toolbar-bars .hr-headroom-track {
+  height: 6px;
+}
+.hr-toolbar-bars .hr-headroom-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 0.7rem;
+}
+
+/* Legacy strip under the toolbar - kept around in case future work
+   wants a wider bar group, but currently empty (hidden via :empty). */
+.hr-headroom-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px 0;
+  font-size: 0.72rem;
+  color: var(--hr-ink-muted);
+}
+.hr-headroom-bars:empty { display: none; }
+.hr-headroom-row {
+  display: grid;
+  grid-template-columns: 60px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.hr-headroom-label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+.hr-headroom-track {
+  height: 6px;
+  background: var(--hr-line-soft);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.hr-headroom-fill {
+  height: 100%;
+  background: var(--hr-accent);
+  transition: width 0.2s ease, background-color 0.15s ease;
+}
+.hr-headroom-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hr-headroom-ok   .hr-headroom-fill { background: rgb(0, 200, 120); }
+.hr-headroom-mid  .hr-headroom-fill { background: rgb(220, 180, 40); }
+.hr-headroom-high .hr-headroom-fill { background: rgb(230, 130, 30); }
+.hr-headroom-over .hr-headroom-fill { background: var(--hr-err-fg); }
+.hr-headroom-over .hr-headroom-value { color: var(--hr-err-fg); font-weight: 600; }
+.hr-headroom-muted .hr-headroom-fill { background: var(--hr-line); }
 .hr-armed {
   font-size: 0.85rem; color: var(--hr-accent);
   font-style: italic;
