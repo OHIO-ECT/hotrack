@@ -575,16 +575,25 @@
   // while the user is panning so the gesture doesn't pop up a menu on
   // release.
   function wireRoomPan() {
-    var pan = null;                                 // { id, lastX, lastY, button }
+    var pan = null;                                 // { id, startX, startY, lastX, lastY, button, moved }
     els.roomView.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 1 && ev.button !== 2) return;
       ev.preventDefault();
-      pan = { id: ev.pointerId, lastX: ev.clientX, lastY: ev.clientY, button: ev.button };
+      pan = {
+        id: ev.pointerId,
+        startX: ev.clientX, startY: ev.clientY,
+        lastX: ev.clientX,  lastY: ev.clientY,
+        button: ev.button,  moved: false
+      };
       try { els.roomView.setPointerCapture(ev.pointerId); } catch (e) {}
       els.roomView.classList.add('hr-room-panning');
     });
     els.roomView.addEventListener('pointermove', function (ev) {
       if (!pan || ev.pointerId !== pan.id) return;
+      if (!pan.moved &&
+          Math.abs(ev.clientX - pan.startX) <= 4 &&
+          Math.abs(ev.clientY - pan.startY) <= 4) return;     // below click-vs-drag threshold
+      pan.moved = true;
       els.roomView.scrollLeft -= (ev.clientX - pan.lastX);
       els.roomView.scrollTop  -= (ev.clientY - pan.lastY);
       pan.lastX = ev.clientX;
@@ -592,17 +601,187 @@
     });
     function endPan(ev) {
       if (!pan || ev.pointerId !== pan.id) return;
+      var wasMoved = pan.moved;
+      var button = pan.button;
+      var clientX = ev.clientX, clientY = ev.clientY;
       try { els.roomView.releasePointerCapture(pan.id); } catch (e) {}
       pan = null;
       els.roomView.classList.remove('hr-room-panning');
+      // Right-click without movement = context menu. On a rack tile,
+      // show the full rack menu (Copy / Paste / Rotate / Delete). On
+      // an empty tile with a non-empty clipboard, show Paste only.
+      if (!wasMoved && button === 2) {
+        var underEl = document.elementFromPoint(clientX, clientY);
+        var rackEl = underEl && underEl.closest('.hr-rack-tile');
+        if (rackEl) {
+          showRackContextMenu(clientX, clientY, rackEl.dataset.rackId);
+        } else if (rackClipboard) {
+          var cell = pointToCell(clientX, clientY);
+          if (cell && !deps.room.cellOccupied(state, cell.x, cell.y)) {
+            showEmptyContextMenu(clientX, clientY, cell);
+          }
+        }
+      }
     }
     els.roomView.addEventListener('pointerup', endPan);
     els.roomView.addEventListener('pointercancel', endPan);
-    // Block the default right-click menu over the room view; the gesture
-    // is reserved for panning.
+    // Always block the browser's native right-click menu over the room
+    // view; our context menu replaces it.
     els.roomView.addEventListener('contextmenu', function (ev) {
       ev.preventDefault();
     });
+  }
+
+  // ── rack context menu (right-click) ──────────────────────────────────
+
+  var rackClipboard = null;            // deep clone of a rack {orientation, rackUnits, maxWatts, slots:[...]}
+  var ctxMenuEl = null;
+  var ctxDocClose = null;
+  var ctxEscClose = null;
+
+  function showRackContextMenu(x, y, rackId) {
+    closeRackContextMenu();
+    var r = deps.room.findRack(state, rackId);
+    if (!r) return;
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML =
+      '<button data-ctx="copy">Copy</button>' +
+      '<button data-ctx="paste"' + (rackClipboard ? '' : ' disabled') + '>Paste</button>' +
+      '<button data-ctx="rotate">Rotate</button>' +
+      '<button data-ctx="delete" class="hr-ctx-danger">Delete</button>';
+    document.body.appendChild(menu);
+    // Clamp to viewport.
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(0, Math.min(vw - mw - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - mh - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b || b.disabled) return;
+      handleRackCtx(b.dataset.ctx, rackId);
+      closeRackContextMenu();
+    });
+    // Defer the outside-click listener by a tick so the originating
+    // event doesn't immediately close the freshly-opened menu.
+    ctxDocClose = function (ev) {
+      if (menu.contains(ev.target)) return;
+      closeRackContextMenu();
+    };
+    setTimeout(function () {
+      if (ctxDocClose) document.addEventListener('mousedown', ctxDocClose);
+    }, 0);
+    ctxEscClose = function (ev) { if (ev.key === 'Escape') closeRackContextMenu(); };
+    document.addEventListener('keydown', ctxEscClose);
+    ctxMenuEl = menu;
+  }
+
+  // Right-click on an empty cell with a non-empty clipboard pops this
+  // smaller menu so faculty can paste into exactly the tile they
+  // pointed at.
+  function showEmptyContextMenu(x, y, cell) {
+    closeRackContextMenu();
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML = '<button data-ctx="paste-here">Paste Here</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(0, Math.min(vw - mw - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - mh - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b) return;
+      if (b.dataset.ctx === 'paste-here' && rackClipboard) {
+        pasteRackAt(cell);
+        mutated();
+      }
+      closeRackContextMenu();
+    });
+    ctxDocClose = function (ev) {
+      if (menu.contains(ev.target)) return;
+      closeRackContextMenu();
+    };
+    setTimeout(function () {
+      if (ctxDocClose) document.addEventListener('mousedown', ctxDocClose);
+    }, 0);
+    ctxEscClose = function (ev) { if (ev.key === 'Escape') closeRackContextMenu(); };
+    document.addEventListener('keydown', ctxEscClose);
+    ctxMenuEl = menu;
+  }
+
+  function closeRackContextMenu() {
+    if (ctxMenuEl && ctxMenuEl.parentNode) ctxMenuEl.parentNode.removeChild(ctxMenuEl);
+    ctxMenuEl = null;
+    if (ctxDocClose) { document.removeEventListener('mousedown', ctxDocClose); ctxDocClose = null; }
+    if (ctxEscClose) { document.removeEventListener('keydown',   ctxEscClose); ctxEscClose = null; }
+  }
+
+  function handleRackCtx(action, rackId) {
+    if (action === 'copy') {
+      var r = deps.room.findRack(state, rackId);
+      if (r) {
+        rackClipboard = JSON.parse(JSON.stringify(r));
+        toast('Rack copied.');
+      }
+      return;
+    }
+    if (action === 'paste') {
+      if (!rackClipboard) return;
+      var src = deps.room.findRack(state, rackId);
+      var cell = src ? findEmptyAdjacentCell(src.gridCell) : null;
+      if (!cell) { toast('No empty tile to paste into.'); return; }
+      pasteRackAt(cell);
+      mutated();
+      return;
+    }
+    if (action === 'rotate') {
+      deps.room.rotateRack(state, rackId);
+      renderRoom(); renderRack(); mutated();
+      return;
+    }
+    if (action === 'delete') {
+      deps.room.removeRack(state, rackId);
+      if (ui.selection.rackId === rackId) select({ kind: 'none' });
+      renderRoom(); renderRack(); renderDetails(); mutated();
+      return;
+    }
+  }
+
+  function findEmptyAdjacentCell(cell) {
+    var dx = [1, 0, -1, 0, 1, 1, -1, -1];
+    var dy = [0, 1, 0, -1, 1, -1, 1, -1];
+    for (var i = 0; i < dx.length; i++) {
+      var x = cell[0] + dx[i], y = cell[1] + dy[i];
+      if (deps.room.inBounds(state, x, y) && !deps.room.cellOccupied(state, x, y)) {
+        return { x: x, y: y };
+      }
+    }
+    return null;
+  }
+
+  function pasteRackAt(cell) {
+    var src = rackClipboard;
+    var newRack = deps.room.createRack({
+      gridCell: [cell.x, cell.y],
+      orientation: src.orientation,
+      rackUnits: src.rackUnits,
+      maxWatts: src.maxWatts
+    });
+    // Replay each device slot with a fresh deviceId so it's distinct
+    // from the source rack's instances.
+    for (var i = 0; i < src.slots.length && i < newRack.slots.length; i++) {
+      var s = src.slots[i];
+      if (s && s.cid) {
+        var rec = { u: s.u, deviceId: deps.room.nextId('d'), cid: s.cid };
+        if (s.locked) rec.locked = true;
+        newRack.slots[i] = rec;
+      }
+    }
+    state.racks.push(newRack);
+    select({ kind: 'rack', rackId: newRack.id });
+    renderRoom(); renderRack(); renderDetails();
+    toast('Rack pasted.');
   }
 
   function wireDivider(el, axis) {

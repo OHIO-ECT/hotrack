@@ -669,6 +669,37 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 }
 .hr-detail-actions button:hover { background: var(--hr-line-soft); }
 .hr-detail-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Right-click context menu for rack tiles in the room view. */
+.hr-ctx-menu {
+  position: fixed;
+  background: var(--hr-surface);
+  border: 1px solid var(--hr-accent);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.30);
+  z-index: 1500;
+  min-width: 140px;
+  padding: 4px 0;
+}
+.hr-ctx-menu button {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--hr-ink);
+  cursor: pointer;
+}
+.hr-ctx-menu button:hover:not(:disabled) { background: var(--hr-line-soft); }
+.hr-ctx-menu button:disabled {
+  color: var(--hr-ink-muted);
+  cursor: default;
+  opacity: 0.55;
+}
+.hr-ctx-menu .hr-ctx-danger { color: var(--hr-err-fg); }
 .hr-room-edit {
   display: inline-flex;
   align-items: center;

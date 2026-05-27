@@ -144,7 +144,14 @@
       }
     }
     return {
-      id: r.id || room.nextId('r'),
+      // Always allocate a fresh id at rehydrate time so the live
+      // counter stays ahead of every rack in state. Honoring the
+      // encoded id let it collide with a later `nextId('r')` call
+      // (e.g. when the user pasted a rack right after loading a
+      // scenario), and the colliding rack masked the original in
+      // `findRack` lookups. Encoded ids are session-local handles -
+      // nothing outside the session needs the same value back.
+      id: room.nextId('r'),
       label: r.label || null,
       gridCell: r.gridCell ? [r.gridCell[0] | 0, r.gridCell[1] | 0] : [0, 0],
       orientation: r.o || 'N',
