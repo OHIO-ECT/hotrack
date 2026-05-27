@@ -995,6 +995,11 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   border-radius: 3px;
   padding: 6px 8px;
 }
+.hr-modal-rule {
+  border: 0;
+  border-top: 1px solid var(--hr-line);
+  margin: 18px 0 12px;
+}
 .hr-modal-actions { margin-top: 14px; display: flex; gap: 8px; justify-content: flex-end; }
 .hr-modal-actions button {
   border: 1px solid var(--hr-line);

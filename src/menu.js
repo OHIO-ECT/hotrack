@@ -154,8 +154,7 @@
     var scenarioItems = buildScenarioFlyoutHtml();
     m.innerHTML = '' +
       '<a href="#" data-act="new">New build</a>' +
-      '<a href="#" data-act="load-code">Load code</a>' +
-      '<a href="#" data-act="gen-code">Generate URL/State</a>' +
+      '<a href="#" data-act="gen-code">Generate URL / Load State</a>' +
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="scenariosmenu">Scenario library ▸</a>' +
         '<div id="hr-scenariossub" class="hr-flyout" role="menu">' + scenarioItems + '</div>' +
@@ -226,8 +225,8 @@
         '<li>Grab the door symbol and drop it on any wall to move the entrance.</li>',
       '</ol>',
       '<h3>Saving + sharing</h3>',
-      '<p><b>Generate URL/State</b> packages your build into a code or a link. ',
-      '<b>Load code</b> brings one back. Faculty hand out URLs with a scenario locked in.</p>',
+      '<p><b>Generate URL / Load State</b> packages your build into a code or a link, ',
+      'and the same modal accepts a pasted code / URL to restore one. Faculty hand out URLs with a scenario locked in.</p>',
       '<h3>Scenarios</h3>',
       '<p>Pick one from <b>Scenario library</b> to load a starter room with budget / cooling / ',
       'power constraints set by faculty. Your job is to fit the goal under those caps.</p>',
@@ -263,7 +262,7 @@
 
   function genCodeHtml(code, url) {
     return [
-      '<h2>Generate URL/State</h2>',
+      '<h2>Generate URL / Load State</h2>',
       '<p class="hr-muted">Hand this code to a student or paste the URL into a chat. ',
       'Long codes (over ~8000 chars) may break in some tools; paste the bare code there instead.</p>',
       '<label class="hr-field"><b>Name</b> <input id="hr-meta-name" placeholder="e.g. Doug B."></label>',
@@ -273,20 +272,17 @@
       '<div class="hr-modal-actions">',
         '<button data-act="copy-code">Copy code</button>',
         '<button data-act="copy-url">Copy URL</button>',
-        '<button data-act="modal-close">Close</button>',
-      '</div>'
-    ].join('');
-  }
-
-  function loadCodeHtml() {
-    return [
-      '<h2>Load code</h2>',
-      '<p class="hr-muted">Paste a Hotrack code or a full URL that contains one (anything after <code>#</code>).</p>',
-      '<label class="hr-field hr-field-block"><textarea id="hr-load-input" rows="6" placeholder="Paste code or URL here…"></textarea></label>',
+      '</div>',
+      // Load section - mirrors ENE's gen-import block: pasted code or URL
+      // gets decoded + rehydrated + applied, replacing the current build.
+      '<hr class="hr-modal-rule">',
+      '<h3>Load state from code or URL</h3>',
+      '<p class="hr-muted">Paste a Hotrack code, or a URL with one in the <code>#</code> fragment.</p>',
+      '<label class="hr-field hr-field-block"><textarea id="hr-load-input" rows="4" placeholder="Paste code or URL here…"></textarea></label>',
       '<div id="hr-load-err" class="hr-err"></div>',
       '<div class="hr-modal-actions">',
         '<button data-act="do-load">Load</button>',
-        '<button data-act="modal-close">Cancel</button>',
+        '<button data-act="modal-close">Close</button>',
       '</div>'
     ].join('');
   }
@@ -344,11 +340,6 @@
       menuOpen(false);
       NS.encoding.clearHash();
       NS.ui.setState(NS.room.createRoom());
-      return;
-    }
-    if (act === 'load-code') {
-      menuOpen(false);
-      showModal(loadCodeHtml());
       return;
     }
     if (act === 'gen-code') {
