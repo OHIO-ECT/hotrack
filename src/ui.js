@@ -199,18 +199,20 @@
       '</aside>' +
       '<section id="hr-top" class="hr-pane hr-pane-top" aria-label="Room overhead view">' +
         '<div id="hr-top-toolbar" class="hr-toolbar">' +
-          '<button data-act="add-rack">+ Rack</button>' +
-          '<button data-act="rotate-rack" title="R">Rotate</button>' +
-          '<button data-act="remove-rack">Remove</button>' +
-          '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
-          '<button data-act="show-notes" id="hr-top-notes" class="hr-hidden" ' +
-                  'title="Re-open the scenario notes window">Notes</button>' +
+          '<div class="hr-toolbar-actions">' +
+            '<button data-act="add-rack">+ Rack</button>' +
+            '<button data-act="rotate-rack" title="R">Rotate</button>' +
+            '<button data-act="remove-rack">Remove</button>' +
+            '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
+          '</div>' +
           '<div id="hr-toolbar-bars" class="hr-toolbar-bars" aria-hidden="true"></div>' +
           '<span id="hr-room-readout" class="hr-readout"></span>' +
           '<span id="hr-room-armed" class="hr-armed"></span>' +
         '</div>' +
         '<div id="hr-headroom-bars" class="hr-headroom-bars" aria-hidden="true"></div>' +
         '<div id="hr-room-view" class="hr-room-view">' +
+          '<button data-act="show-notes" id="hr-top-notes" class="hr-room-notes hr-hidden" ' +
+                  'title="Re-open the scenario notes window">Notes</button>' +
           '<div id="hr-room" class="hr-room">' +
             '<canvas id="hr-heat" class="hr-heat"></canvas>' +
             '<div id="hr-room-grid" class="hr-room-grid"></div>' +
@@ -284,7 +286,10 @@
 
   function wireEvents() {
     // top toolbar
-    els.top.querySelector('#hr-top-toolbar').addEventListener('click', function (ev) {
+    // Delegated click handler scoped to the whole top section so both
+    // the toolbar buttons AND the floating Notes button inside the
+    // room view dispatch through the same path.
+    els.top.addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-act]');
       if (!b) return;
       var act = b.dataset.act;
