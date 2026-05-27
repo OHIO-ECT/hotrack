@@ -51,6 +51,13 @@
     cacheEls();
     wireEvents();
     renderAll();
+
+    // When the CSV catalog finishes loading (HTTP), re-render the palette
+    // so newly-available vendor entries appear. On file:// the fetch fails
+    // and this never fires; the embedded fallback stays in effect.
+    if (deps.data && deps.data.onCatalogLoad) {
+      deps.data.onCatalogLoad(function () { renderPalette(); });
+    }
   }
 
   function setState(newState) {
@@ -95,7 +102,15 @@
     root.innerHTML = '' +
       '<aside id="hr-palette" class="hr-palette" aria-label="Device palette">' +
         '<div class="hr-palette-tab" title="Equipment palette">Equipment ›</div>' +
-        '<div class="hr-palette-inner"></div>' +
+        '<div class="hr-palette-inner">' +
+          '<div class="hr-palette-header">' +
+            '<span class="hr-palette-title">Equipment</span>' +
+            '<button type="button" class="hr-extcat-badge" data-act="toggle-extended-cat" ' +
+                    'title="Show vendor-specific catalog (Dell, HPE, Cisco, NVIDIA, APC, …)" ' +
+                    'aria-pressed="false">Extended</button>' +
+          '</div>' +
+          '<div class="hr-palette-groups"></div>' +
+        '</div>' +
       '</aside>' +
       '<section id="hr-top" class="hr-pane hr-pane-top" aria-label="Room overhead view">' +
         '<div id="hr-top-toolbar" class="hr-toolbar">' +
@@ -143,6 +158,7 @@
   function cacheEls() {
     els.palette       = $('hr-palette');
     els.paletteInner  = els.palette.querySelector('.hr-palette-inner');
+    els.paletteGroups = els.palette.querySelector('.hr-palette-groups');
     els.top           = $('hr-top');
     els.heat          = $('hr-heat');
     els.roomView      = $('hr-room-view');
@@ -336,7 +352,12 @@
   // ── palette ───────────────────────────────────────────────────────────
 
   function renderPalette() {
-    var cat = deps.data.mergeCatalog(deps.data.BUILTIN_CATALOG, state.customCatalog);
+    var includeExtended = !!(NS.menu && NS.menu.extendedEnabled && NS.menu.extendedEnabled());
+    var cat = deps.data.mergeCatalog(
+      deps.data.BUILTIN_CATALOG,
+      state.customCatalog,
+      { includeExtended: includeExtended }
+    );
     var groups = {};
     var locked = state.scenario && state.scenario.locked &&
                  state.scenario.locked.allowedCategories;
@@ -361,7 +382,9 @@
       html += '<div class="hr-palette-group-title">' + labelCategory(cname) + '</div>';
       for (var j = 0; j < entries.length; j++) {
         var ee = entries[j];
-        var tag = customIds[ee.id] ? ' <span class="hr-pal-cust">custom</span>' : '';
+        var tag = '';
+        if (customIds[ee.id]) tag = ' <span class="hr-pal-cust">custom</span>';
+        else if (ee.vendor)   tag = ' <span class="hr-pal-vendor">' + esc(ee.vendor) + '</span>';
         html += '<div class="hr-palette-item" data-cid="' + esc(ee.id) + '" title="' +
                 esc(describeEntry(ee)) + '">' +
                 '<span class="hr-pal-u">' + ee.u + 'U</span>' +
@@ -372,7 +395,7 @@
       html += '</div>';
     }
     if (!html) html = '<div class="hr-palette-empty">No items match this scenario filter.</div>';
-    els.paletteInner.innerHTML = html;
+    els.paletteGroups.innerHTML = html;
   }
 
   function labelCategory(c) {

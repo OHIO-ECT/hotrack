@@ -31,4 +31,11 @@
 
   // 4. roundtrip self-check (dev aid; warns in console on mismatch)
   if (initial && initial.racks) NS.encoding.selfCheck(initial);
+
+  // 5. Fetch the canonical catalog from files/catalog.csv (HTTP only).
+  // On success the palette re-renders via the onCatalogLoad subscription
+  // wired in ui.mount; on failure (file:// CORS, no network) we keep the
+  // embedded default-tier fallback. Boot doesn't await this so first
+  // paint stays fast.
+  if (NS.data && NS.data.loadCsvCatalog) NS.data.loadCsvCatalog();
 })(window.Hotrack = window.Hotrack || {});

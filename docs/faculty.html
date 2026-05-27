@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ECT Hotrack — Faculty Guide</title>
+<link rel="stylesheet" href="docs.css">
+<link rel="icon" href="../images/ducky-small-canvas-clear-rack.png">
+</head>
+<body>
+<header class="page-header">
+  <a class="back-link" href="index.html">&larr; Documentation index</a>
+  <h1>Faculty Guide</h1>
+  <p class="subtitle">Teaching uses, scenario authoring, locked constraints, allowed-category gates, custom catalog entries, reviewing student builds, and the planned MCP authoring server.</p>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <details open>
+    <summary>Contents</summary>
+    <ul>
+      <li><a href="#teaching-uses">Teaching uses</a></li>
+      <li><a href="#assignment-workflow">Assignment workflow</a></li>
+      <li><a href="#authoring">Authoring a scenario (built-in vs. ad-hoc)</a></li>
+      <li><a href="#locked-constraints">Locked constraints</a></li>
+      <li><a href="#allowed-categories">Allowed categories</a></li>
+      <li><a href="#starter-equipment">Starter equipment and locks</a></li>
+      <li><a href="#custom-catalog">Custom catalog</a></li>
+      <li><a href="#reviewing-builds">Reviewing student builds</a></li>
+      <li><a href="#grading-rubrics">Grading rubrics (future)</a></li>
+      <li><a href="#mcp-server">MCP authoring server (future)</a></li>
+      <li><a href="#troubleshooting">Troubleshooting and gotchas</a></li>
+    </ul>
+  </details>
+</nav>
+
+<main class="doc-body">
+
+<h2 id="teaching-uses">Teaching uses</h2>
+<p>Hotrack is built around one core idea: <strong>every choice in a data-center build trades against another</strong>. The fixed budgets (dollars, watts, BTU, U-space, bandwidth) and the spatial heat constraint force students to reason about <em>opportunity cost</em> instead of optimizing one variable in isolation.</p>
+<p>Concrete classroom uses:</p>
+<ul>
+  <li><strong>In-class demo</strong> — open Hotrack, place a few high-watt servers, point at the red heat bloom and the over-cooling readout, ask the class which choice to back out.</li>
+  <li><strong>Solo homework</strong> — hand out a scenario code, ask students to deliver a finished build code that meets a stated goal (e.g. "fit ≥ 16 VMs and ≥ 20 TB on $5,000").</li>
+  <li><strong>Group challenge</strong> — same scenario, multiple teams. Compare builds side-by-side by loading each team's code in turn. Discuss the trade-offs each made.</li>
+  <li><strong>Diff exercise</strong> — start with a build that fails a constraint (say, over the cooling cap). Hand it out. Ask students which one change reduces the violation the most.</li>
+  <li><strong>Capstone framing</strong> — Hotrack is intentionally <em>not</em> a CFD model. The lesson is planning under constraints, not airflow simulation. That focuses discussion on procurement decisions, not thermal analysis.</li>
+</ul>
+
+<h2 id="assignment-workflow">Assignment workflow</h2>
+<ol>
+  <li>Open Hotrack and either pick a built-in scenario from the menu or build a starter state by hand.</li>
+  <li>Optionally lock starter equipment (so students can't accidentally remove the parts of the build you want fixed) — see <a href="#starter-equipment">Starter equipment and locks</a>.</li>
+  <li>Open <strong>Hamburger → Generate code</strong>. Add a Name (e.g. <em>ITS-3450-W1</em>) and Lab tag if you want them embedded in the payload.</li>
+  <li>Copy either the bare code or the URL form. Hand it out by Blackboard, email, Slack, or chat. Both forms work; the URL form is one-click for the student.</li>
+  <li>Students load the code, build their answer, and hand back <em>their</em> generated code.</li>
+  <li>You load each student's code via <strong>Load code</strong> and inspect the build — readouts, findings list, scenario goal text are all immediately visible in the details pane.</li>
+</ol>
+
+<h2 id="authoring">Authoring a scenario</h2>
+<p>There are three layers, from least to most effort:</p>
+<ol>
+  <li><strong>Pick a built-in scenario</strong> from <em>Scenario library</em>. The three v1 entries cover the canonical trade-offs (budget, cooling, power) and are useful directly as homework prompts.</li>
+  <li><strong>Hand out a custom starter state.</strong> No code change required. Open Hotrack, open <em>Edit Room</em> to dial in the cooling/power/budget you want, optionally place and lock some starter equipment, then <em>Generate code</em>. The resulting code is your scenario; students load it and build from there. The state-snapshot approach means the scenario doesn't need to be registered anywhere — it lives entirely in the code you distribute.</li>
+  <li><strong>Add a built-in scenario to the library</strong> (requires editing <code>src/scenarios.js</code>; see <a href="maintainer.html#scenarios-module">Maintainer Guide → Scenarios</a>). Use this when you want a permanent in-app entry. The shape mirrors the existing entries and is documented inline.</li>
+</ol>
+<p>For most semester-to-semester use, layer 2 — distributing a starter share code — is the right balance.</p>
+
+<h2 id="locked-constraints">Locked constraints</h2>
+<p>A built-in scenario can specify a <code>lockedConstraints</code> block that gets applied to the room on load <em>and</em> snapshotted into the share code. The four fields v1 understands:</p>
+<ul>
+  <li><code>budgetUsd</code> — soft hint surfaced as future budget headroom (Tier S backlog item UI2 will paint this as a chip).</li>
+  <li><code>coolingBtu</code> — hard cap on the room's cooling. The Edit Room dialog greys this field out when a scenario is loaded.</li>
+  <li><code>powerWatts</code> — hard cap on the room's power. Same Edit-Room behaviour as <code>coolingBtu</code>.</li>
+  <li><code>allowedCategories</code> — an array of catalog categories the student is permitted to use. See <a href="#allowed-categories">below</a>.</li>
+</ul>
+<p>For a one-off custom scenario (no library entry), you don't write lockedConstraints — you just set the room's cooling and power yourself in Edit Room, then export the code. Students who load it inherit those budgets; if they open Edit Room they can change them, but the build they hand back will reflect whatever they did. If you want hard-locked budgets, use a built-in library scenario.</p>
+
+<h2 id="allowed-categories">Allowed categories</h2>
+<p>The seven catalog categories are <code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, and <code>other</code>. When a scenario lists <code>allowedCategories</code>, the palette only shows items from those categories. <em>Budget Lab</em> uses this to hide GPU pods and UPS units so students reason about a basic compute lab without being tempted by overkill kit.</p>
+<p>Custom devices are also gated by category, so naming a custom device under one of the listed categories is the way to include it in a category-restricted scenario.</p>
+
+<h2 id="starter-equipment">Starter equipment and locks</h2>
+<p>If you want students to start with specific equipment in specific U slots, place it before exporting the scenario code. Then <strong>lock</strong> any device you want them not to remove:</p>
+<ol>
+  <li>Place the device in the rack.</li>
+  <li>Select it in the rack elevation.</li>
+  <li>Click <strong>Lock in place</strong> in the details pane.</li>
+  <li>Export the share code.</li>
+</ol>
+<p>The lock state rides in the payload (<code>l: 1</code> on the slot). When a student loads the code, the device shows the 🔒 badge, the Remove button is disabled, drag attempts toast "Device is locked.", and the lesson centres on what they build <em>around</em> the locked anchor.</p>
+<p>Common patterns: lock a core switch so students can't accidentally take the network down; lock a starter UPS so they don't trade away resiliency for budget; lock a NAS that "production" depends on.</p>
+
+<h2 id="custom-catalog">Custom catalog</h2>
+<p>The built-in catalog is intentionally small and educationally-named (1U Standard Server, 4U GPU Pod, etc.). When you want vendor-specific gear or unusual specs, add a custom device:</p>
+<ol>
+  <li><strong>Hamburger → Add Custom Device</strong>.</li>
+  <li>Fill in id (e.g. <code>poweredge-r650</code>), name, category, U size, cost, watts, uplink/downlink Gbps, VMs, GPUs, storage TB.</li>
+  <li>Click <em>Add</em>. The device appears in the palette under its category with a <em>custom</em> tag, ready to drag.</li>
+</ol>
+<p>The custom entry is stored on <code>state.customCatalog</code>, which is part of the share-code payload. When a student loads your code, the custom device comes along — they see it in their palette and any pre-placed instance you put in a rack works for them too. They can also add their own custom devices to the same payload; on round-trip, their additions plus yours are merged (collisions resolved by overwrite, most-recent wins).</p>
+<blockquote>
+  <p>If two faculty distribute scenarios that both define a custom device with id <code>acme-r1</code> but different specs, the more-recently-loaded code wins on collision. Pick distinctive ids (vendor prefix + model) to avoid surprises.</p>
+</blockquote>
+
+<h2 id="reviewing-builds">Reviewing student builds</h2>
+<p>The fastest review loop:</p>
+<ol>
+  <li>Open Hotrack (a fresh tab works).</li>
+  <li><strong>Hamburger → Load code</strong>. Paste the student's code (or URL).</li>
+  <li>Scan the top readout for over-budget reds (power, cooling, dollars implied via the cost number).</li>
+  <li>Read the <em>Issues</em> list in the details pane — any structural problems (rack-over-U, slot overlap, missing device def) surface there.</li>
+  <li>Click each rack in the overhead view to inspect its loadout in the rack-elevation pane. Spot-check whether U-space, watts, and equipment choice serve the scenario goal.</li>
+  <li>Read the heat map. A bright red bloom that overruns the cooling cap is a teachable moment about hot-side concentration.</li>
+</ol>
+<p>You're not modifying the student's code — generating a new code from your review will produce a different payload. To keep an immutable copy, save the original code text.</p>
+
+<h2 id="grading-rubrics">Grading rubrics (future)</h2>
+<p>Item <strong>UI5</strong> in the backlog adds an <code>acceptance</code> block to scenarios that drives a green-on-met-criterion checklist in the details pane (e.g. <em>min 30 VMs ✓</em>, <em>max $50k ✓</em>, <em>must have UPS ✗</em>). When that ships, reviewing reduces to glancing at the checklist. Until then, the Issues list plus your eyeball pass is the workflow.</p>
+
+<h2 id="mcp-server">MCP authoring server (future)</h2>
+<p>Item <strong>MCP1</strong> in the backlog adds a Model Context Protocol server at <code>mcp/hotrack-assign/</code> exposing tools for faculty agents (Claude Desktop / Code via <code>mcp.json</code>):</p>
+<ul>
+  <li><code>make_scenario(constraints, prompt)</code> — generate a scenario JSON and share-code from natural-language constraints.</li>
+  <li><code>validate_scenario(code)</code> — run the constraint engine server-side to confirm the assignment is solvable.</li>
+  <li><code>list_solutions(code, count)</code> — enumerate a small set of legal builds for a rubric reference.</li>
+</ul>
+<p>The implementation is a thin Node wrapper around the already-DOM-free <code>engine.js</code> / <code>room.js</code> / <code>encoding.js</code> modules; a CommonJS shim makes them importable. Stdio transport per the MCP spec. This page will be updated when the server ships.</p>
+
+<h2 id="troubleshooting">Troubleshooting and gotchas</h2>
+<ul>
+  <li><strong>Firefox resets theme/hi-vis on reload.</strong> By design — the Izzy umbrella requires that pages start at defaults on reload. URL-fragment loads (<code>index.html#code</code>) still work; only the two accessibility preferences are reset.</li>
+  <li><strong>Very large share codes</strong> (large rooms with many devices and custom catalog entries) can exceed ~8,000 characters, which some chat tools refuse as a URL. Hand out the bare code in chat in that case; the Load Code modal accepts either.</li>
+  <li><strong>Custom-device id collisions</strong> are resolved by overwrite, most-recent-wins. Namespace your ids (e.g. <code>dellr650</code>, <code>hpe-dl380g11</code>) to keep distinct.</li>
+  <li><strong>Lock state persists in the code.</strong> If you forget to unlock something before exporting a "blank" starter, students inherit the lock. Double-check before distributing.</li>
+  <li><strong>Edit Room → resizing</strong> drops racks whose cells fall outside the new dimensions. Warn before shrinking a populated room.</li>
+</ul>
+
+</main>
+
+<footer class="page-footer">
+  <p>Back to the <a href="index.html">documentation index</a>, the <a href="student.html">Student Guide</a>, the <a href="maintainer.html">Maintainer Guide</a>, or <a href="../index.html">launch Hotrack</a>. Feature backlog at <a href="../TODO.md">TODO.md</a>. &copy; 2026 Douglas R. Bowie. J. Warren McClure School of Emerging Communication Technologies, Ohio University.</p>
+</footer>
+</body>
+</html>

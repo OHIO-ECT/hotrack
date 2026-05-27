@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ECT Hotrack — Maintainer Guide</title>
+<link rel="stylesheet" href="docs.css">
+<link rel="icon" href="../images/ducky-small-canvas-clear-rack.png">
+</head>
+<body>
+<header class="page-header">
+  <a class="back-link" href="index.html">&larr; Documentation index</a>
+  <h1>Maintainer Guide</h1>
+  <p class="subtitle">Architecture, module boundaries, share-code schema, heat-diffusion algorithm, theme architecture, Firefox-reset invariant, drag/drop model, and verification harness.</p>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <details open>
+    <summary>Contents</summary>
+    <ul>
+      <li><a href="#deployment-constraints">Deployment constraints</a></li>
+      <li><a href="#file-tree">File tree</a></li>
+      <li><a href="#load-order">Module load order</a></li>
+      <li><a href="#namespace-and-iife">Namespace and IIFE convention</a></li>
+      <li><a href="#data-module">data — catalog</a></li>
+      <li><a href="#engine-module">engine — summarize / validate / heat</a></li>
+      <li><a href="#room-module">room — state model</a></li>
+      <li><a href="#encoding-module">encoding — share code</a></li>
+      <li><a href="#scenarios-module">scenarios — built-in library</a></li>
+      <li><a href="#ui-module">ui — three-pane DOM, drag, zoom, resize</a></li>
+      <li><a href="#menu-module">menu — hamburger, theme, modals</a></li>
+      <li><a href="#app-module">app — boot wiring</a></li>
+      <li><a href="#share-code-schema">Share-code schema (v1)</a></li>
+      <li><a href="#heat-algorithm">Heat-diffusion algorithm</a></li>
+      <li><a href="#theme-architecture">Theme architecture</a></li>
+      <li><a href="#firefox-reset">Firefox-reset invariant</a></li>
+      <li><a href="#drag-drop">Drag/drop model</a></li>
+      <li><a href="#pane-resize">Pane resize and zoom</a></li>
+      <li><a href="#verification">Verification harness</a></li>
+      <li><a href="#deploy">Deploy</a></li>
+    </ul>
+  </details>
+</nav>
+
+<main class="doc-body">
+
+<h2 id="deployment-constraints">Deployment constraints (load-bearing)</h2>
+<ul>
+  <li><strong>Must run from <code>file://</code>.</strong> Faculty and students double-click <code>index.html</code> from a USB stick, a network share, or a local clone. This forbids:
+    <ul>
+      <li><code>&lt;script type="module"&gt;</code> and any ES-module syntax (CORS blocks them under <code>file://</code>). Use IIFEs attaching to <code>window.Hotrack</code> — same convention as <a href="../../hostbound/">hostbound</a> and <a href="../../subatlas/">subatlas</a>.</li>
+      <li>Any build step. The source files <em>are</em> the deployed app.</li>
+      <li>HTTP fetches between scripts. Everything ships in the directory.</li>
+    </ul>
+  </li>
+  <li><strong>No image data in HTML or JS.</strong> Asset files live in <code>images/</code>. The door symbol is procedural SVG generated in JS (allowed because it scales with cell size and isn't an asset).</li>
+  <li><strong>Single static directory</strong>; the deploy is "copy the folder".</li>
+</ul>
+
+<h2 id="file-tree">File tree</h2>
+<pre><code>w:\tools\hotrack\
+  index.html
+  styles.css
+  lz-string.min.js          (vendored from w:\ene)
+  src\
+    data.js                 Hotrack.data
+    engine.js               Hotrack.engine
+    room.js                 Hotrack.room
+    encoding.js             Hotrack.encoding
+    scenarios.js            Hotrack.scenarios
+    ui.js                   Hotrack.ui
+    menu.js                 Hotrack.menu
+    app.js                  boot
+  images\
+    ducky-small-canvas-clear-rack.png
+  docs\
+    index.html  student.html  faculty.html  maintainer.html  docs.css
+  README.md  TODO.md  CLAUDE.md  LICENSE
+</code></pre>
+
+<h2 id="load-order">Module load order</h2>
+<p>Classic <code>&lt;script&gt;</code> tags at end of <code>&lt;body&gt;</code>, in this order:</p>
+<pre><code>lz-string.min.js
+src/data.js     → Hotrack.data
+src/engine.js   → Hotrack.engine
+src/room.js     → Hotrack.room
+src/encoding.js → Hotrack.encoding
+src/scenarios.js→ Hotrack.scenarios
+src/ui.js       → Hotrack.ui
+src/menu.js     → Hotrack.menu
+src/app.js      (boots; reads Hotrack.menu.init, etc.)
+</code></pre>
+<p>Dependency direction is strict: <em>data → engine → room → encoding/scenarios → ui/menu → app</em>. Never let a lower module reach up. Encoding may reference <code>Hotrack.room.DEFAULTS</code> at module-load time; everything else is referenced lazily inside functions, so order changes within the same tier are usually safe.</p>
+
+<h2 id="namespace-and-iife">Namespace and IIFE convention</h2>
+<pre><code>(function (NS) {
+  'use strict';
+  var data = NS.data;             // capture deps at module-load time
+  // … private helpers …
+  NS.engine = {
+    summarizeRack: summarizeRack,
+    summarizeRoom: summarizeRoom,
+    // …
+  };
+})(window.Hotrack = window.Hotrack || {});
+</code></pre>
+<p>All public surface attaches to <code>window.Hotrack.&lt;module&gt;</code>. There are no globals beyond <code>Hotrack</code> and <code>LZString</code> (vendored).</p>
+
+<h2 id="data-module">data — catalog</h2>
+<p><code>Hotrack.data</code> exports:</p>
+<ul>
+  <li><code>CATEGORIES</code> — the seven canonical strings (<code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>other</code>).</li>
+  <li><code>BUILTIN_CATALOG</code> — array of generic teaching catalog entries (default tier). Each entry shape: <code>{ id, name, category, u, cost, watts, btu?, bwUpBps, bwDownBps, abilities[], vmCapacity?, gpuCount?, storageTB?, plugStyle?, runtimeMinAtLoad?, vendor?, model? }</code>. The <code>plugStyle</code> and <code>runtimeMinAtLoad</code> fields are reserved for backlog items E2/E3; <code>vendor</code>/<code>model</code> are populated on extended-tier entries.</li>
+  <li><code>mergeCatalog(builtin, custom, opts?)</code> — returns a single de-duplicated list. <code>opts.includeExtended</code> (default false) folds in the vendor-tier catalog from <code>Hotrack.catalogExtended.ENTRIES</code>. Custom always wins on id collision; extended sits between custom and built-in.</li>
+  <li><code>getEntry(id, customCatalog?)</code> — id lookup. Order: custom → built-in → extended. The fallthrough to extended is unconditional (independent of the "Extended Catalog" menu toggle) so a shared code that references a Dell R650 always resolves.</li>
+  <li><code>btuOf(entry)</code> — returns <code>entry.btu</code> if set, else <code>watts * 3.412</code>.</li>
+</ul>
+
+<h3>Dual-source: <code>files/catalog.csv</code> ↔ JS modules</h3>
+<p>The catalog has two synchronized representations:</p>
+<ul>
+  <li><strong><code>files/catalog.csv</code></strong> is the canonical human-editable source. Columns: <code>tier, id, name, category, u, cost_usd, watts, bw_up_bps, bw_down_bps, abilities, vm_capacity, gpu_count, storage_tb, plug_style, runtime_min_at_load, vendor, model</code>. The <code>abilities</code> column uses <code>|</code> as the in-cell separator (no CSV quoting needed). Two tiers: <code>default</code> (~20 generic teaching entries) and <code>extended</code> (~30 vendor-specific entries — Dell, HPE, Cisco, Arista, Juniper, NetApp, Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).</li>
+  <li><strong><code>src/data.js</code></strong> (<code>BUILTIN_CATALOG</code>, default tier) and <strong><code>src/catalog-extended.js</code></strong> (<code>ENTRIES</code>, extended tier) are the runtime sources. The app never reads the CSV at runtime because <code>fetch()</code> of a local file is blocked on <code>file://</code> in Chromium browsers — that would defeat the double-click-and-run deployment model.</li>
+</ul>
+<p>When you add or edit entries, update BOTH the CSV and the matching JS module. There is no regen script yet; sync is manual. The CSV is what faculty hand around for review or import into a spreadsheet for procurement comparisons; the JS modules are what the running app sees.</p>
+<p>The hamburger menu's <strong>Extended Catalog</strong> toggle gates whether the vendor tier appears in the palette. Persisted in <code>localStorage</code> as <code>hotrack.catalogExt</code>; cleared on Firefox reload like the other accessibility preferences.</p>
+
+<h2 id="engine-module">engine — pure summarize / validate / heat</h2>
+<p>All functions are pure (no DOM, no globals beyond <code>Hotrack.data</code>):</p>
+<ul>
+  <li><code>summarizeRack(rack, catalog)</code> → <code>{ uUsed, uMax, watts, maxWatts, btu, bwUpBps, bwDownBps, abilities, vmCapacity, gpuCount, storageTB, cost, deviceCount, overU, overWatts }</code>. <code>catalog</code> is the room state (so the function can reach <code>state.customCatalog</code>).</li>
+  <li><code>summarizeRoom(room, catalog)</code> — aggregates over <code>room.racks</code>, returns whole-room totals plus <code>perRack</code> array.</li>
+  <li><code>validateBuild(room, catalog)</code> → <code>[{ severity, code, location, message }]</code>. Codes: <code>RACK_OVER_U</code>, <code>RACK_OVER_WATTS</code>, <code>SLOT_OVERLAP</code>, <code>MISSING_DEVICE_DEF</code>, <code>ROOM_OVER_POWER</code>, <code>ROOM_OVER_COOLING</code>, <code>BW_NEG</code>.</li>
+  <li><code>getSourceCells(rack, W, H, catalog)</code> → array of <code>{x, y, btu}</code> heat sources for the rack (currently one cell at the hot-side neighbour, clamped to the grid).</li>
+  <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, W, H }</code>. See <a href="#heat-algorithm">algorithm</a>.</li>
+  <li><code>heatColor(t)</code> — piecewise HSL interpolation for the heat overlay (0 deep blue → 0.33 green → 0.66 yellow → 1 red).</li>
+</ul>
+
+<h2 id="room-module">room — state model and mutators</h2>
+<p><code>Hotrack.room</code> owns the canonical state shape and the mutation API:</p>
+<ul>
+  <li><code>DEFAULTS</code> — <code>{ widthTiles: 30, heightTiles: 14, tileFeet: 2, coolingBtu: 60000, powerWatts: 30000, rackUnits: 48, maxWatts: 10000 }</code>.</li>
+  <li><code>createRoom(opts?)</code>, <code>createRack(opts?)</code> — factories.</li>
+  <li><code>addRack(room, [x,y], orientation)</code>, <code>removeRack(room, rackId)</code>, <code>moveRack(room, rackId, [x,y])</code>, <code>rotateRack(room, rackId)</code>, <code>editRack(room, rackId, patch)</code>.</li>
+  <li><code>placeDevice(room, rackId, uStart, entry, opts?)</code> — <code>opts.locked</code> defaults to false.</li>
+  <li><code>moveDevice(room, fromRackId, fromU, toRackId, toU)</code> — refuses locked slots (<code>{ok:false, reason:'locked'}</code>).</li>
+  <li><code>removeDevice(room, rackId, uStart)</code> — refuses locked slots.</li>
+  <li><code>setDeviceLocked(room, rackId, uStart, on?)</code> — toggles when <code>on</code> is null.</li>
+  <li><code>addCustomCatalog(room, entry)</code> / <code>removeCustomCatalog(room, id)</code>.</li>
+  <li><code>editRoom(room, patch)</code> — also drops racks whose cells fall outside the new bounds.</li>
+  <li><code>slotsFree(rack, uStart, uHeight, exceptInstanceId?)</code> — collision check.</li>
+  <li><code>findRack(room, rackId)</code>, <code>findSlot(rack, deviceId)</code>, <code>labelFor(room, rack)</code>.</li>
+  <li><code>nextId(prefix)</code>, <code>resetIds()</code> — module-local id factory (<code>r1</code>, <code>r2</code>, <code>d1</code>, <code>d2</code>, …). IDs are not stable across imports; the share code re-uses them but they aren't an external handle.</li>
+</ul>
+<p>Slots are stored sparsely — only the record at <code>uStart</code> holds the device. <code>slotsFree</code> walks slots and, for each non-null, expands the device to its full U footprint.</p>
+
+<h2 id="encoding-module">encoding — share code</h2>
+<p>Mirrors the ENE encoder discipline:</p>
+<ul>
+  <li><code>SUPPORTED_VERSION = 1</code>.</li>
+  <li><code>encodePayload({name, lab}, state)</code> — applies <code>stripState</code>, JSON-stringifies, then <code>LZString.compressToEncodedURIComponent</code>.</li>
+  <li><code>cleanupInput(s)</code> — trims whitespace, strips a leading <code>&lt;</code> and trailing <code>&gt;</code>, drops trailing <code>.,;:</code>. Runs before every decode (single chokepoint).</li>
+  <li><code>decode(raw)</code> → <code>{ok, payload}</code> or <code>{ok:false, error, message}</code>. Errors: <code>empty</code>, <code>decompress</code>, <code>json</code>, <code>shape</code>, <code>version</code>.</li>
+  <li><code>decodeUrlOrCode(raw)</code> — accepts a bare code or a full URL (extracts the <code>#fragment</code> if present), then routes through <code>decode</code>.</li>
+  <li><code>rehydrate(payload)</code> — restores factory defaults and re-expands sparse slot arrays.</li>
+  <li><code>applyHashIfPresent()</code> — called from boot AFTER the Firefox-prefs reset. Decodes <code>location.hash</code>; returns the rehydrated state or <code>null</code>.</li>
+  <li><code>setHash(code)</code> / <code>clearHash()</code>.</li>
+  <li><code>selfCheck(state)</code> — encode → decode → shape compare; warns to console on mismatch. Runs at boot.</li>
+</ul>
+
+<h2 id="scenarios-module">scenarios — built-in library</h2>
+<p><code>Hotrack.scenarios</code> exports <code>LIBRARY</code> (array), <code>getMeta(id)</code>, and <code>loadScenario(id)</code>. Each entry has:</p>
+<pre><code>{
+  id, title, brief, goalText,
+  lockedConstraints: { budgetUsd?, coolingBtu?, powerWatts?, allowedCategories? },
+  startingRoom:      { widthTiles, heightTiles, tileFeet, coolingBtu, powerWatts,
+                       racks: [ { gridCell:[x,y], orientation, devices: [{ uStart, cid }] } ] },
+  customCatalog?:    [ ...catalog entries... ]
+}</code></pre>
+<p><code>loadScenario(id)</code> calls <code>room.createRoom</code> with the starting dimensions, applies <code>lockedConstraints</code> on top (overrides cooling/power), seeds any <code>customCatalog</code>, places the pre-placed devices via <code>room.placeDevice</code>, and stamps <code>state.scenario = { id, locked: cloneShallow(lockedConstraints) }</code> so the lock snapshot rides into the share code.</p>
+
+<h2 id="ui-module">ui — three-pane DOM, drag, zoom, resize</h2>
+<p>Public surface: <code>mount(rootEl, initialState, deps)</code>, <code>setState(newState)</code>, <code>getState()</code>, <code>onChange(fn)</code>, <code>scheduleRecompute()</code>, <code>toast(msg)</code>.</p>
+<p>Internally, the module owns:</p>
+<ul>
+  <li><strong>DOM skeleton</strong> built by <code>buildSkeleton</code> (palette, top room view, lower row with rack + details panes, modal).</li>
+  <li><strong>Selection state</strong> — <code>{ kind: 'none'|'rack'|'device', rackId?, uStart? }</code>.</li>
+  <li><strong>Drag state machine</strong> — see <a href="#drag-drop">drag/drop</a>.</li>
+  <li><strong>Zoom state</strong> — <code>ui.zoom</code> (overhead room) and <code>ui.rackZoom</code> (rack elevation), each independently clamped. <code>ui.cellPx</code> is a computed value, never a constant; <code>computeCellPx()</code> recomputes it on resize, zoom, and pane-divider drag.</li>
+  <li><strong>Resize handlers</strong> for the H/V dividers (see <a href="#pane-resize">pane resize</a>).</li>
+  <li><strong>Render functions</strong>: <code>renderPalette</code>, <code>renderRoom</code>, <code>renderGrid</code>, <code>renderHeat</code>, <code>renderWalls</code>, <code>renderRacks</code>, <code>renderRack</code>, <code>renderDetails</code>, <code>renderTopReadout</code>, <code>renderArmed</code>. <code>scheduleRecompute()</code> debounces engine recompute + redraw at ~80 ms.</li>
+</ul>
+
+<h2 id="menu-module">menu — hamburger, theme, modals</h2>
+<p>Public surface: <code>init()</code>, <code>setTheme(mode)</code>, <code>toggleHiVis()</code>, <code>showModal(html)</code>, <code>closeModal()</code>.</p>
+<p>Internally:</p>
+<ul>
+  <li><strong>Theme cycle</strong> — ENE-style. <code>cycleTheme()</code> cycles <code>Auto → Dark → Light → Auto</code>. The state pill on the menu row reflects the current label.</li>
+  <li><strong>localStorage keys</strong> — <code>hotrack.theme</code>, <code>hotrack.hivis</code>. <strong>No others.</strong></li>
+  <li><strong>resetFFDefaults</strong> — clears those two keys when <code>/Firefox\//.test(navigator.userAgent)</code>. Never touches <code>location.hash</code>.</li>
+  <li><strong>buildMenu()</strong> emits the menu HTML, including a left-popout flyout for Scenario library.</li>
+  <li><strong>handleAct(act)</strong> — single dispatcher for every <code>data-act</code> attribute.</li>
+</ul>
+
+<h2 id="app-module">app — boot wiring</h2>
+<pre><code>(function (NS) {
+  NS.menu.init();                                    // 1. theme + hi-vis (FF reset)
+  var fromHash = NS.encoding.applyHashIfPresent();   // 2. URL hash first
+  var initial  = fromHash || NS.room.createRoom();
+  NS.ui.mount(document.getElementById('hr-app'), initial, {
+    room: NS.room, engine: NS.engine, encoding: NS.encoding,
+    scenarios: NS.scenarios, data: NS.data
+  });
+  if (initial &amp;&amp; initial.racks) NS.encoding.selfCheck(initial);
+})(window.Hotrack = window.Hotrack || {});</code></pre>
+<p>Critical ordering: <code>menu.init()</code> runs <em>first</em> (it includes the Firefox-prefs reset, which must touch localStorage only). <code>applyHashIfPresent()</code> reads <code>location.hash</code> directly, so a URL-fragment load survives the reset.</p>
+
+<h2 id="share-code-schema">Share-code schema (v1)</h2>
+<p>Payload JSON shape (pre-compression):</p>
+<pre><code>{
+  "v": 1,
+  "name": "",                                  // optional metadata
+  "lab":  "",                                  // optional metadata
+  "ts":   "2026-05-26T...Z",
+  "s": {                                       // stripped state
+    "v": 1,
+    "W"?:  widthTiles  (omitted if 30),
+    "H"?:  heightTiles (omitted if 14),
+    "tf"?: tileFeet    (omitted if 2),
+    "cb"?: coolingBtu  (omitted if 60000),
+    "pw"?: powerWatts  (omitted if 30000),
+    "r"?:  [                                   // racks (omitted if empty)
+      {
+        "id": "r1",
+        "gridCell": [x, y],
+        "o"?:  "N|E|S|W" (omitted if "N"),
+        "u"?:  rackUnits (omitted if 48),
+        "mw"?: maxWatts  (omitted if 10000),
+        "label"?: string,
+        "s"?:  [                               // non-empty slots only
+          { "u": uStart, "cid": "...", "l"?: 1 (omitted if unlocked) }
+        ]
+      }
+    ],
+    "cc"?: [...custom catalog...],
+    "sc"?: { "id": "...", "locked": {...} }   // scenario metadata
+  }
+}</code></pre>
+<p>Compression: <code>LZString.compressToEncodedURIComponent</code>. Typical codes: 200–3,000 chars. The default-elision discipline is what keeps codes small; <code>selfCheck</code> at boot guards against regressions in the strip/rehydrate symmetry.</p>
+
+<h2 id="heat-algorithm">Heat-diffusion algorithm</h2>
+<p>Inside <code>engine.computeHeatField</code>:</p>
+<pre><code>S = Float32Array(W*H);                              // source map
+for each rack r:
+  for each {x,y,btu} in getSourceCells(r):
+    S[y*W + x] += btu
+
+F = S.slice();
+for iter in 0..11:
+  F' = Float32Array(W*H)
+  for y in 0..H-1:
+    for x in 0..W-1:
+      i = y*W + x
+      n = (y>0)   ? F[i-W] : F[i]
+      s = (y&lt;H-1) ? F[i+W] : F[i]
+      w = (x&gt;0)   ? F[i-1] : F[i]
+      e = (x&lt;W-1) ? F[i+1] : F[i]
+      F'[i] = ((n+s+w+e+F[i]) * 0.2) * 0.92 + S[i] * 0.08
+  F = F'
+
+return { field: F, max: max(F), W, H }</code></pre>
+<p><code>getSourceCells</code> deposits the rack's total BTU on the cell on its hot-side neighbour (orientation N → row above; S → row below; etc.); if the neighbour is off-grid, the source falls back onto the rack's own cell. The 12-iteration loop is a 5-point Laplacian smoothing with a small loss factor and a source replenishment, giving a gradient that blooms outward from each source.</p>
+<p>Rendering: <code>display[i] = F[i] / max</code> clamped to <code>[0,1]</code>, interpolated through HSL stops (blue → green → yellow → red) by <code>engine.heatColor</code>. The overlay paints to a canvas with <code>globalAlpha = 0.55</code> and <code>pointer-events: none</code> so clicks pass through to racks.</p>
+<p>Adaptive cost guard: rooms with <code>W*H &gt; 4000</code> drop iteration count to 6 and log a console note. 30 × 14 = 420 cells, so the default room is well under the threshold.</p>
+
+<h2 id="theme-architecture">Theme architecture</h2>
+<ul>
+  <li><strong>Selector base</strong> — <code>html[data-theme="auto|light|dark"]</code> plus <code>html.hr-hivis</code>. CSS variables defined three times: <code>:root</code> (light), <code>html[data-theme="dark"]</code> (dark), and <code>@media (prefers-color-scheme: dark) html[data-theme="auto"]</code> (auto-when-OS-dark).</li>
+  <li><strong>Cycle</strong> — <code>Auto → Dark → Light → Auto</code>, matching <a href="../../../ene/app.js">ENE's <code>cycleDarkMode()</code></a>.</li>
+  <li><strong>Specificity gotcha</strong> — <code>html[data-theme="dark"] .ect-nav-menu a</code> is 0,2,2; <code>.ect-nav-menu a.hr-menu-danger</code> is only 0,2,1. The danger rule is spelled out per-theme in <code>styles.css</code> so the dark-mode <code>a</code> color doesn't override it. Watch for this when adding themed menu states.</li>
+</ul>
+
+<h2 id="firefox-reset">Firefox-reset invariant</h2>
+<p>The Izzy umbrella requires that page reloads on Firefox reset the app to defaults — non-default Firefox behaviour. Hotrack honours this by clearing only <code>hotrack.theme</code> and <code>hotrack.hivis</code> in <code>menu.resetFFDefaults()</code>. <strong>It must never touch <code>location.hash</code>.</strong> A URL-fragment load (<code>index.html#code</code>) still rebuilds the state because <code>encoding.applyHashIfPresent()</code> reads <code>location.hash</code> directly, after the reset.</p>
+
+<h2 id="drag-drop">Drag/drop model</h2>
+<p>Uses Pointer Events, not the HTML5 Drag-and-Drop API. Reason: Firefox <code>dragstart</code> has a long tail of quirks (we hit them in hostbound). One global <code>pointermove</code> listener on <code>document</code> + per-element <code>pointerdown</code> handlers.</p>
+<p>State machine: <code>idle | palette-drag | rack-drag | device-drag | rack-place</code>. Ghost element is a floating <code>div.hr-ghost</code> with <code>pointer-events: none</code> so it doesn't steal hit-tests. Drop targets are resolved every <code>pointermove</code> via <code>document.elementFromPoint(e.clientX, e.clientY)</code>. Escape cancels any in-progress drag.</p>
+<p>Click-vs-drag threshold: 4 px. Below that a <code>pointerdown</code>/<code>pointerup</code> pair is treated as a click (selection only), above that as a drag.</p>
+
+<h2 id="pane-resize">Pane resize and zoom</h2>
+<ul>
+  <li><strong>Dividers</strong> — <code>#hr-divider-h</code> between top and bottom row, <code>#hr-divider-v</code> between rack and details. CSS templates read <code>--hr-split-v</code> from <code>#hr-app</code> and <code>--hr-split-h</code> from <code>#hr-bot</code>. Drag handler updates the variables, then calls <code>renderRoom()</code> + <code>renderRack()</code> so cell/row sizes recompute. Clamped 15 %–85 %.</li>
+  <li><strong>Overhead zoom</strong> — <code>computeCellPx()</code> = <code>floor(min(viewW/W, viewH/H)) × ui.zoom</code>, clamped 12–96 px per cell. Wheel zooms (no Ctrl); Fit resets to 1; the room centers when smaller than the view.</li>
+  <li><strong>Rack-elevation zoom</strong> — <code>setRackZoom</code> scales <em>both</em> the per-row height AND the strip width. <code>ui.rackZoom</code> clamped 0.5–4.0×. Wheel zooms (Shift+wheel falls through to native scroll). The strip's natural height drives the <code>.hr-rack-elev</code> scroll on overflow.</li>
+</ul>
+
+<h2 id="verification">Verification harness</h2>
+<p>Headless Edge over Chrome DevTools Protocol, driven from PowerShell. The session helper <code>$env:TEMP\hotrack-smoke\cdp.ps1</code> exposes <code>Connect-Cdp</code>, <code>Invoke-CdpEval</code>, <code>Save-CdpScreenshot</code>. (Regenerate it from <a href="../CLAUDE.md">CLAUDE.md</a> if missing — it's a session-only artifact, not in the repo.)</p>
+<pre><code>$edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+$userdata = "$env:TEMP\hotrack-edge-cdp"
+Remove-Item -Recurse -Force $userdata -ErrorAction SilentlyContinue
+Start-Process $edge -ArgumentList @(
+  "--headless=new","--disable-gpu","--hide-scrollbars",
+  "--no-first-run","--no-default-browser-check",
+  "--remote-debugging-port=9229","--user-data-dir=$userdata",
+  "--window-size=1600,1000","file:///W:/tools/hotrack/index.html"
+) -WindowStyle Hidden
+Start-Sleep -Milliseconds 1800
+
+. "$env:TEMP\hotrack-smoke\cdp.ps1"
+$sock = Connect-Cdp 9229 'hotrack'         # URL-substring filter
+Invoke-CdpEval $sock "JSON.stringify({...})"
+Save-CdpScreenshot $sock "$env:TEMP\hotrack-smoke\shot.png"</code></pre>
+<p>Edge spawns a <code>edge://sync-confirmation-dialog</code> tab on first launch; <code>Connect-Cdp</code> filters by URL substring so the helper attaches to the right tab.</p>
+
+<h2 id="deploy">Deploy</h2>
+<p>Copy the <code>w:\tools\hotrack\</code> directory to the deploy target (USB, network share, or web docroot). No build, no install. The static URL form for this department is the convention <code>https://www.its.ohio.edu/tools/hotrack/</code> (configured at the web-server level, matching hostbound and subatlas).</p>
+
+</main>
+
+<footer class="page-footer">
+  <p>Back to the <a href="index.html">documentation index</a>, the <a href="student.html">Student Guide</a>, the <a href="faculty.html">Faculty Guide</a>, or <a href="../index.html">launch Hotrack</a>. Source: <a href="../index.html">../index.html</a>. Project notes: <a href="../CLAUDE.md">CLAUDE.md</a>. Feature backlog: <a href="../TODO.md">TODO.md</a>. &copy; 2026 Douglas R. Bowie. J. Warren McClure School of Emerging Communication Technologies, Ohio University.</p>
+</footer>
+</body>
+</html>

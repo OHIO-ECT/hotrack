@@ -15,6 +15,7 @@
 
   var TH_KEY = 'hotrack.theme';
   var HV_KEY = 'hotrack.hivis';
+  var XC_KEY = 'hotrack.catalogExt';
   var THEMES = ['auto', 'light', 'dark'];
   var LABELS = { auto: 'Auto', dark: 'Dark', light: 'Light' };
   // ENE-style three-state cycle: Auto → Dark → Light → Auto.
@@ -56,6 +57,40 @@
     var on = !document.documentElement.classList.contains('hr-hivis');
     applyHiVis(on);
     try { localStorage.setItem(HV_KEY, on ? '1' : '0'); } catch (e) {}
+  }
+
+  // ── Extended Catalog (vendor-specific entries) ───────────────────────
+
+  var extendedOn = false;
+  function extendedEnabled() { return extendedOn; }
+  function refreshExtendedBadge() {
+    // The toggle now lives in the palette header. Both the badge text
+    // and the parent's on-class are updated so CSS can style "on" state.
+    var el = document.querySelector('[data-role="hr-extcat-state"]');
+    if (el) el.textContent = extendedOn ? 'On' : 'Off';
+    var b = document.querySelector('[data-act="toggle-extended-cat"]');
+    if (b) b.classList.toggle('on', extendedOn);
+  }
+  function applyExtended(on) {
+    extendedOn = !!on;
+    refreshExtendedBadge();
+    // Re-render the palette so newly-visible or newly-hidden items
+    // appear/disappear immediately.
+    if (NS.ui && NS.ui.scheduleRecompute) {
+      // setState would clobber selection; just trigger a redraw via a
+      // no-op state swap.
+      var s = NS.ui.getState();
+      if (s) NS.ui.setState(s);
+    }
+  }
+  function initExtended() {
+    var v = null;
+    try { v = localStorage.getItem(XC_KEY); } catch (e) {}
+    applyExtended(v === '1');
+  }
+  function toggleExtended() {
+    applyExtended(!extendedOn);
+    try { localStorage.setItem(XC_KEY, extendedOn ? '1' : '0'); } catch (e) {}
   }
 
   // ── menu open/close ──────────────────────────────────────────────────
@@ -100,6 +135,7 @@
       '<a href="#" data-act="edit-room">Edit Room</a>' +
       '<a href="#" data-act="add-custom">Add Custom Device</a>' +
       '<div class="nav-divider"></div>' +
+      '<a href="docs/index.html" target="_blank" rel="noopener">Docs</a>' +
       '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
       '<a href="#" data-act="about">About</a>';
   }
@@ -275,6 +311,7 @@
     }
     if (act === 'cycle-dark-mode') { cycleTheme(); return; }
     if (act === 'hivis') { toggleHiVis(); return; }
+    if (act === 'toggle-extended-cat') { toggleExtended(); return; }
     if (act === 'edit-room') {
       menuOpen(false);
       showModal(editRoomHtml());
@@ -322,6 +359,7 @@
       try {
         localStorage.removeItem(TH_KEY);
         localStorage.removeItem(HV_KEY);
+        localStorage.removeItem(XC_KEY);
       } catch (e) {}
       menuOpen(false);
       NS.ui.toast('Cleared local preferences.');
@@ -368,6 +406,7 @@
     try {
       localStorage.removeItem(TH_KEY);
       localStorage.removeItem(HV_KEY);
+      localStorage.removeItem(XC_KEY);
     } catch (e) {}
   }
 
@@ -376,6 +415,7 @@
     buildMenu();
     initTheme();
     initHiVis();
+    initExtended();
 
     $('hr-menu-btn').addEventListener('click', function (ev) {
       ev.stopPropagation();
@@ -421,6 +461,8 @@
   NS.menu = {
     setTheme: setTheme,
     toggleHiVis: toggleHiVis,
+    extendedEnabled: extendedEnabled,
+    toggleExtended: toggleExtended,
     showModal: showModal,
     closeModal: closeModal,
     init: init

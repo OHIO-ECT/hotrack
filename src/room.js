@@ -181,6 +181,13 @@
   // Place a fresh device. Caller must look up the catalog entry.
   // `opts.locked` (default false) marks the device as pinned in place;
   // moveDevice and removeDevice both refuse to act on a locked slot.
+  //
+  // Side effect: if the entry is NOT in the built-in catalog (i.e. it's
+  // from the extended/vendor tier or a custom user entry) and isn't
+  // already in `room.customCatalog`, we copy it there. That way the
+  // device is reproducible in shared codes even when the recipient
+  // hasn't loaded the extended catalog (e.g., file:// fallback, or a
+  // future CSV revision that drops the id).
   function placeDevice(room, rackId, uStart, entry, opts) {
     var r = findRack(room, rackId);
     if (!r) return { ok: false, reason: 'no-rack' };
@@ -188,6 +195,15 @@
     NS._currentCustomCatalog = room.customCatalog;
     if (!slotsFree(r, uStart, entry.u || 1)) {
       return { ok: false, reason: 'overlap' };
+    }
+    if (NS.data && NS.data.isBuiltin && !NS.data.isBuiltin(entry.id)) {
+      var inCustom = false;
+      for (var i = 0; i < room.customCatalog.length; i++) {
+        if (room.customCatalog[i] && room.customCatalog[i].id === entry.id) {
+          inCustom = true; break;
+        }
+      }
+      if (!inCustom) room.customCatalog.push(entry);
     }
     var rec = { u: uStart, deviceId: nextId('d'), cid: entry.id };
     if (opts && opts.locked) rec.locked = true;

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ECT Hotrack Documentation</title>
+<link rel="stylesheet" href="docs.css">
+<link rel="icon" href="../images/ducky-small-canvas-clear-rack.png">
+</head>
+<body>
+<header class="page-header">
+  <a class="back-link" href="../index.html">&larr; Open ECT Hotrack</a>
+  <h1>ECT Hotrack Documentation</h1>
+  <p class="subtitle">A single-page browser app that teaches rack and data-center build through opportunity cost. Spend a limited budget across racks, equipment, power, cooling, and bandwidth — every choice trades against another.</p>
+</header>
+
+<main class="doc-body">
+
+<h2 id="what-is-hotrack">What is Hotrack?</h2>
+<p><strong>Hotrack</strong> is a client-side browser simulator that lets students design a data-center room rack by rack and device by device. The room has a fixed power budget, a fixed cooling budget, a finite floor, and a starting bank of dollars. Every server, switch, NAS, GPU box, UPS, and PDU you place uses some of each. The lesson is the trade: a denser GPU pod burns power and heat faster than the cooling can keep up; a cheaper rack of 1U eco servers fits the budget but loses on aggregate uplink. The build is yours to balance.</p>
+<p>Open Hotrack at <a href="../index.html">../index.html</a> to start a fresh build, or pick a guide below for a structured walkthrough.</p>
+
+<h2 id="what-students-do">What students actually do</h2>
+<ul>
+  <li><strong>Place racks</strong> on the overhead room view. Each rack faces a direction (N/E/S/W) — the side opposite the front is the cold side, the front is the hot side that pushes heat into the room.</li>
+  <li><strong>Drag equipment</strong> from the left-edge palette into U slots on the rack elevation pane. Servers, switches, NAS, GPU boxes, UPS, and PDUs are pre-defined in the catalog; faculty and students can add custom devices that ride inside the shared code.</li>
+  <li><strong>Read the totals</strong> in the top readout: rack count, total cost, watts vs. cap, BTU vs. cooling cap, VMs, GPUs, storage, aggregate uplink. A red number means you're over budget on something.</li>
+  <li><strong>Watch the heat map</strong> bloom on the overhead view as devices come online. Hot-side neighbors of a packed rack go red; rotate the rack or spread the load to control the gradient.</li>
+  <li><strong>Lock down decisions</strong> with the per-device lock toggle so they don't move while you keep iterating elsewhere.</li>
+  <li><strong>Share the build</strong> by generating a code (or a URL with that code in the hash). Faculty hand out scenario codes; students hand back finished build codes for review.</li>
+</ul>
+
+<h2 id="what-the-app-models">What the app models, and what it deliberately doesn't</h2>
+<ul>
+  <li><strong>Static snapshot, not a live simulation.</strong> The numbers reflect "if every device is fully powered on right now". There is no time axis, no time-of-day load curve, and no live failure injection. That keeps the constraint math honest and the lesson focused on planning, not operations.</li>
+  <li><strong>Square-cell floor plan</strong> with one rack per tile. Real data centers vary cell sizes; the 2-ft default tile is the most common convention.</li>
+  <li><strong>Gradient heat diffusion</strong> across room tiles based on rack hot-side contribution. It is a visual proxy for opportunity cost (concentrate heat → cooling capacity gets eaten), not a CFD model.</li>
+  <li><strong>Per-device locking</strong>, not per-rack locking — for v1.</li>
+  <li><strong>Three built-in scenarios</strong> (Budget Lab, Heat Wave, GPU Crunch) cover the canonical trade-offs; faculty can hand out custom scenarios via share codes.</li>
+  <li><strong>No network simulation</strong> on top of the build yet. The aggregate uplink number is informational; switches don't route packets. (See <a href="../TODO.md">TODO.md</a> item E6.)</li>
+  <li><strong>No PDU/plug/generator/UPS-runtime model yet</strong> — those fields are reserved on catalog entries for future work (TODO items E2/E3/E4).</li>
+</ul>
+
+<h2 id="sharing-a-build">Sharing a build</h2>
+<p>Every build can be exported as a compressed share code. The code carries the room dimensions, the cooling/power budgets, every placed rack and device, any custom catalog entries, and (if applicable) the scenario id with its locked constraints. Decoding a code rebuilds the entire state byte-for-byte. Codes ride either as a paste-able text blob or as the URL fragment after <code>#</code> — both work. Open Hotrack with a URL like <code>index.html#N4Ig…</code> to start in that state.</p>
+
+<h2 id="who-uses-it">Who uses Hotrack</h2>
+<ul>
+  <li><strong>Students</strong> open the page, load a scenario their instructor handed out, build, iterate, and hand the finished code back. The <a href="student.html">Student Guide</a> walks the three panes, the palette, drag/drop, locks, the heat map, and the share-code workflow.</li>
+  <li><strong>Faculty</strong> use Hotrack as an in-class demo, a homework prompt, or a graded challenge. The <a href="faculty.html">Faculty Guide</a> covers scenario authoring, locked constraints, allowed-category gates, custom catalog round-trips, and how to review student builds.</li>
+  <li><strong>Maintainers</strong> work in <a href="../README.md">README.md</a> and the <a href="maintainer.html">Maintainer Guide</a>: the file:// constraint, the module boundaries, the share-code schema, the heat-diffusion algorithm, the Firefox-reset invariant, and the verification harness.</li>
+</ul>
+
+<h2 id="under-the-hood">Under the hood</h2>
+<p>Hotrack is a static directory — one HTML file, one CSS file, eight small JS modules under <code>src/</code>, one vendored library (<code>lz-string.min.js</code>), and an <code>images/</code> folder. There is no build step, no framework, and no external resources (no CDN, no fonts, no remote libraries). It runs by double-clicking <code>index.html</code> on <code>file://</code>. Only two preferences persist across reloads: theme (light / dark / auto) and high-visibility mode. Build state is never persisted; every shareable thing rides inside the share code itself.</p>
+
+</main>
+
+<section class="index-intro">
+  <p><strong>Ready to dive in?</strong> Pick the guide that matches your role. All three guides assume you have Hotrack open in another tab. <a href="../index.html">Launch Hotrack</a> if you don't.</p>
+</section>
+
+<nav class="index-grid" aria-label="Documentation guides">
+
+  <a class="tile" href="student.html">
+    <h2>Student Guide</h2>
+    <p>How to use the app: the three panes, placing racks, dragging equipment from the palette, reading the heat map and readouts, locking devices, scenarios, and share codes.</p>
+  </a>
+
+  <a class="tile" href="faculty.html">
+    <h2>Faculty Guide</h2>
+    <p>Teaching uses, scenario authoring with locked constraints and allowed categories, custom catalog entries that ride inside codes, reviewing student builds, and the future MCP authoring server.</p>
+  </a>
+
+  <a class="tile tile-secondary" href="maintainer.html">
+    <h2>Maintainer Guide</h2>
+    <p>file:// constraint, module boundaries, share-code schema, heat-diffusion algorithm, Firefox-reset invariant, theme architecture, pointer-event drag model, and the verification harness.</p>
+  </a>
+
+</nav>
+
+<footer class="page-footer">
+  <p>Hotrack source lives at <a href="../index.html">../index.html</a>. Maintainer reference: <a href="../README.md">README.md</a>, the <a href="maintainer.html">Maintainer Guide</a>, and <a href="../CLAUDE.md">CLAUDE.md</a> for project notes. Feature backlog at <a href="../TODO.md">TODO.md</a>. &copy; 2026 Douglas R. Bowie. J. Warren McClure School of Emerging Communication Technologies, Ohio University.</p>
+</footer>
+</body>
+</html>
