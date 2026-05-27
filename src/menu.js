@@ -15,16 +15,21 @@
 
   var TH_KEY = 'hotrack.theme';
   var HV_KEY = 'hotrack.hivis';
-  var HH_KEY = 'hotrack.noheader';   // session-only-ish, also persisted in Chrome
   var THEMES = ['auto', 'light', 'dark'];
+  var LABELS = { auto: 'Auto', dark: 'Dark', light: 'Light' };
+  // ENE-style three-state cycle: Auto → Dark → Light → Auto.
+  var NEXT   = { auto: 'dark', dark: 'light', light: 'auto' };
+  var currentTheme = 'auto';
 
+  function refreshDarkBadge() {
+    var el = document.querySelector('[data-role="hr-dark-state"]');
+    if (el) el.textContent = LABELS[currentTheme] || 'Auto';
+  }
   function applyTheme(mode) {
     if (THEMES.indexOf(mode) < 0) mode = 'auto';
+    currentTheme = mode;
     document.documentElement.dataset.theme = mode;
-    var btns = document.querySelectorAll('#hr-menu [data-act^="theme-"]');
-    for (var i = 0; i < btns.length; i++) {
-      btns[i].classList.toggle('on', btns[i].dataset.act === 'theme-' + mode);
-    }
+    refreshDarkBadge();
   }
   function initTheme() {
     var p = null;
@@ -35,6 +40,7 @@
     applyTheme(mode);
     try { localStorage.setItem(TH_KEY, mode); } catch (e) {}
   }
+  function cycleTheme() { setTheme(NEXT[currentTheme] || 'auto'); }
 
   function applyHiVis(on) {
     document.documentElement.classList.toggle('hr-hivis', on);
@@ -52,22 +58,6 @@
     try { localStorage.setItem(HV_KEY, on ? '1' : '0'); } catch (e) {}
   }
 
-  function applyHideHeader(on) {
-    document.body.classList.toggle('hr-no-header', on);
-    var b = document.querySelector('#hr-menu [data-act="hide-header"]');
-    if (b) b.classList.toggle('on', on);
-  }
-  function initHideHeader() {
-    var v = null;
-    try { v = localStorage.getItem(HH_KEY); } catch (e) {}
-    applyHideHeader(v === '1');
-  }
-  function toggleHideHeader() {
-    var on = !document.body.classList.contains('hr-no-header');
-    applyHideHeader(on);
-    try { localStorage.setItem(HH_KEY, on ? '1' : '0'); } catch (e) {}
-  }
-
   // ── menu open/close ──────────────────────────────────────────────────
 
   function menuOpen(on) {
@@ -76,6 +66,11 @@
     if (!m) return;
     m.classList.toggle('open', on);
     b.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (!on) {
+      // Close any open flyouts so they don't flash open on next show.
+      var fl = m.querySelectorAll('.hr-flyout.open');
+      for (var i = 0; i < fl.length; i++) fl[i].classList.remove('open');
+    }
   }
   function menuToggle() { menuOpen(!$('hr-menu').classList.contains('open')); }
 
@@ -84,29 +79,28 @@
     if (!m) return;
     var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
     var scenarioItems = lib.map(function (s) {
-      return '<a href="#" data-act="scenario-' + s.id + '">▸ ' + esc(s.title) + '</a>';
+      return '<a href="#" data-act="scenario-' + s.id + '">' + esc(s.title) + '</a>';
     }).join('');
     m.innerHTML = '' +
       '<a href="#" data-act="new">New build</a>' +
-      '<a href="#" data-act="load-code">Load code…</a>' +
-      '<a href="#" data-act="gen-code">Generate code…</a>' +
+      '<a href="#" data-act="load-code">Load code</a>' +
+      '<a href="#" data-act="gen-code">Generate code</a>' +
       '<div class="nav-divider"></div>' +
-      '<a href="#" data-act="scenariosmenu">Scenario library ▾</a>' +
-      '<div id="hr-scenariossub" class="hr-submenu">' + scenarioItems + '</div>' +
-      '<div class="nav-divider"></div>' +
-      '<a href="#" data-act="thememenu">Theme ▾</a>' +
-      '<div id="hr-themesub" class="hr-submenu">' +
-        '<a href="#" data-act="theme-auto">▸ Auto (system)</a>' +
-        '<a href="#" data-act="theme-light">▸ Light</a>' +
-        '<a href="#" data-act="theme-dark">▸ Dark</a>' +
+      '<div class="hr-menu-flyout-host">' +
+        '<a href="#" data-act="scenariosmenu">Scenario library ▸</a>' +
+        '<div id="hr-scenariossub" class="hr-flyout" role="menu">' + scenarioItems + '</div>' +
       '</div>' +
+      '<div class="nav-divider"></div>' +
+      '<a href="#" data-act="cycle-dark-mode" title="Light / Dark / Auto (follow OS)">' +
+        '<span>Dark Mode</span>' +
+        '<span class="hr-menu-state" data-role="hr-dark-state">Auto</span>' +
+      '</a>' +
       '<a href="#" data-act="hivis">High-Visibility Mode</a>' +
-      '<a href="#" data-act="hide-header">Hide Header</a>' +
       '<div class="nav-divider"></div>' +
-      '<a href="#" data-act="edit-room">Edit Room…</a>' +
-      '<a href="#" data-act="add-custom">Add Custom Device…</a>' +
+      '<a href="#" data-act="edit-room">Edit Room</a>' +
+      '<a href="#" data-act="add-custom">Add Custom Device</a>' +
       '<div class="nav-divider"></div>' +
-      '<a href="#" data-act="clear-local">Clear local data</a>' +
+      '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
       '<a href="#" data-act="about">About</a>';
   }
 
@@ -279,12 +273,8 @@
       }
       return;
     }
-    if (act === 'thememenu') { $('hr-themesub').classList.toggle('open'); return; }
-    if (act === 'theme-auto') { setTheme('auto'); return; }
-    if (act === 'theme-light') { setTheme('light'); return; }
-    if (act === 'theme-dark') { setTheme('dark'); return; }
+    if (act === 'cycle-dark-mode') { cycleTheme(); return; }
     if (act === 'hivis') { toggleHiVis(); return; }
-    if (act === 'hide-header') { toggleHideHeader(); menuOpen(false); return; }
     if (act === 'edit-room') {
       menuOpen(false);
       showModal(editRoomHtml());
@@ -332,7 +322,6 @@
       try {
         localStorage.removeItem(TH_KEY);
         localStorage.removeItem(HV_KEY);
-        localStorage.removeItem(HH_KEY);
       } catch (e) {}
       menuOpen(false);
       NS.ui.toast('Cleared local preferences.');
@@ -379,7 +368,6 @@
     try {
       localStorage.removeItem(TH_KEY);
       localStorage.removeItem(HV_KEY);
-      localStorage.removeItem(HH_KEY);
     } catch (e) {}
   }
 
@@ -388,7 +376,6 @@
     buildMenu();
     initTheme();
     initHiVis();
-    initHideHeader();
 
     $('hr-menu-btn').addEventListener('click', function (ev) {
       ev.stopPropagation();

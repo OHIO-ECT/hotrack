@@ -146,27 +146,105 @@ html[data-theme="dark"] .ect-hamburger-btn:hover {
   }
 }
 
-/* hide header pill */
-body.hr-no-header .ect-header { display: none; }
-.hr-show-header {
-  position: fixed; top: 6px; right: 6px;
-  z-index: 50; cursor: pointer;
-  border: 2px solid var(--hr-accent);
-  background: var(--hr-surface); color: var(--hr-accent);
-  border-radius: 4px; padding: 2px 8px; font-size: 0.85rem;
-  display: none;
-}
-body.hr-no-header .hr-show-header { display: inline-block; }
 
 /* ── menu / submenu styling override (iz.css base + our submenu) ─ */
 
+/* ─── Hamburger menu — ENE-style light surface theme ───────────────────
+   Overrides iz.css's dark-green dropdown look with ENE's lighter,
+   higher-contrast menu (white surface, green border, green-dark text,
+   sycamore hover). */
 .ect-nav-menu {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  min-width: 260px;
-  border-radius: 4px;
-  overflow: hidden;
+  background: var(--hr-surface);
+  border: 2px solid var(--hr-accent);
+  border-radius: 8px;
+  padding: 6px;
+  min-width: 280px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.20);
+  /* overflow stays visible so flyouts (.hr-flyout) can stick out the side */
 }
+.ect-nav-menu a {
+  display: block;
+  padding: 8px 10px;
+  color: var(--hr-accent-dk);
+  font-weight: 600;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  text-decoration: none;
+}
+html[data-theme="dark"] .ect-nav-menu a { color: var(--hr-accent); }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .ect-nav-menu a { color: var(--hr-accent); }
+}
+.ect-nav-menu a:hover {
+  background: var(--hr-line-soft);
+  color: var(--hr-accent-dk);
+}
+html[data-theme="dark"] .ect-nav-menu a:hover { color: var(--hr-accent); }
 .ect-nav-menu a.on::before { content: "✓ "; }
+/* Danger item — uses the error palette regardless of theme. Spelled out
+   per theme so the data-theme=dark rule above doesn't override us. */
+.ect-nav-menu a.hr-menu-danger,
+html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger {
+  color: var(--hr-err-fg);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .ect-nav-menu a.hr-menu-danger { color: var(--hr-err-fg); }
+}
+.ect-nav-menu a.hr-menu-danger:hover,
+html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
+  background: var(--hr-err-bg);
+  color: var(--hr-err-fg);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .ect-nav-menu a.hr-menu-danger:hover {
+    background: var(--hr-err-bg);
+    color: var(--hr-err-fg);
+  }
+}
+
+.ect-nav-menu .nav-divider {
+  border-top: 1px solid var(--hr-line);
+  margin: 4px 0;
+  opacity: 1;
+}
+
+/* Dark-Mode item (label + state pill) — ENE's drawer-toggle layout */
+.ect-nav-menu a[data-act="cycle-dark-mode"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hr-menu-state {
+  font-size: 0.78em;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  letter-spacing: 0.04em;
+}
+
+/* Flyout / popout submenu — same look as the main menu, anchored to the
+   left of the parent item. */
+.hr-menu-flyout-host { position: relative; }
+.hr-flyout {
+  display: none;
+  position: absolute;
+  right: calc(100% + 6px);
+  top: -6px;
+  min-width: 220px;
+  padding: 6px;
+  background: var(--hr-surface);
+  border: 2px solid var(--hr-accent);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.20);
+  z-index: 1100;
+}
+.hr-flyout.open { display: block; }
+.hr-flyout a { font-weight: 500; }
 .ect-nav-menu .hr-submenu {
   display: none;
   background: rgba(0,0,0,0.25);
