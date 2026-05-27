@@ -197,6 +197,14 @@
     els.palChips      = els.palette.querySelectorAll('.hr-pal-chip');
     els.palVendor     = els.palette.querySelector('.hr-pal-vendor');
     els.palClear      = els.palette.querySelector('.hr-pal-clear');
+    // The Extended badge lives in the palette but its persisted state is
+    // applied by menu.init() before ui.mount() builds this DOM. Sync the
+    // class now so a previously-on toggle isn't stuck rendering grey.
+    var extBtn = els.palette.querySelector('.hr-extcat-badge');
+    if (extBtn && NS.menu && NS.menu.extendedEnabled && NS.menu.extendedEnabled()) {
+      extBtn.classList.add('on');
+      extBtn.setAttribute('aria-pressed', 'true');
+    }
     els.top           = $('hr-top');
     els.heat          = $('hr-heat');
     els.roomView      = $('hr-room-view');
