@@ -73,8 +73,28 @@
   }
 
   function applyState(newState) {
+    var prevSel = ui.selection;
     state = newState;
+    // Preserve the prior selection across undo/redo (and other restores)
+    // when the target still exists. Without this, undoing a device move
+    // strips the selection ring and the details pane snaps back to room
+    // info, which reads as the focus jumping to the other lower pane.
     ui.selection = { kind: 'none' };
+    if (prevSel && prevSel.rackId) {
+      var keep = deps.room.findRack(newState, prevSel.rackId);
+      if (keep) {
+        if (prevSel.kind === 'device') {
+          var sl = keep.slots[prevSel.uStart];
+          if (sl && sl.cid) {
+            ui.selection = { kind: 'device', rackId: keep.id, uStart: prevSel.uStart };
+          } else {
+            ui.selection = { kind: 'rack', rackId: keep.id };
+          }
+        } else if (prevSel.kind === 'rack') {
+          ui.selection = { kind: 'rack', rackId: keep.id };
+        }
+      }
+    }
     ui.armed = null;
     renderAll();
     fireChange();
@@ -443,9 +463,15 @@
     // Left-click is reserved for selection / placement / drag.
     wireRoomPan();
 
-    // Wheel on the rack-elevation pane zooms the elevation strip.
+    // Wheel on the rack-elevation pane: plain wheel zooms the strip;
+    // Ctrl+wheel and Shift+wheel both scroll vertically (so users can
+    // get up/down the rack regardless of OS / keyboard convention).
     els.rackElev.addEventListener('wheel', function (ev) {
-      if (ev.shiftKey) return;   // shift+wheel falls through to normal scroll
+      if (ev.ctrlKey || ev.shiftKey) {
+        ev.preventDefault();
+        els.rackElev.scrollTop += ev.deltaY;
+        return;
+      }
       ev.preventDefault();
       setRackZoom(ui.rackZoom * (ev.deltaY < 0 ? 1.1 : 1 / 1.1));
     }, { passive: false });

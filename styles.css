@@ -975,6 +975,11 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   padding: 8px;
   background: var(--hr-panel);
   min-height: 0;
+  /* Disable text selection: device names + U labels are presentational,
+     and click-drag to move equipment should never spawn a text-selection
+     range across the strip. */
+  user-select: none;
+  -webkit-user-select: none;
   /* Block layout (not flex) so the strip's `margin: 0 auto` centers when
      smaller than the pane, and stays left-aligned (scroll right) when
      wider. Flex centering would clip the wide strip equally on both
