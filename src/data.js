@@ -1,0 +1,148 @@
+/*
+ * Hotrack catalog: device categories and the built-in equipment list.
+ *
+ * A catalog entry shape:
+ *   { id, name, category, u, cost, watts, btu?, bwUpBps, bwDownBps,
+ *     abilities[], vmCapacity?, gpuCount?, storageTB?,
+ *     plugStyle?, runtimeMinAtLoad? }   // last two reserved for future use
+ *
+ * btu defaults to watts * 3.412 when not explicit (engine.js handles this).
+ */
+(function (NS) {
+  'use strict';
+
+  var CATEGORIES = [
+    'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'other'
+  ];
+
+  // Built-in equipment. Numbers are educationally plausible, not vendor-exact.
+  var BUILTIN_CATALOG = [
+    // ── 1U servers ───────────────────────────────────────────────
+    { id:'srv-1u-eco', name:'1U Eco Server', category:'server', u:1,
+      cost:1800, watts:220, bwUpBps:1e10, bwDownBps:1e10,
+      abilities:['compute','vm'], vmCapacity:8 },
+    { id:'srv-1u-std', name:'1U Standard Server', category:'server', u:1,
+      cost:3200, watts:350, bwUpBps:1e10, bwDownBps:1e10,
+      abilities:['compute','vm','db'], vmCapacity:16 },
+    { id:'srv-1u-hi',  name:'1U High-Density Server', category:'server', u:1,
+      cost:5400, watts:550, bwUpBps:2.5e10, bwDownBps:2.5e10,
+      abilities:['compute','vm','db'], vmCapacity:32 },
+
+    // ── 2U servers ───────────────────────────────────────────────
+    { id:'srv-2u-bal', name:'2U Balanced Server', category:'server', u:2,
+      cost:4800, watts:480, bwUpBps:2.5e10, bwDownBps:2.5e10,
+      abilities:['compute','vm','db'], vmCapacity:28 },
+    { id:'srv-2u-db',  name:'2U DB Server', category:'server', u:2,
+      cost:7200, watts:620, bwUpBps:2.5e10, bwDownBps:2.5e10,
+      abilities:['compute','db'], vmCapacity:0 },
+
+    // ── GPU boxes ────────────────────────────────────────────────
+    { id:'gpu-2u-2x', name:'2U GPU Box (2x)', category:'gpu', u:2,
+      cost:14000, watts:1100, bwUpBps:2.5e10, bwDownBps:2.5e10,
+      abilities:['gpu','compute'], gpuCount:2 },
+    { id:'gpu-4u-4x', name:'4U GPU Pod (4x)', category:'gpu', u:4,
+      cost:32000, watts:2400, bwUpBps:1e11, bwDownBps:1e11,
+      abilities:['gpu','compute'], gpuCount:4 },
+    { id:'gpu-4u-8x', name:'4U GPU Pod (8x)', category:'gpu', u:4,
+      cost:62000, watts:4200, bwUpBps:1e11, bwDownBps:1e11,
+      abilities:['gpu','compute'], gpuCount:8 },
+
+    // ── NAS / storage ────────────────────────────────────────────
+    { id:'nas-2u-24t', name:'2U NAS 24 TB', category:'nas', u:2,
+      cost:3600, watts:280, bwUpBps:1e10, bwDownBps:1e10,
+      abilities:['nas'], storageTB:24 },
+    { id:'nas-3u-72t', name:'3U NAS 72 TB', category:'nas', u:3,
+      cost:7800, watts:420, bwUpBps:2.5e10, bwDownBps:2.5e10,
+      abilities:['nas'], storageTB:72 },
+    { id:'nas-4u-144t',name:'4U NAS 144 TB', category:'nas', u:4,
+      cost:14400, watts:620, bwUpBps:2.5e10, bwDownBps:2.5e10,
+      abilities:['nas'], storageTB:144 },
+
+    // ── Switches / network ───────────────────────────────────────
+    { id:'sw-1u-1g-48', name:'1U Switch 48-port 1G', category:'switch', u:1,
+      cost:1600, watts:120, bwUpBps:4.8e10, bwDownBps:4.8e10,
+      abilities:['network','switch'] },
+    { id:'sw-1u-10g-48',name:'1U Switch 48-port 10G', category:'switch', u:1,
+      cost:6400, watts:260, bwUpBps:4.8e11, bwDownBps:4.8e11,
+      abilities:['network','switch'] },
+    { id:'sw-2u-100g-32',name:'2U Spine 32-port 100G', category:'switch', u:2,
+      cost:24000, watts:520, bwUpBps:3.2e12, bwDownBps:3.2e12,
+      abilities:['network','switch'] },
+
+    // ── UPS ──────────────────────────────────────────────────────
+    { id:'ups-2u-3k',  name:'2U UPS 3 kVA', category:'ups', u:2,
+      cost:1800, watts:40, bwUpBps:0, bwDownBps:0,
+      abilities:['ups'], runtimeMinAtLoad:8 },
+    { id:'ups-3u-6k',  name:'3U UPS 6 kVA', category:'ups', u:3,
+      cost:3400, watts:60, bwUpBps:0, bwDownBps:0,
+      abilities:['ups'], runtimeMinAtLoad:10 },
+    { id:'ups-6u-10k', name:'6U UPS 10 kVA', category:'ups', u:6,
+      cost:6200, watts:90, bwUpBps:0, bwDownBps:0,
+      abilities:['ups'], runtimeMinAtLoad:15 },
+
+    // ── PDU ──────────────────────────────────────────────────────
+    { id:'pdu-0u-30a', name:'Zero-U PDU 30A', category:'pdu', u:0,
+      cost:480, watts:10, bwUpBps:0, bwDownBps:0,
+      abilities:[], plugStyle:'NEMA L6-30' },
+    { id:'pdu-1u-mtr', name:'1U Metered PDU', category:'pdu', u:1,
+      cost:720, watts:15, bwUpBps:0, bwDownBps:0,
+      abilities:[], plugStyle:'NEMA L6-30' }
+  ];
+
+  function indexCatalog(list) {
+    var byId = Object.create(null);
+    for (var i = 0; i < list.length; i++) byId[list[i].id] = list[i];
+    return byId;
+  }
+
+  // Merges built-in + custom into a single list, custom entries first so they
+  // win on id collisions (per plan: v1 overwrites colliding ids on import).
+  function mergeCatalog(builtin, custom) {
+    var out = [];
+    var seen = Object.create(null);
+    var i;
+    if (custom) {
+      for (i = 0; i < custom.length; i++) {
+        if (!custom[i] || !custom[i].id) continue;
+        if (seen[custom[i].id]) continue;
+        out.push(custom[i]); seen[custom[i].id] = true;
+      }
+    }
+    for (i = 0; i < builtin.length; i++) {
+      if (seen[builtin[i].id]) continue;
+      out.push(builtin[i]); seen[builtin[i].id] = true;
+    }
+    return out;
+  }
+
+  // Look up by id. customCatalog is the per-build custom list (optional).
+  function getEntry(id, customCatalog) {
+    if (!id) return null;
+    if (customCatalog) {
+      for (var i = 0; i < customCatalog.length; i++) {
+        if (customCatalog[i] && customCatalog[i].id === id) {
+          return customCatalog[i];
+        }
+      }
+    }
+    var bi = BUILTIN_INDEX[id];
+    return bi || null;
+  }
+
+  // Pretty BTU = watts * 3.412 unless overridden.
+  function btuOf(entry) {
+    if (!entry) return 0;
+    if (typeof entry.btu === 'number') return entry.btu;
+    return (entry.watts || 0) * 3.412;
+  }
+
+  var BUILTIN_INDEX = indexCatalog(BUILTIN_CATALOG);
+
+  NS.data = {
+    CATEGORIES: CATEGORIES,
+    BUILTIN_CATALOG: BUILTIN_CATALOG,
+    mergeCatalog: mergeCatalog,
+    getEntry: getEntry,
+    btuOf: btuOf
+  };
+})(window.Hotrack = window.Hotrack || {});

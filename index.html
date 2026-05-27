@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ECT Hotrack</title>
+  <link rel="icon" type="image/png" href="images/ducky-small-canvas-clear-rack.png">
+  <link rel="apple-touch-icon" href="images/ducky-small-canvas-clear-rack.png">
+  <link rel="stylesheet" href="../iz.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <header class="ect-header">
+    <img src="images/ducky-small-canvas-clear-rack.png" alt="Hotrack">
+    <div class="ect-header-divider"></div>
+    <div class="ect-header-title">
+      <div class="college">Scripps College of Communications</div>
+      <div class="school">J. Warren McClure School of Emerging Communication Technologies</div>
+    </div>
+    <div class="ect-header-app-title">
+      <div class="app-name">ECT Hotrack</div>
+      <div class="app-description">Rack &amp; data-center build with opportunity cost</div>
+    </div>
+    <div class="ect-hamburger">
+      <button id="hr-menu-btn" class="ect-hamburger-btn"
+              aria-haspopup="true" aria-expanded="false" aria-label="Menu">
+        &#9776;
+      </button>
+      <nav id="hr-menu" class="ect-nav-menu" role="menu"></nav>
+    </div>
+  </header>
+
+  <!-- Floating restore pill when the header is hidden. -->
+  <button class="hr-show-header" data-act="hide-header" title="Show header">☰ Show header</button>
+
+  <main id="hr-app" class="hr-app"></main>
+
+  <div id="hr-modal" class="hr-modal" hidden>
+    <div class="hr-modal-card"><div id="hr-modal-body"></div></div>
+  </div>
+
+  <script src="lz-string.min.js"></script>
+  <script src="src/data.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/room.js"></script>
+  <script src="src/encoding.js"></script>
+  <script src="src/scenarios.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/menu.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

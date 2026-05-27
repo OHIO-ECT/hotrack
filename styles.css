@@ -1,0 +1,712 @@
+/* ============================================================
+   Hotrack — local styles. Pairs with ../iz.css for the ECT
+   header. Defines the three-pane layout, palette, heat map,
+   rack elevation, details pane, menu submenus, modals, toasts,
+   and dark/light/auto + high-visibility themes.
+   ============================================================ */
+
+:root {
+  /* light theme defaults (override below for dark) */
+  --hr-bg:        #f5f5f0;
+  --hr-surface:   #ffffff;
+  --hr-panel:     #fafaf6;
+  --hr-ink:       #1c211e;
+  --hr-ink-muted: #5c6660;
+  --hr-line:      #d9d8cf;
+  --hr-line-soft: #ecead8;
+  --hr-room-bg:   #e9eee3;
+  --hr-cell-line: rgba(0,0,0,0.07);
+  --hr-rack-fill: #024230;
+  --hr-rack-bord: #00694e;
+  --hr-rack-sel:  #aa8a00;
+  --hr-rack-err:  #c0392b;
+  --hr-accent:    #00694e;
+  --hr-accent-dk: #024230;
+  --hr-warn-bg:   #fff3cd;
+  --hr-warn-fg:   #5a4000;
+  --hr-err-bg:    #fce6e6;
+  --hr-err-fg:    #b81b1b;
+  --hr-shadow:    0 4px 14px rgba(0,0,0,0.12);
+}
+
+html[data-theme="dark"] {
+  --hr-bg:        #161916;
+  --hr-surface:   #1d2220;
+  --hr-panel:     #22272a;
+  --hr-ink:       #d8dad2;
+  --hr-ink-muted: #a4a89e;
+  --hr-line:      #2c3531;
+  --hr-line-soft: #2c3531;
+  --hr-room-bg:   #1a201d;
+  --hr-cell-line: rgba(255,255,255,0.06);
+  --hr-rack-fill: #2f6f5b;
+  --hr-rack-bord: #4fc3a1;
+  --hr-rack-sel:  #e3b341;
+  --hr-rack-err:  #e2654f;
+  --hr-accent:    #4fc3a1;
+  --hr-accent-dk: #024230;
+  --hr-warn-bg:   #3a3416;
+  --hr-warn-fg:   #ffd560;
+  --hr-err-bg:    #3a1818;
+  --hr-err-fg:    #ff7f7f;
+  --hr-shadow:    0 4px 18px rgba(0,0,0,0.55);
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] {
+    --hr-bg:        #161916;
+    --hr-surface:   #1d2220;
+    --hr-panel:     #22272a;
+    --hr-ink:       #d8dad2;
+    --hr-ink-muted: #a4a89e;
+    --hr-line:      #2c3531;
+    --hr-line-soft: #2c3531;
+    --hr-room-bg:   #1a201d;
+    --hr-cell-line: rgba(255,255,255,0.06);
+    --hr-rack-fill: #2f6f5b;
+    --hr-rack-bord: #4fc3a1;
+    --hr-rack-sel:  #e3b341;
+    --hr-rack-err:  #e2654f;
+    --hr-accent:    #4fc3a1;
+    --hr-warn-bg:   #3a3416;
+    --hr-warn-fg:   #ffd560;
+    --hr-err-bg:    #3a1818;
+    --hr-err-fg:    #ff7f7f;
+    --hr-shadow:    0 4px 18px rgba(0,0,0,0.55);
+  }
+}
+
+/* ── high-visibility: bigger fonts, heavier weight, stronger contrast ── */
+html.hr-hivis {
+  font-size: 17px;
+}
+html.hr-hivis body { font-weight: 600; }
+html.hr-hivis {
+  --hr-ink: #000000;
+  --hr-line: #444;
+  --hr-line-soft: #666;
+}
+html.hr-hivis[data-theme="dark"] {
+  --hr-ink: #ffffff;
+  --hr-line: #ddd;
+  --hr-line-soft: #999;
+}
+
+/* ── shell ─────────────────────────────────────────────────── */
+
+html, body { height: 100%; }
+body {
+  background: var(--hr-bg);
+  color: var(--hr-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* iz.css already styles .ect-header — we add dark-mode tweaks and a hide affordance */
+.ect-header {
+  background: var(--hr-surface);
+  flex: 0 0 auto;
+}
+html[data-theme="dark"] .ect-header {
+  background: var(--hr-surface);
+  border-bottom-color: var(--hr-accent);
+}
+html[data-theme="dark"] .ect-header-title .college { color: var(--hr-accent); }
+html[data-theme="dark"] .ect-header-title .school  { color: var(--hr-accent); }
+html[data-theme="dark"] .ect-header-app-title .app-name { color: var(--hr-accent); }
+html[data-theme="dark"] .ect-header-app-title .app-description { color: var(--hr-ink-muted); }
+html[data-theme="dark"] .ect-hamburger-btn {
+  border-color: var(--hr-accent);
+  color: var(--hr-accent);
+  background: transparent;
+}
+html[data-theme="dark"] .ect-hamburger-btn:hover {
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .ect-header { background: var(--hr-surface); border-bottom-color: var(--hr-accent); }
+  html[data-theme="auto"] .ect-header-title .college { color: var(--hr-accent); }
+  html[data-theme="auto"] .ect-header-title .school { color: var(--hr-accent); }
+  html[data-theme="auto"] .ect-header-app-title .app-name { color: var(--hr-accent); }
+  html[data-theme="auto"] .ect-header-app-title .app-description { color: var(--hr-ink-muted); }
+  html[data-theme="auto"] .ect-hamburger-btn {
+    border-color: var(--hr-accent); color: var(--hr-accent); background: transparent;
+  }
+}
+
+/* hide header pill */
+body.hr-no-header .ect-header { display: none; }
+.hr-show-header {
+  position: fixed; top: 6px; right: 6px;
+  z-index: 50; cursor: pointer;
+  border: 2px solid var(--hr-accent);
+  background: var(--hr-surface); color: var(--hr-accent);
+  border-radius: 4px; padding: 2px 8px; font-size: 0.85rem;
+  display: none;
+}
+body.hr-no-header .hr-show-header { display: inline-block; }
+
+/* ── menu / submenu styling override (iz.css base + our submenu) ─ */
+
+.ect-nav-menu {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  min-width: 260px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.ect-nav-menu a.on::before { content: "✓ "; }
+.ect-nav-menu .hr-submenu {
+  display: none;
+  background: rgba(0,0,0,0.25);
+  padding: 2px 0;
+}
+.ect-nav-menu .hr-submenu.open { display: block; }
+.ect-nav-menu .hr-submenu a {
+  padding-left: 32px;
+  font-size: 0.95rem;
+  border-bottom: 1px solid var(--hr-accent-dk);
+}
+.ect-nav-menu .nav-divider {
+  border-top: 1px solid var(--hr-accent);
+  margin: 0;
+  opacity: 0.55;
+}
+
+/* ── main grid ─────────────────────────────────────────────── */
+
+.hr-app {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-rows: var(--hr-split-v, 62%) 6px 1fr;
+  grid-template-columns: 0fr 1fr;
+  min-height: 0;
+  position: relative;
+  background: var(--hr-bg);
+}
+.hr-app::before { /* leave gutter for the palette tab */
+  content: "";
+  width: 18px;
+  grid-row: 1 / span 3;
+  grid-column: 1;
+}
+
+.hr-pane {
+  background: var(--hr-surface);
+  border: 1px solid var(--hr-line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.hr-pane-top {
+  grid-row: 1; grid-column: 2;
+  margin: 4px 4px 0 4px;
+}
+.hr-divider-h {
+  grid-row: 2; grid-column: 2;
+  margin: 0 4px;
+}
+.hr-pane-row {
+  grid-row: 3; grid-column: 2;
+  display: grid;
+  grid-template-columns: var(--hr-split-h, 50%) 6px 1fr;
+  margin: 0 4px 4px 4px;
+  min-height: 0;
+}
+.hr-pane-rack    { grid-column: 1; }
+.hr-divider-v    { grid-column: 2; }
+.hr-pane-details { grid-column: 3; }
+
+.hr-divider {
+  background: var(--hr-line);
+  position: relative;
+  flex: 0 0 auto;
+  user-select: none;
+  transition: background-color 0.12s ease;
+}
+.hr-divider:hover, .hr-divider-active {
+  background: var(--hr-accent);
+}
+.hr-divider-h { cursor: ns-resize; height: 6px; }
+.hr-divider-v { cursor: ew-resize; width:  6px; }
+.hr-divider-h::after {
+  content: ""; position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 28px; height: 2px;
+  background: var(--hr-ink-muted);
+  border-radius: 1px;
+  opacity: 0.5;
+}
+.hr-divider-v::after {
+  content: ""; position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 2px; height: 28px;
+  background: var(--hr-ink-muted);
+  border-radius: 1px;
+  opacity: 0.5;
+}
+.hr-pane-rack    { min-height: 0; }
+.hr-pane-details { min-height: 0; overflow: auto; padding: 8px 12px; }
+
+/* ── toolbars ──────────────────────────────────────────────── */
+
+.hr-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--hr-line);
+  background: var(--hr-panel);
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+.hr-toolbar button {
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.hr-toolbar button:hover { background: var(--hr-line-soft); }
+.hr-toolbar button.hr-on {
+  background: var(--hr-accent);
+  border-color: var(--hr-accent-dk);
+  color: var(--hr-surface);
+}
+.hr-readout {
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--hr-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hr-readout-bad { color: var(--hr-err-fg); font-weight: 600; }
+.hr-armed {
+  font-size: 0.85rem; color: var(--hr-accent);
+  font-style: italic;
+}
+.hr-spacer { flex: 1 1 auto; }
+.hr-toolbar-sep {
+  width: 1px; height: 18px;
+  background: var(--hr-line);
+  margin: 0 4px;
+  flex: 0 0 auto;
+}
+
+/* ── overhead room ────────────────────────────────────────── */
+
+/* Scroll viewport that fills the pane (under the toolbar). The inner
+   .hr-room is sized in JS to widthTiles*cellPx × heightTiles*cellPx, and
+   centered when it doesn't fill the view. */
+.hr-room-view {
+  flex: 1 1 auto;
+  position: relative;
+  margin: 6px;
+  background: var(--hr-room-bg);
+  border: 1px solid var(--hr-line);
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.hr-room {
+  position: relative;
+  flex: 0 0 auto;
+  /* width/height set inline by sizeHeatCanvas */
+}
+.hr-room-armed, .hr-room-view.hr-room-armed { cursor: crosshair; }
+.hr-heat, .hr-room-grid, .hr-room-walls, .hr-room-racks {
+  position: absolute; inset: 0;
+}
+.hr-room-walls { z-index: 4; pointer-events: none; }
+
+/* Walls along the four edges of the room. The south wall is rendered as
+   two segments with a door cut between them. Wall thickness scales with
+   cellPx via the .hr-wall-* fixed values below (clamped). */
+.hr-wall {
+  position: absolute;
+  background: var(--hr-putnam, #756e65);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.35);
+}
+html[data-theme="dark"] .hr-wall { background: #4a4640; }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .hr-wall { background: #4a4640; }
+}
+.hr-wall-n { height: 4px; }
+.hr-wall-s { height: 4px; }
+.hr-wall-e { width: 4px; }
+.hr-wall-w { width: 4px; }
+
+/* Door — architectural symbol drawn in SVG (slab + swing arc + hinge dot) */
+.hr-door-svg {
+  position: absolute;
+  color: var(--hr-marigold, #aa8a00);
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+.hr-heat { z-index: 1; pointer-events: none; }
+.hr-room-grid {
+  z-index: 2;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--hr-cell-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--hr-cell-line) 1px, transparent 1px);
+}
+.hr-room-racks { z-index: 3; }
+
+.hr-rack-tile {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--hr-rack-fill);
+  border: 2px solid var(--hr-rack-bord);
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  user-select: none;
+  color: var(--hr-surface);
+}
+.hr-rack-tile:active { cursor: grabbing; }
+.hr-rack-sel { outline: 2px solid var(--hr-rack-sel); outline-offset: 1px; }
+.hr-rack-err { border-color: var(--hr-rack-err); background: #6b1f1c; }
+.hr-rack-label-overlay {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+.hr-cold {
+  position: absolute;
+  background: rgba(64, 156, 255, 0.85);
+  pointer-events: none;
+}
+.hr-cold-N { left: 2px; right: 2px; top: -3px; height: 4px; }
+.hr-cold-S { left: 2px; right: 2px; bottom: -3px; height: 4px; }
+.hr-cold-W { top: 2px; bottom: 2px; left: -3px; width: 4px; }
+.hr-cold-E { top: 2px; bottom: 2px; right: -3px; width: 4px; }
+
+/* ── rack elevation ───────────────────────────────────────── */
+
+.hr-rack-label { font-weight: 700; }
+.hr-rack-elev {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 8px;
+  background: var(--hr-panel);
+  min-height: 0;
+  /* Block layout (not flex) so the strip's `margin: 0 auto` centers when
+     smaller than the pane, and stays left-aligned (scroll right) when
+     wider. Flex centering would clip the wide strip equally on both
+     sides instead of letting it scroll. */
+}
+.hr-rack-empty {
+  color: var(--hr-ink-muted);
+  padding: 12px;
+  font-style: italic;
+}
+.hr-rack-strip {
+  /* width is set inline by renderRack (baseW * rackZoom). The pane has
+     overflow:auto on both axes so the strip can be scrolled when zoomed
+     past fit. */
+  margin: 0 auto;
+  flex: 0 0 auto;
+}
+.hr-rack-strip-inner {
+  display: grid;
+  /* grid-template-rows is set inline per-rack (repeat(rackUnits, <rowH>px))
+     so the strip's natural height = rackUnits * rowH. Parent .hr-rack-elev
+     has overflow:auto, so when total height exceeds the pane the pane
+     scrolls vertically. */
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+}
+.hr-rack-back { transform: scaleX(-1); }
+.hr-rack-back .hr-dev, .hr-rack-back .hr-slot { transform: scaleX(-1); }
+
+.hr-slot {
+  border-bottom: 1px dashed var(--hr-line-soft);
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 6px;
+  color: var(--hr-ink-muted);
+  font-size: 0.65rem;
+  cursor: copy;
+  background: linear-gradient(to bottom, transparent, rgba(0,0,0,0.02));
+  min-width: 0;
+  overflow: hidden;
+}
+.hr-slot-u { opacity: 0.6; min-width: 30px; text-align: right; }
+.hr-slot-hi { background: rgba(0, 200, 120, 0.18); }
+.hr-slot-bad{ background: rgba(255, 60, 60, 0.20); }
+
+.hr-dev {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 6px;
+  color: #fff;
+  font-size: 0.72rem;
+  cursor: grab;
+  border-top: 1px solid rgba(255,255,255,0.18);
+  border-bottom: 1px solid rgba(0,0,0,0.30);
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+}
+.hr-dev:active { cursor: grabbing; }
+.hr-dev-u { opacity: 0.85; font-variant-numeric: tabular-nums; min-width: 56px; }
+.hr-dev-name { flex: 1 1 auto; font-weight: 600; }
+.hr-dev-watts { opacity: 0.85; }
+.hr-dev-hi { outline: 2px solid var(--hr-rack-sel); outline-offset: -2px; }
+.hr-dev-locked {
+  cursor: default;
+  border-left: 3px solid var(--hr-marigold, #aa8a00);
+}
+.hr-dev-locked:active { cursor: default; }
+.hr-dev-lock {
+  font-size: 0.75em;
+  margin-right: 2px;
+  filter: drop-shadow(0 0 1px rgba(0,0,0,0.4));
+}
+.hr-lock-badge {
+  font-size: 0.85em;
+  color: var(--hr-marigold, #aa8a00);
+  margin-left: 6px;
+}
+
+/* ── details pane ─────────────────────────────────────────── */
+
+.hr-h { margin: 4px 0 6px; font-size: 1.1rem; color: var(--hr-accent); }
+.hr-h2 { margin: 12px 0 4px; font-size: 0.95rem; color: var(--hr-accent); }
+.hr-kv { font-size: 0.92rem; padding: 1px 0; }
+.hr-kv b { color: var(--hr-ink-muted); font-weight: 600; min-width: 90px; display: inline-block; }
+.hr-field { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; margin: 4px 0; }
+.hr-field b { color: var(--hr-ink-muted); font-weight: 600; min-width: 110px; }
+.hr-field-block { flex-direction: column; align-items: stretch; }
+.hr-field-block b { margin-bottom: 2px; }
+.hr-field input,
+.hr-field select,
+.hr-field textarea {
+  flex: 1 1 auto;
+  font: inherit;
+  font-size: 0.9rem;
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  border: 1px solid var(--hr-line);
+  border-radius: 3px;
+  padding: 3px 6px;
+  min-width: 0;
+}
+.hr-field textarea { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+.hr-actions { margin-top: 10px; display: flex; gap: 8px; }
+.hr-actions button {
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.hr-actions button:hover { background: var(--hr-line-soft); }
+.hr-findings { margin: 4px 0; padding-left: 20px; font-size: 0.9rem; }
+.hr-f-error { color: var(--hr-err-fg); }
+.hr-f-warn  { color: var(--hr-warn-fg); }
+.hr-scenario-goal {
+  background: var(--hr-warn-bg);
+  color: var(--hr-warn-fg);
+  border-radius: 4px;
+  padding: 6px 10px;
+  margin: 2px 0;
+}
+.hr-muted { color: var(--hr-ink-muted); font-size: 0.85rem; }
+.hr-err { color: var(--hr-err-fg); margin: 6px 0; font-size: 0.9rem; min-height: 1.1em; }
+
+/* ── palette ──────────────────────────────────────────────── */
+
+.hr-palette {
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  width: 18px;
+  z-index: 10;
+  display: flex;
+  background: transparent;
+  transition: width 0.18s ease;
+  overflow: hidden;
+}
+.hr-palette:hover, .hr-palette.hr-palette-pinned {
+  width: 280px;
+}
+.hr-palette-tab {
+  width: 18px;
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  font-size: 0.72rem;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  text-align: center;
+  padding: 8px 0;
+  cursor: pointer;
+  user-select: none;
+  flex: 0 0 auto;
+}
+.hr-palette-inner {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  background: var(--hr-surface);
+  border-right: 1px solid var(--hr-line);
+  border-top: 1px solid var(--hr-line);
+  border-bottom: 1px solid var(--hr-line);
+  padding: 4px 0;
+}
+.hr-palette-group { margin-bottom: 6px; }
+.hr-palette-group-title {
+  font-size: 0.75rem; text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--hr-ink-muted);
+  padding: 4px 10px 2px;
+  background: var(--hr-panel);
+  border-top: 1px solid var(--hr-line-soft);
+  border-bottom: 1px solid var(--hr-line-soft);
+}
+.hr-palette-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  cursor: grab;
+  border-bottom: 1px solid var(--hr-line-soft);
+  user-select: none;
+}
+.hr-palette-item:hover { background: var(--hr-line-soft); }
+.hr-palette-item:active { cursor: grabbing; }
+.hr-pal-u {
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  min-width: 28px;
+  text-align: center;
+}
+.hr-pal-name { flex: 1 1 auto; }
+.hr-pal-watts { color: var(--hr-ink-muted); font-size: 0.78rem; }
+.hr-pal-cust {
+  font-size: 0.7rem; color: var(--hr-rack-sel);
+  border: 1px solid var(--hr-rack-sel);
+  border-radius: 2px;
+  padding: 0 3px;
+  margin-left: 4px;
+}
+.hr-palette-empty {
+  padding: 16px 12px;
+  color: var(--hr-ink-muted);
+  font-style: italic;
+  font-size: 0.9rem;
+}
+
+/* ── ghost (drag) ─────────────────────────────────────────── */
+
+.hr-ghost {
+  position: fixed; top: 0; left: 0;
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 0.85rem;
+  box-shadow: var(--hr-shadow);
+  pointer-events: none;
+  z-index: 9999;
+  white-space: nowrap;
+}
+
+/* ── toasts ───────────────────────────────────────────────── */
+
+.hr-toasts {
+  position: absolute;
+  bottom: 14px; right: 14px;
+  display: flex; flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 100;
+}
+.hr-toast {
+  background: var(--hr-warn-bg);
+  color: var(--hr-warn-fg);
+  border: 1px solid var(--hr-warn-fg);
+  padding: 4px 12px;
+  border-radius: 4px;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.18s, transform 0.18s;
+  font-size: 0.85rem;
+}
+.hr-toast-show { opacity: 1; transform: translateY(0); }
+
+/* ── modal ────────────────────────────────────────────────── */
+
+.hr-modal {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.5);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 200;
+}
+.hr-modal[hidden] { display: none; }
+.hr-modal-card {
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  padding: 16px 22px;
+  border-radius: 6px;
+  box-shadow: var(--hr-shadow);
+  max-width: 90%;
+  max-height: 88vh;
+  overflow: auto;
+  min-width: 360px;
+}
+.hr-modal-card h2 { margin-top: 0; color: var(--hr-accent); }
+.hr-modal-card h3 { color: var(--hr-accent); margin-top: 12px; }
+.hr-modal-card textarea {
+  width: 100%;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 0.82rem;
+  resize: vertical;
+  box-sizing: border-box;
+  background: var(--hr-panel);
+  color: var(--hr-ink);
+  border: 1px solid var(--hr-line);
+  border-radius: 3px;
+  padding: 6px 8px;
+}
+.hr-modal-actions { margin-top: 14px; display: flex; gap: 8px; justify-content: flex-end; }
+.hr-modal-actions button {
+  border: 1px solid var(--hr-line);
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 0.92rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.hr-modal-actions button[data-act="modal-close"],
+.hr-modal-actions button:last-child {
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  border-color: var(--hr-line);
+}
+.hr-modal-actions button:hover { filter: brightness(1.06); }
+.hr-modal-logo { float: right; width: 70px; height: auto; }

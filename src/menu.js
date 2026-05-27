@@ -1,0 +1,441 @@
+/*
+ * Hotrack hamburger menu: theme, hi-vis, hide-header, modals, dispatch.
+ *
+ * Patterned on subatlas/src/menu.js. Persists only theme + hi-vis to
+ * localStorage. On Firefox boot, those two keys are cleared so the app
+ * resets to defaults (per the Izzy umbrella requirement); location.hash
+ * is never touched.
+ */
+(function (NS) {
+  'use strict';
+
+  function $(id) { return document.getElementById(id); }
+
+  // ── theme (light / dark / auto) ──────────────────────────────────────
+
+  var TH_KEY = 'hotrack.theme';
+  var HV_KEY = 'hotrack.hivis';
+  var HH_KEY = 'hotrack.noheader';   // session-only-ish, also persisted in Chrome
+  var THEMES = ['auto', 'light', 'dark'];
+
+  function applyTheme(mode) {
+    if (THEMES.indexOf(mode) < 0) mode = 'auto';
+    document.documentElement.dataset.theme = mode;
+    var btns = document.querySelectorAll('#hr-menu [data-act^="theme-"]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].dataset.act === 'theme-' + mode);
+    }
+  }
+  function initTheme() {
+    var p = null;
+    try { p = localStorage.getItem(TH_KEY); } catch (e) {}
+    applyTheme(THEMES.indexOf(p) >= 0 ? p : 'auto');
+  }
+  function setTheme(mode) {
+    applyTheme(mode);
+    try { localStorage.setItem(TH_KEY, mode); } catch (e) {}
+  }
+
+  function applyHiVis(on) {
+    document.documentElement.classList.toggle('hr-hivis', on);
+    var b = document.querySelector('#hr-menu [data-act="hivis"]');
+    if (b) b.classList.toggle('on', on);
+  }
+  function initHiVis() {
+    var v = null;
+    try { v = localStorage.getItem(HV_KEY); } catch (e) {}
+    applyHiVis(v === '1');
+  }
+  function toggleHiVis() {
+    var on = !document.documentElement.classList.contains('hr-hivis');
+    applyHiVis(on);
+    try { localStorage.setItem(HV_KEY, on ? '1' : '0'); } catch (e) {}
+  }
+
+  function applyHideHeader(on) {
+    document.body.classList.toggle('hr-no-header', on);
+    var b = document.querySelector('#hr-menu [data-act="hide-header"]');
+    if (b) b.classList.toggle('on', on);
+  }
+  function initHideHeader() {
+    var v = null;
+    try { v = localStorage.getItem(HH_KEY); } catch (e) {}
+    applyHideHeader(v === '1');
+  }
+  function toggleHideHeader() {
+    var on = !document.body.classList.contains('hr-no-header');
+    applyHideHeader(on);
+    try { localStorage.setItem(HH_KEY, on ? '1' : '0'); } catch (e) {}
+  }
+
+  // ── menu open/close ──────────────────────────────────────────────────
+
+  function menuOpen(on) {
+    var m = $('hr-menu');
+    var b = $('hr-menu-btn');
+    if (!m) return;
+    m.classList.toggle('open', on);
+    b.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+  function menuToggle() { menuOpen(!$('hr-menu').classList.contains('open')); }
+
+  function buildMenu() {
+    var m = $('hr-menu');
+    if (!m) return;
+    var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
+    var scenarioItems = lib.map(function (s) {
+      return '<a href="#" data-act="scenario-' + s.id + '">▸ ' + esc(s.title) + '</a>';
+    }).join('');
+    m.innerHTML = '' +
+      '<a href="#" data-act="new">New build</a>' +
+      '<a href="#" data-act="load-code">Load code…</a>' +
+      '<a href="#" data-act="gen-code">Generate code…</a>' +
+      '<div class="nav-divider"></div>' +
+      '<a href="#" data-act="scenariosmenu">Scenario library ▾</a>' +
+      '<div id="hr-scenariossub" class="hr-submenu">' + scenarioItems + '</div>' +
+      '<div class="nav-divider"></div>' +
+      '<a href="#" data-act="thememenu">Theme ▾</a>' +
+      '<div id="hr-themesub" class="hr-submenu">' +
+        '<a href="#" data-act="theme-auto">▸ Auto (system)</a>' +
+        '<a href="#" data-act="theme-light">▸ Light</a>' +
+        '<a href="#" data-act="theme-dark">▸ Dark</a>' +
+      '</div>' +
+      '<a href="#" data-act="hivis">High-Visibility Mode</a>' +
+      '<a href="#" data-act="hide-header">Hide Header</a>' +
+      '<div class="nav-divider"></div>' +
+      '<a href="#" data-act="edit-room">Edit Room…</a>' +
+      '<a href="#" data-act="add-custom">Add Custom Device…</a>' +
+      '<div class="nav-divider"></div>' +
+      '<a href="#" data-act="clear-local">Clear local data</a>' +
+      '<a href="#" data-act="about">About</a>';
+  }
+
+  // ── modal ────────────────────────────────────────────────────────────
+
+  function showModal(html) {
+    var m = $('hr-modal');
+    var body = $('hr-modal-body');
+    body.innerHTML = html;
+    m.hidden = false;
+  }
+  function closeModal() {
+    var m = $('hr-modal');
+    if (m) m.hidden = true;
+  }
+
+  function aboutHtml() {
+    var year = new Date().getFullYear();
+    return [
+      '<img class="hr-modal-logo" src="images/ducky-small-canvas-clear-rack.png" alt="">',
+      '<h2>About Hotrack</h2>',
+      '<p><b>Hotrack</b> — a data-center build sandbox for teaching ',
+      'opportunity cost in rack and room design.</p>',
+      '<h3>Author</h3>',
+      '<p>Dr. Douglas R. Bowie<br>',
+      'J. Warren McClure School of Emerging Communication Technologies<br>',
+      '<a href="https://www.ohio.edu/scripps-college/mcclure" ',
+      'target="_blank" rel="noopener noreferrer">',
+      'ohio.edu/scripps-college/mcclure</a></p>',
+      '<p class="hr-muted">&copy; ' + year +
+      ' Douglas R. Bowie. All rights reserved.</p>',
+      '<p class="hr-muted">Custom-device id collisions on import are ',
+      'resolved by overwrite (most-recent wins).</p>',
+      '<div class="hr-modal-actions">',
+        '<button data-act="modal-close">Close</button>',
+      '</div>'
+    ].join('');
+  }
+
+  function genCodeHtml(code, url) {
+    return [
+      '<h2>Generate code</h2>',
+      '<p class="hr-muted">Hand this code to a student or paste the URL into a chat. ',
+      'Long codes (over ~8000 chars) may break in some tools; paste the bare code there instead.</p>',
+      '<label class="hr-field"><b>Name</b> <input id="hr-meta-name" placeholder="e.g. Doug B."></label>',
+      '<label class="hr-field"><b>Lab</b>  <input id="hr-meta-lab"  placeholder="e.g. ITS-3450-W1"></label>',
+      '<label class="hr-field hr-field-block"><b>Code</b><textarea id="hr-code" readonly rows="5">' + esc(code) + '</textarea></label>',
+      '<label class="hr-field hr-field-block"><b>URL</b><textarea id="hr-url" readonly rows="3">' + esc(url) + '</textarea></label>',
+      '<div class="hr-modal-actions">',
+        '<button data-act="copy-code">Copy code</button>',
+        '<button data-act="copy-url">Copy URL</button>',
+        '<button data-act="modal-close">Close</button>',
+      '</div>'
+    ].join('');
+  }
+
+  function loadCodeHtml() {
+    return [
+      '<h2>Load code</h2>',
+      '<p class="hr-muted">Paste a Hotrack code or a full URL that contains one (anything after <code>#</code>).</p>',
+      '<label class="hr-field hr-field-block"><textarea id="hr-load-input" rows="6" placeholder="Paste code or URL here…"></textarea></label>',
+      '<div id="hr-load-err" class="hr-err"></div>',
+      '<div class="hr-modal-actions">',
+        '<button data-act="do-load">Load</button>',
+        '<button data-act="modal-close">Cancel</button>',
+      '</div>'
+    ].join('');
+  }
+
+  function editRoomHtml() {
+    var st = NS.ui.getState();
+    var locked = (st.scenario && st.scenario.locked) || {};
+    function dis(key) { return (locked[key] != null) ? ' disabled' : ''; }
+    return [
+      '<h2>Edit Room</h2>',
+      st.scenario ?
+        '<p class="hr-muted">Scenario: <b>' + esc(NS.scenarios.getMeta(st.scenario.id).title) +
+        '</b> — locked fields are read-only.</p>' : '',
+      '<label class="hr-field"><b>Width (tiles)</b>  <input type="number" min="2" max="80" id="hr-room-w" value="' + st.widthTiles + '"></label>',
+      '<label class="hr-field"><b>Height (tiles)</b> <input type="number" min="2" max="80" id="hr-room-h" value="' + st.heightTiles + '"></label>',
+      '<label class="hr-field"><b>Tile size (ft)</b> <input type="number" min="1" max="6" step="0.5" id="hr-room-tf" value="' + st.tileFeet + '"></label>',
+      '<label class="hr-field"><b>Cooling (BTU/hr)</b> <input type="number" min="0" id="hr-room-cb" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '></label>',
+      '<label class="hr-field"><b>Power (W)</b>      <input type="number" min="0" id="hr-room-pw" value="' + st.powerWatts + '"' + dis('powerWatts') + '></label>',
+      '<div class="hr-modal-actions">',
+        '<button data-act="apply-room">Apply</button>',
+        '<button data-act="modal-close">Cancel</button>',
+      '</div>'
+    ].join('');
+  }
+
+  function addCustomHtml() {
+    return [
+      '<h2>Add Custom Device</h2>',
+      '<p class="hr-muted">Custom devices ride inside the share code, so collaborators see them too.</p>',
+      '<label class="hr-field"><b>Id</b>       <input id="hr-cd-id" placeholder="e.g. acme-r1"></label>',
+      '<label class="hr-field"><b>Name</b>     <input id="hr-cd-name" placeholder="e.g. Acme R1"></label>',
+      '<label class="hr-field"><b>Category</b> <select id="hr-cd-cat">' +
+        NS.data.CATEGORIES.map(function (c) {
+          return '<option value="' + c + '">' + c + '</option>';
+        }).join('') + '</select></label>',
+      '<label class="hr-field"><b>U size</b>   <input type="number" min="0" max="20" id="hr-cd-u" value="1"></label>',
+      '<label class="hr-field"><b>Cost ($)</b> <input type="number" min="0" id="hr-cd-cost" value="0"></label>',
+      '<label class="hr-field"><b>Watts</b>    <input type="number" min="0" id="hr-cd-watts" value="0"></label>',
+      '<label class="hr-field"><b>Uplink Gbps</b>   <input type="number" min="0" id="hr-cd-up"   value="0"></label>',
+      '<label class="hr-field"><b>Downlink Gbps</b> <input type="number" min="0" id="hr-cd-down" value="0"></label>',
+      '<label class="hr-field"><b>VMs</b>      <input type="number" min="0" id="hr-cd-vm"  value="0"></label>',
+      '<label class="hr-field"><b>GPUs</b>     <input type="number" min="0" id="hr-cd-gpu" value="0"></label>',
+      '<label class="hr-field"><b>Storage TB</b><input type="number" min="0" id="hr-cd-stg" value="0"></label>',
+      '<div class="hr-modal-actions">',
+        '<button data-act="apply-custom">Add</button>',
+        '<button data-act="modal-close">Cancel</button>',
+      '</div>'
+    ].join('');
+  }
+
+  // ── action handlers ──────────────────────────────────────────────────
+
+  function handleAct(act, target) {
+    if (act === 'new') {
+      menuOpen(false);
+      NS.encoding.clearHash();
+      NS.ui.setState(NS.room.createRoom());
+      return;
+    }
+    if (act === 'load-code') {
+      menuOpen(false);
+      showModal(loadCodeHtml());
+      return;
+    }
+    if (act === 'gen-code') {
+      menuOpen(false);
+      var st = NS.ui.getState();
+      var code = NS.encoding.encodePayload({}, st);
+      var url = location.origin + location.pathname + location.search + '#' + code;
+      showModal(genCodeHtml(code, url));
+      // wire live name/lab regeneration
+      var rn = function () {
+        var name = $('hr-meta-name').value;
+        var lab  = $('hr-meta-lab').value;
+        var c2 = NS.encoding.encodePayload({ name: name, lab: lab }, st);
+        $('hr-code').value = c2;
+        $('hr-url').value  = location.origin + location.pathname + location.search + '#' + c2;
+      };
+      $('hr-meta-name').addEventListener('input', debounce(rn, 200));
+      $('hr-meta-lab').addEventListener('input',  debounce(rn, 200));
+      return;
+    }
+    if (act === 'do-load') {
+      var raw = $('hr-load-input').value;
+      var res = NS.encoding.decodeUrlOrCode(raw);
+      if (!res.ok) { $('hr-load-err').textContent = res.message; return; }
+      var newState = NS.encoding.rehydrate(res.payload);
+      NS.ui.setState(newState);
+      closeModal();
+      return;
+    }
+    if (act === 'copy-code') { copyTextarea('hr-code'); return; }
+    if (act === 'copy-url')  { copyTextarea('hr-url');  return; }
+    if (act === 'scenariosmenu') {
+      $('hr-scenariossub').classList.toggle('open');
+      return;
+    }
+    if (/^scenario-/.test(act)) {
+      var id = act.slice('scenario-'.length);
+      menuOpen(false);
+      var s = NS.scenarios.loadScenario(id);
+      if (s) {
+        NS.encoding.clearHash();
+        NS.ui.setState(s);
+      }
+      return;
+    }
+    if (act === 'thememenu') { $('hr-themesub').classList.toggle('open'); return; }
+    if (act === 'theme-auto') { setTheme('auto'); return; }
+    if (act === 'theme-light') { setTheme('light'); return; }
+    if (act === 'theme-dark') { setTheme('dark'); return; }
+    if (act === 'hivis') { toggleHiVis(); return; }
+    if (act === 'hide-header') { toggleHideHeader(); menuOpen(false); return; }
+    if (act === 'edit-room') {
+      menuOpen(false);
+      showModal(editRoomHtml());
+      return;
+    }
+    if (act === 'apply-room') {
+      var st2 = NS.ui.getState();
+      var locked = (st2.scenario && st2.scenario.locked) || {};
+      var patch = {
+        widthTiles:  +$('hr-room-w').value,
+        heightTiles: +$('hr-room-h').value,
+        tileFeet:    +$('hr-room-tf').value
+      };
+      if (locked.coolingBtu == null) patch.coolingBtu = +$('hr-room-cb').value;
+      if (locked.powerWatts == null) patch.powerWatts = +$('hr-room-pw').value;
+      NS.room.editRoom(st2, patch);
+      closeModal();
+      NS.ui.setState(st2);
+      return;
+    }
+    if (act === 'add-custom') { menuOpen(false); showModal(addCustomHtml()); return; }
+    if (act === 'apply-custom') {
+      var st3 = NS.ui.getState();
+      var entry = {
+        id:    $('hr-cd-id').value.trim(),
+        name:  $('hr-cd-name').value.trim() || $('hr-cd-id').value.trim(),
+        category: $('hr-cd-cat').value,
+        u: Math.max(0, +$('hr-cd-u').value | 0),
+        cost: +$('hr-cd-cost').value || 0,
+        watts: +$('hr-cd-watts').value || 0,
+        bwUpBps:   ( +$('hr-cd-up').value   || 0) * 1e9,
+        bwDownBps: ( +$('hr-cd-down').value || 0) * 1e9,
+        abilities: [],
+        vmCapacity: +$('hr-cd-vm').value || 0,
+        gpuCount:   +$('hr-cd-gpu').value || 0,
+        storageTB:  +$('hr-cd-stg').value || 0
+      };
+      if (!entry.id) { NS.ui.toast('Custom device needs an id.'); return; }
+      NS.room.addCustomCatalog(st3, entry);
+      closeModal();
+      NS.ui.setState(st3);
+      return;
+    }
+    if (act === 'clear-local') {
+      try {
+        localStorage.removeItem(TH_KEY);
+        localStorage.removeItem(HV_KEY);
+        localStorage.removeItem(HH_KEY);
+      } catch (e) {}
+      menuOpen(false);
+      NS.ui.toast('Cleared local preferences.');
+      return;
+    }
+    if (act === 'about')      { menuOpen(false); showModal(aboutHtml()); return; }
+    if (act === 'modal-close'){ closeModal(); return; }
+  }
+
+  function copyTextarea(id) {
+    var ta = $(id);
+    if (!ta) return;
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    if (!ok && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(ta.value).then(function () {
+        NS.ui.toast('Copied.');
+      });
+    } else if (ok) {
+      NS.ui.toast('Copied.');
+    }
+  }
+
+  function debounce(fn, ms) {
+    var t = null;
+    return function () {
+      var args = arguments, self = this;
+      clearTimeout(t);
+      t = setTimeout(function () { fn.apply(self, args); }, ms);
+    };
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // ── Firefox reset (theme/hi-vis only; never touches location.hash) ───
+
+  function resetFFDefaults() {
+    if (!/Firefox\//.test(navigator.userAgent)) return;
+    try {
+      localStorage.removeItem(TH_KEY);
+      localStorage.removeItem(HV_KEY);
+      localStorage.removeItem(HH_KEY);
+    } catch (e) {}
+  }
+
+  function init() {
+    resetFFDefaults();
+    buildMenu();
+    initTheme();
+    initHiVis();
+    initHideHeader();
+
+    $('hr-menu-btn').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      menuToggle();
+    });
+
+    document.addEventListener('click', function (ev) {
+      // Walk up; route data-act if found, then close menu when click is outside.
+      var t = ev.target;
+      var handled = false;
+      while (t && t !== document) {
+        if (t.dataset && t.dataset.act) {
+          ev.preventDefault();
+          handleAct(t.dataset.act, t);
+          handled = true;
+          break;
+        }
+        t = t.parentNode;
+      }
+      if (!handled) {
+        var menu = $('hr-menu');
+        var mbtn = $('hr-menu-btn');
+        if (menu && menu.classList.contains('open') &&
+            !menu.contains(ev.target) && ev.target !== mbtn) {
+          menuOpen(false);
+        }
+      }
+    });
+
+    // Click on modal backdrop closes; click on its card does not.
+    $('hr-modal').addEventListener('click', function (ev) {
+      if (ev.target === this) closeModal();
+    });
+
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        menuOpen(false);
+        closeModal();
+      }
+    });
+  }
+
+  NS.menu = {
+    setTheme: setTheme,
+    toggleHiVis: toggleHiVis,
+    showModal: showModal,
+    closeModal: closeModal,
+    init: init
+  };
+})(window.Hotrack = window.Hotrack || {});

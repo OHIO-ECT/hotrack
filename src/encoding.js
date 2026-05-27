@@ -1,0 +1,228 @@
+/*
+ * Hotrack share code: LZ-String compressed JSON of the build.
+ *
+ * Mirrors the ENE encoder discipline (strip transient + factory defaults
+ * before compression; rehydrate on decode).
+ *
+ *   encodePayload({name, lab}, state)  -> compressed string
+ *   decode(rawInput)                   -> {ok, payload} | {ok:false, error}
+ *   decodeUrlOrCode(rawInput)          -> same, accepts full URL with #frag
+ *   cleanupInput(s)                    -> trimmed, punctuation-stripped
+ *   rehydrate(payload)                 -> fully-populated state
+ *   applyHashIfPresent()               -> state | null
+ *   setHash(code) / clearHash()
+ */
+(function (NS) {
+  'use strict';
+
+  var SUPPORTED_VERSION = 1;
+  var room = NS.room;
+  var D = room.DEFAULTS;
+
+  function nowIso() { return new Date().toISOString(); }
+
+  // ── strip ────────────────────────────────────────────────────────────
+
+  function stripRack(r) {
+    var out = { id: r.id, gridCell: [r.gridCell[0] | 0, r.gridCell[1] | 0] };
+    if (r.orientation && r.orientation !== 'N') out.o = r.orientation;
+    if (r.rackUnits && r.rackUnits !== D.rackUnits) out.u = r.rackUnits;
+    if (r.maxWatts != null && r.maxWatts !== D.maxWatts) out.mw = r.maxWatts;
+    if (r.label) out.label = r.label;
+    var slots = [];
+    for (var i = 0; i < r.slots.length; i++) {
+      var s = r.slots[i];
+      if (s && s.cid) {
+        var entry = { u: s.u, cid: s.cid };   // deviceId omitted (regenerated on rehydrate)
+        if (s.locked) entry.l = 1;
+        slots.push(entry);
+      }
+    }
+    if (slots.length) out.s = slots;
+    return out;
+  }
+
+  function stripState(state) {
+    var out = { v: 1 };
+    if (state.widthTiles  !== D.widthTiles)  out.W  = state.widthTiles;
+    if (state.heightTiles !== D.heightTiles) out.H  = state.heightTiles;
+    if (state.tileFeet    !== D.tileFeet)    out.tf = state.tileFeet;
+    if (state.coolingBtu  !== D.coolingBtu)  out.cb = state.coolingBtu;
+    if (state.powerWatts  !== D.powerWatts)  out.pw = state.powerWatts;
+    if (state.racks && state.racks.length) {
+      out.r = state.racks.map(stripRack);
+    }
+    if (state.customCatalog && state.customCatalog.length) {
+      out.cc = state.customCatalog;
+    }
+    if (state.scenario) out.sc = state.scenario;
+    return out;
+  }
+
+  function encodePayload(meta, state) {
+    var payload = {
+      v: SUPPORTED_VERSION,
+      name: (meta && meta.name) || '',
+      lab:  (meta && meta.lab)  || '',
+      ts:   nowIso(),
+      s:    stripState(state)
+    };
+    var json = JSON.stringify(payload);
+    return LZString.compressToEncodedURIComponent(json);
+  }
+
+  // ── cleanup + decode ─────────────────────────────────────────────────
+
+  function cleanupInput(s) {
+    if (!s) return '';
+    var t = String(s).trim();
+    // Strip surrounding angle brackets common in pasted URLs.
+    if (t.length && t.charAt(0) === '<') t = t.slice(1);
+    if (t.length && t.charAt(t.length - 1) === '>') t = t.slice(0, -1);
+    // Strip trailing punctuation often pasted from prose.
+    while (t.length && '.,;:'.indexOf(t.charAt(t.length - 1)) >= 0) {
+      t = t.slice(0, -1);
+    }
+    return t.trim();
+  }
+
+  function decode(raw) {
+    var input = cleanupInput(raw);
+    if (!input) return { ok: false, error: 'empty', message: 'No code provided.' };
+    var json;
+    try {
+      json = LZString.decompressFromEncodedURIComponent(input);
+    } catch (e) {
+      return { ok: false, error: 'decompress', message: 'Could not decompress.' };
+    }
+    if (!json) return { ok: false, error: 'decompress', message: 'Code is empty or corrupt.' };
+    var p;
+    try { p = JSON.parse(json); } catch (e2) {
+      return { ok: false, error: 'json', message: 'Code is not valid JSON.' };
+    }
+    if (!p || typeof p !== 'object') {
+      return { ok: false, error: 'shape', message: 'Code is not a Hotrack payload.' };
+    }
+    if (p.v !== SUPPORTED_VERSION) {
+      return { ok: false, error: 'version',
+        message: 'Code version ' + p.v + ' not supported (need ' + SUPPORTED_VERSION + ').' };
+    }
+    return { ok: true, payload: p };
+  }
+
+  function decodeUrlOrCode(raw) {
+    if (!raw) return decode('');
+    var input = String(raw);
+    var hashIdx = input.indexOf('#');
+    if (hashIdx >= 0) input = input.slice(hashIdx + 1);
+    return decode(input);
+  }
+
+  // ── rehydrate ────────────────────────────────────────────────────────
+
+  function rehydrateRack(r) {
+    var rackUnits = r.u || D.rackUnits;
+    var slots = new Array(rackUnits);
+    for (var i = 0; i < rackUnits; i++) slots[i] = null;
+    if (r.s) {
+      for (var k = 0; k < r.s.length; k++) {
+        var s = r.s[k];
+        if (s && s.cid != null && s.u >= 0 && s.u < rackUnits) {
+          var rec = { u: s.u, deviceId: room.nextId('d'), cid: s.cid };
+          if (s.l) rec.locked = true;
+          slots[s.u] = rec;
+        }
+      }
+    }
+    return {
+      id: r.id || room.nextId('r'),
+      label: r.label || null,
+      gridCell: r.gridCell ? [r.gridCell[0] | 0, r.gridCell[1] | 0] : [0, 0],
+      orientation: r.o || 'N',
+      rackUnits: rackUnits,
+      maxWatts: (r.mw != null) ? r.mw : D.maxWatts,
+      slots: slots
+    };
+  }
+
+  function rehydrate(payload) {
+    var s = payload && payload.s ? payload.s : {};
+    var st = {
+      v: 1,
+      widthTiles:  (s.W  != null) ? s.W  : D.widthTiles,
+      heightTiles: (s.H  != null) ? s.H  : D.heightTiles,
+      tileFeet:    (s.tf != null) ? s.tf : D.tileFeet,
+      coolingBtu:  (s.cb != null) ? s.cb : D.coolingBtu,
+      powerWatts:  (s.pw != null) ? s.pw : D.powerWatts,
+      racks: [],
+      customCatalog: s.cc ? s.cc.slice() : [],
+      scenario: s.sc || null
+    };
+    if (s.r && s.r.length) {
+      for (var i = 0; i < s.r.length; i++) st.racks.push(rehydrateRack(s.r[i]));
+    }
+    return st;
+  }
+
+  // ── hash helpers ─────────────────────────────────────────────────────
+
+  function applyHashIfPresent() {
+    var h = (location.hash || '').replace(/^#/, '');
+    if (!h) return null;
+    var res = decode(h);
+    if (!res.ok) {
+      console.warn('[hotrack] hash decode failed:', res.message);
+      return null;
+    }
+    return rehydrate(res.payload);
+  }
+
+  function setHash(code) {
+    try { location.hash = code; } catch (e) {}
+  }
+  function clearHash() {
+    try {
+      // Avoid scrolling: replace via history if possible.
+      if (history && history.replaceState) {
+        history.replaceState(null, '', location.pathname + location.search);
+      } else {
+        location.hash = '';
+      }
+    } catch (e) {}
+  }
+
+  // ── self-check helper (encode + decode roundtrip) ────────────────────
+
+  function selfCheck(state) {
+    try {
+      var code = encodePayload({}, state);
+      var d = decode(code);
+      if (!d.ok) {
+        console.warn('[hotrack] selfCheck decode failed:', d.message);
+        return false;
+      }
+      var re = rehydrate(d.payload);
+      if (re.widthTiles !== state.widthTiles || re.racks.length !== state.racks.length) {
+        console.warn('[hotrack] selfCheck shape mismatch');
+        return false;
+      }
+      return true;
+    } catch (e) {
+      console.warn('[hotrack] selfCheck threw', e);
+      return false;
+    }
+  }
+
+  NS.encoding = {
+    SUPPORTED_VERSION: SUPPORTED_VERSION,
+    encodePayload: encodePayload,
+    decode: decode,
+    decodeUrlOrCode: decodeUrlOrCode,
+    cleanupInput: cleanupInput,
+    rehydrate: rehydrate,
+    applyHashIfPresent: applyHashIfPresent,
+    setHash: setHash,
+    clearHash: clearHash,
+    selfCheck: selfCheck
+  };
+})(window.Hotrack = window.Hotrack || {});
