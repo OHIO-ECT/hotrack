@@ -89,6 +89,8 @@
     return {
       id: opts.id || nextId('r'),
       label: opts.label || null,           // null = auto-label based on order
+      description: opts.description || '', // free-text annotation (R3)
+      color: opts.color || null,           // hex string or null (R4 — null = default)
       gridCell: opts.gridCell ? [opts.gridCell[0]|0, opts.gridCell[1]|0] : [0, 0],
       orientation: opts.orientation || 'N',
       rackUnits: u,
@@ -106,11 +108,36 @@
 
   // ── rack-level operations ─────────────────────────────────────────────
 
+  // R2: a rack occupies 2 ft × 3 ft of floor (with tileFeet = 2, that's
+  // a 1 × 1.5 tile rectangle). For collision and bounds purposes we
+  // round the depth up to 2 integer tiles, anchored at gridCell and
+  // extending one tile in the rack's hot-side direction. The extra
+  // 0.5 tile is purely visual (renderRacks paints a 1.5-tile-deep
+  // rectangle). Heat source still deposits at gridCell's hotNeighbor,
+  // which lines up with the body's hot face under this rounding.
+  function hotDir(orientation) {
+    switch (orientation) {
+      case 'N': return [ 0, -1];
+      case 'S': return [ 0,  1];
+      case 'E': return [ 1,  0];
+      case 'W': return [-1,  0];
+      default:  return [ 0, -1];
+    }
+  }
+  function rackFootprintTiles(rack) {
+    var x = rack.gridCell[0] | 0, y = rack.gridCell[1] | 0;
+    var d = hotDir(rack.orientation);
+    return [[x, y], [x + d[0], y + d[1]]];
+  }
+
   function cellOccupied(room, x, y, exceptRackId) {
     for (var i = 0; i < room.racks.length; i++) {
       var r = room.racks[i];
       if (exceptRackId && r.id === exceptRackId) continue;
-      if (r.gridCell[0] === x && r.gridCell[1] === y) return true;
+      var tiles = rackFootprintTiles(r);
+      for (var k = 0; k < tiles.length; k++) {
+        if (tiles[k][0] === x && tiles[k][1] === y) return true;
+      }
     }
     return false;
   }
@@ -119,10 +146,22 @@
     return x >= 0 && y >= 0 && x < room.widthTiles && y < room.heightTiles;
   }
 
+  function footprintFits(room, gridCell, orientation, exceptRackId) {
+    var d = hotDir(orientation);
+    var tiles = [[gridCell[0] | 0, gridCell[1] | 0],
+                 [(gridCell[0] | 0) + d[0], (gridCell[1] | 0) + d[1]]];
+    for (var i = 0; i < tiles.length; i++) {
+      var t = tiles[i];
+      if (!inBounds(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
+      if (cellOccupied(room, t[0], t[1], exceptRackId)) return { ok: false, reason: 'occupied' };
+    }
+    return { ok: true };
+  }
+
   function addRack(room, gridCell, orientation) {
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
-    if (cellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
+    var fit = footprintFits(room, [x, y], orientation || 'N', null);
+    if (!fit.ok) return { ok: false, reason: fit.reason };
     var r = createRack({ gridCell: [x, y], orientation: orientation || 'N' });
     room.racks.push(r);
     return { ok: true, rack: r };
@@ -142,8 +181,8 @@
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
-    if (cellOccupied(room, x, y, rackId)) return { ok: false, reason: 'occupied' };
+    var fit = footprintFits(room, [x, y], r.orientation, rackId);
+    if (!fit.ok) return { ok: false, reason: fit.reason };
     r.gridCell = [x, y];
     return { ok: true };
   }
@@ -153,8 +192,17 @@
     if (!r) return { ok: false };
     var seq = ['N', 'E', 'S', 'W'];
     var i = seq.indexOf(r.orientation);
-    r.orientation = seq[(i + 1) % seq.length];
-    return { ok: true, orientation: r.orientation };
+    // Try rotations in order; skip orientations whose footprint would
+    // collide or fall outside the room. If none fit, leave unchanged.
+    for (var step = 1; step < seq.length; step++) {
+      var cand = seq[(i + step) % seq.length];
+      var fit = footprintFits(room, r.gridCell, cand, rackId);
+      if (fit.ok) {
+        r.orientation = cand;
+        return { ok: true, orientation: r.orientation };
+      }
+    }
+    return { ok: false, reason: 'no-fit' };
   }
 
   function findRack(room, rackId) {
@@ -168,6 +216,8 @@
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
     if (patch.label != null) r.label = patch.label;
+    if (patch.description != null) r.description = String(patch.description);
+    if (patch.color !== undefined) r.color = patch.color || null;
     if (patch.maxWatts != null) r.maxWatts = patch.maxWatts | 0;
     if (patch.rackUnits != null) {
       var u = patch.rackUnits | 0;

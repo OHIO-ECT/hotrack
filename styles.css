@@ -700,6 +700,35 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   opacity: 0.55;
 }
 .hr-ctx-menu .hr-ctx-danger { color: var(--hr-err-fg); }
+.hr-ctx-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--hr-line-soft);
+  border-bottom: 1px solid var(--hr-line-soft);
+}
+.hr-ctx-color-row .hr-rack-swatch {
+  display: inline-block;
+  width: 20px; height: 20px;
+  padding: 0;
+}
+.hr-ctx-color-row .hr-rack-swatch:hover:not(:disabled) { background: inherit; }
+.hr-ctx-color-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px; height: 20px;
+  padding: 0;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--hr-ink-muted);
+  border: 1px solid var(--hr-line);
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+.hr-ctx-color-reset:hover { color: var(--hr-ink); background: var(--hr-line-soft); }
 .hr-room-edit {
   display: inline-flex;
   align-items: center;
@@ -1099,7 +1128,75 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   padding: 3px 6px;
   min-width: 0;
 }
-.hr-field textarea { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+.hr-field textarea { font-family: ui-monospace, "SF Mono", Consolas, monospace; resize: vertical; min-height: 38px; }
+
+/* R3: flat description field right under the rack name in the details
+   pane, with an edit pencil on the right. View span and edit textarea
+   coexist; the pencil hides the view and reveals the textarea. */
+.hr-rack-desc {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--hr-line-soft);
+}
+.hr-rack-desc-text {
+  flex: 1 1 auto;
+  font-size: 0.92rem;
+  color: var(--hr-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 2px 0;
+}
+.hr-rack-desc-empty { color: var(--hr-ink-muted); font-style: italic; }
+.hr-rack-desc-input {
+  flex: 1 1 auto;
+  font: inherit;
+  font-size: 0.92rem;
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  border: 1px solid var(--hr-accent);
+  border-radius: 3px;
+  padding: 3px 6px;
+  resize: vertical;
+  min-height: 38px;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+}
+.hr-rack-desc-pencil {
+  flex: 0 0 auto;
+  background: transparent;
+  border: 0;
+  color: var(--hr-ink-muted);
+  font-size: 1rem;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.hr-rack-desc-pencil:hover { color: var(--hr-ink); background: var(--hr-line-soft); }
+
+/* R3+R4: per-rack Properties (description + color) in the details pane. */
+.hr-field-row { flex-wrap: wrap; }
+.hr-field-label { color: var(--hr-ink-muted); font-weight: 600; min-width: 110px; font-size: 0.9rem; }
+.hr-rack-swatches { display: flex; gap: 4px; flex-wrap: wrap; flex: 1 1 auto; }
+.hr-rack-swatch {
+  width: 22px; height: 22px;
+  border: 1px solid var(--hr-line);
+  border-radius: 3px;
+  padding: 0;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.hr-rack-swatch:hover { transform: scale(1.1); }
+.hr-rack-swatch-sel { outline: 2px solid var(--hr-accent); outline-offset: 1px; }
+.hr-field-row input[type="color"] {
+  flex: 0 0 32px;
+  width: 32px; height: 26px;
+  padding: 0; border: 1px solid var(--hr-line); border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
 .hr-actions { margin-top: 10px; display: flex; gap: 8px; }
 .hr-actions button {
   border: 1px solid var(--hr-line);

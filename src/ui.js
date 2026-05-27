@@ -707,10 +707,20 @@
     if (!r) return;
     var menu = document.createElement('div');
     menu.className = 'hr-ctx-menu';
+    var swatches = '';
+    for (var ci = 0; ci < RACK_COLOR_SWATCHES.length; ci++) {
+      var hx = RACK_COLOR_SWATCHES[ci];
+      var sel = (r.color && r.color.toLowerCase() === hx) ? ' hr-rack-swatch-sel' : '';
+      swatches += '<button class="hr-rack-swatch' + sel +
+                  '" data-ctx="color:' + hx + '" style="background:' + hx +
+                  '" title="' + hx + '" aria-label="Set color ' + hx + '"></button>';
+    }
     menu.innerHTML =
       '<button data-ctx="copy">Copy</button>' +
       '<button data-ctx="paste"' + (rackClipboard ? '' : ' disabled') + '>Paste</button>' +
       '<button data-ctx="rotate">Rotate</button>' +
+      '<button data-ctx="properties">Properties</button>' +
+      '<div class="hr-ctx-color-row">' + swatches + '</div>' +
       '<button data-ctx="delete" class="hr-ctx-danger">Delete</button>';
     document.body.appendChild(menu);
     // Clamp to viewport.
@@ -801,6 +811,25 @@
     if (action === 'rotate') {
       deps.room.rotateRack(state, rackId);
       renderRoom(); renderRack(); mutated();
+      return;
+    }
+    if (action && action.indexOf('color:') === 0) {
+      var hex = action.slice('color:'.length);
+      var newColor = (hex === 'reset') ? null : hex;
+      deps.room.editRack(state, rackId, { color: newColor });
+      renderRacks(); renderRack(); renderDetails(); mutated();
+      return;
+    }
+    if (action === 'properties') {
+      // Select the rack so the details pane (Edit section) surfaces the
+      // Description textarea + Color picker. Then scroll the details pane
+      // up so the Edit fields are visible.
+      select({ kind: 'rack', rackId: rackId });
+      var desc = els.details && els.details.querySelector('[data-edit-rack="description"]');
+      if (desc) {
+        desc.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        try { desc.focus(); } catch (e) { /* ignore */ }
+      }
       return;
     }
     if (action === 'delete') {
@@ -1510,9 +1539,26 @@
       var cls = 'hr-rack-tile' +
                 (selRack === r.id ? ' hr-rack-sel' : '') +
                 (hasErr ? ' hr-rack-err' : '');
+      var bg = r.color ? ('background:' + r.color + ';') : '';
+      var tip = r.description ? (esc(label) + ' — ' + esc(r.description)) : esc(label);
+      // R2: 2 ft × 3 ft footprint. With tileFeet = 2, the rack is 1 tile
+      // wide × 1.5 tile deep. The 0.5 tile extension reaches in the hot
+      // direction (orientation), so the cold face is flush with gridCell
+      // and the body extends behind toward the hot aisle.
+      var rectX = r.gridCell[0] * px;
+      var rectY = r.gridCell[1] * px;
+      var rectW = px;
+      var rectH = px;
+      switch (r.orientation) {
+        case 'N': rectY = (r.gridCell[1] - 0.5) * px; rectH = 1.5 * px; break;
+        case 'S': rectH = 1.5 * px; break;
+        case 'E': rectW = 1.5 * px; break;
+        case 'W': rectX = (r.gridCell[0] - 0.5) * px; rectW = 1.5 * px; break;
+      }
       html += '<div class="' + cls + '" data-rack-id="' + r.id +
-              '" style="left:' + (r.gridCell[0] * px) + 'px;top:' + (r.gridCell[1] * px) +
-              'px;width:' + px + 'px;height:' + px + 'px">' +
+              '" title="' + tip + '"' +
+              ' style="' + bg + 'left:' + rectX + 'px;top:' + rectY +
+              'px;width:' + rectW + 'px;height:' + rectH + 'px">' +
                 '<span class="hr-rack-label-overlay">' + esc(label) + '</span>' +
                 '<span class="hr-cold hr-cold-' + coldSide + '"></span>' +
               '</div>';
@@ -1666,6 +1712,8 @@
     }
     var label = deps.room.labelFor(state, r);
     els.rackLabel.textContent = label + '  (' + r.gridCell[0] + ',' + r.gridCell[1] + ', ' + r.orientation + ')';
+    els.rackLabel.style.borderLeft = r.color ? ('6px solid ' + r.color) : '';
+    els.rackLabel.style.paddingLeft = r.color ? '8px' : '';
     var s = deps.engine.summarizeRack(r, state);
     els.rackReadout.textContent =
       s.uUsed + '/' + s.uMax + 'U  ·  ' +
@@ -1804,6 +1852,21 @@
                     '<button data-act-det="remove-rack">Remove</button>' +
                   '</div>' +
                 '</div>';
+        // R3: flat description field right under the rack name, with an
+        // edit pencil on the right. The span and textarea coexist;
+        // clicking the pencil hides the span and focuses the textarea,
+        // and the textarea's `blur` event swaps the view back.
+        var descText = r2.description || '';
+        html += '<div class="hr-rack-desc" data-rack-id="' + r2.id + '">' +
+                  '<span class="hr-rack-desc-text' + (descText ? '' : ' hr-rack-desc-empty') + '" data-role="view">' +
+                    (descText ? esc(descText) : 'No description') +
+                  '</span>' +
+                  '<textarea class="hr-rack-desc-input" data-role="edit" data-edit-rack="description" ' +
+                            'rows="2" placeholder="e.g. Storage row A, DMZ ingress…" hidden>' +
+                    esc(descText) +
+                  '</textarea>' +
+                  '<button type="button" class="hr-rack-desc-pencil" data-act-det="rack-desc-edit" title="Edit description" aria-label="Edit description">✎</button>' +
+                '</div>';
         html += '<div class="hr-kv"><b>Position</b> (' + r2.gridCell[0] + ', ' + r2.gridCell[1] + ')</div>';
         html += '<div class="hr-kv"><b>Orientation</b> ' + r2.orientation + ' (cold side: ' + oppositeOf(r2.orientation) + ')</div>';
         html += '<div class="hr-kv"><b>Capacity</b> ' + s.uUsed + '/' + s.uMax + 'U · ' + Math.round(s.watts) + '/' + s.maxWatts + ' W</div>';
@@ -1817,6 +1880,12 @@
         html += '<label class="hr-field">Label <input data-edit-rack="label" value="' + esc(r2.label || label) + '"></label>';
         html += '<label class="hr-field">Rack U <input type="number" min="6" max="60" data-edit-rack="rackUnits" value="' + r2.rackUnits + '"></label>';
         html += '<label class="hr-field">Max W <input type="number" min="500" step="100" data-edit-rack="maxWatts" value="' + r2.maxWatts + '"></label>';
+        html += '<div class="hr-field hr-field-row">' +
+                  '<span class="hr-field-label">Color</span>' +
+                  '<div class="hr-rack-swatches">' + renderColorSwatches(r2.color) + '</div>' +
+                  '<input type="color" data-edit-rack="color" value="' + (r2.color || '#024230') + '" title="Custom color">' +
+                  '<button type="button" data-act-det="rack-color-clear" title="Reset to default">Reset</button>' +
+                '</div>';
       }
     } else {
       // room overview
@@ -1900,6 +1969,29 @@
         if (a === 'remove-rack') removeSelectedRack();
         if (a === 'show-notes' && NS.menu && NS.menu.reopenNotes) NS.menu.reopenNotes();
         if (a === 'edit-room' && NS.menu && NS.menu.showModal && NS.menu.editRoomModal) NS.menu.editRoomModal();
+        if (a === 'rack-desc-edit' && ui.selection.kind === 'rack') {
+          var box = els.details.querySelector('.hr-rack-desc');
+          if (box) {
+            var view = box.querySelector('[data-role="view"]');
+            var ta = box.querySelector('[data-role="edit"]');
+            if (view && ta) {
+              view.hidden = true;
+              ta.hidden = false;
+              ta.focus();
+              ta.setSelectionRange(ta.value.length, ta.value.length);
+            }
+          }
+          return;
+        }
+        if (a === 'rack-color-clear' && ui.selection.kind === 'rack') {
+          deps.room.editRack(state, ui.selection.rackId, { color: null });
+          renderRacks(); renderRack(); renderDetails(); mutated();
+        }
+        if (a && a.indexOf('rack-color-swatch:') === 0 && ui.selection.kind === 'rack') {
+          var hex = a.slice('rack-color-swatch:'.length);
+          deps.room.editRack(state, ui.selection.rackId, { color: hex || null });
+          renderRacks(); renderRack(); renderDetails(); mutated();
+        }
       });
     });
     els.details.querySelectorAll('[data-edit-rack]').forEach(function (input) {
@@ -1910,9 +2002,29 @@
         if (key === 'label') patch.label = input.value.trim();
         else if (key === 'rackUnits') patch.rackUnits = parseInt(input.value, 10) || 48;
         else if (key === 'maxWatts')  patch.maxWatts  = parseInt(input.value, 10) || 10000;
+        else if (key === 'description') patch.description = input.value;
+        else if (key === 'color') patch.color = input.value;
         deps.room.editRack(state, ui.selection.rackId, patch);
         renderRacks(); renderRack(); renderDetails(); mutated();
       });
+      // Description textarea (inline editor under the rack name):
+      // Enter commits + closes, Escape cancels + closes. The change
+      // event handler above does the save on blur.
+      if (input.dataset.editRack === 'description') {
+        input.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' && !ev.shiftKey) {
+            ev.preventDefault();
+            input.blur();  // triggers change → save → renderDetails restores view
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            // Restore the original value so the change handler is a no-op,
+            // then blur to close.
+            var orig = selectedRack();
+            input.value = (orig && orig.description) || '';
+            input.blur();
+          }
+        });
+      }
     });
   }
 
@@ -2258,6 +2370,31 @@
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // R4: preset swatches drawn from the ECT brand palette + a few neutrals.
+  // Clicking a swatch dispatches `rack-color-swatch:<hex>`; the current
+  // color (if any) gets a thick outline so it's visibly selected.
+  var RACK_COLOR_SWATCHES = [
+    '#024230',   // Under the Elms (default rack fill)
+    '#00694e',   // Cutler Green
+    '#aa8a00',   // Marigold
+    '#756e65',   // Putnam grey
+    '#7f5539',   // saddle brown
+    '#c0392b',   // crimson
+    '#2c5f8d',   // steel blue
+    '#5a3478'    // royal purple
+  ];
+  function renderColorSwatches(current) {
+    var out = '';
+    for (var i = 0; i < RACK_COLOR_SWATCHES.length; i++) {
+      var hex = RACK_COLOR_SWATCHES[i];
+      var sel = (current && current.toLowerCase() === hex) ? ' hr-rack-swatch-sel' : '';
+      out += '<button type="button" class="hr-rack-swatch' + sel +
+             '" data-act-det="rack-color-swatch:' + hex +
+             '" style="background:' + hex + '" title="' + hex + '" aria-label="Color ' + hex + '"></button>';
+    }
+    return out;
   }
 
   NS.ui = {

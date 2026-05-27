@@ -30,7 +30,7 @@
       name: 'Budget-Lab',
       description: 'Stand up a small lab under a $5000 cap',
       notes: 'A tight $5,000 budget caps the build and only servers, switches, NAS, and PDUs are unlocked. Students choose which tradeoffs to make to land 16 VMs, 20 TB of storage, and a 10 Gbps uplink without going over.',
-      state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBVp2ZnJKAFgB00FgC1iFSKAgx4AdSjRB8ABLLq8AMaFIAZmpGtIAA4B3ZTSPwy2qKACWAE0z4Ars4DmaEgzyEuAD22gDWaK4yIB7evgCqZJHMxvBIODhB5hEAwkgkaF5BAE6OaNIA2iBkaEVgNVLmjiTaABbEyBTwps7uIAC6AL7wJE04GJAgAEKePiQABAAyBMT4JWgAZpgAyiRICM5z7qZzSHMBc0EIcwAkzLDGwsSFaZxoAB4kmABiTXPQdHMAGoAWTIcwA1HMaHNOJM5mQSMUkD4IX9qHMAOL4Uxgo44RwIUKHfY1G53B4gAZUoA'
+      state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBVLLIXJKAFgB07MQC1iFSKAgx4AdSh14ACSiD4AY0KQ61A-AAOAdygBmA9XgAnKAG1QASwAmmG+2IBzG64DCaDg4DnCUALrw0o4gAK5QHNqumGQ2YAzQMQxoWgD2IAC+sKBxkILsiW6QIGQm6ZnQXgyCABwFYYXOlSA2rfA+-oHBkPaUsOGRDsUW1iBaSVUpaRlZuQVFsRrls-PVtcsNTa357es7NgCc3r4uAUEO5mMR1ZMbpVtzXTV16Y0tbR0gM7QahXAZ3YaacbPYZTN4VZJ7eq-I7tJ5kLRQTqYfAxFxeNAkBh4Qi4HJaADWaEqoBxeIJAFUyJVmFZ4EggjkTFS-EgSGgvDlfGgotU0KkxVITE4SFoABbEZAUYwuOInUjSnAYKoAIVx+JIAAIADIEYj4IUAM0wAGUSEgEC4DTEjAakAbiQacggDQASZiwKzCbw5dmcNAADxImAAYtKDdA6AaAGoAWTIBoA1AaaAbONqDWQSIKkPjM-HqAaAOL4Izp504JwIclOh1i33+wMFfL5IA'
     },
     {
       category: 'Basic',
@@ -44,7 +44,7 @@
       name: 'GPU-Crunch',
       description: 'Fit a 4-GPU pod inside an 18 kW power ceiling',
       notes: '18 kW hard power cap and a custom 4U GPU pod is in the catalog. The room has plenty of cooling and budget headroom - the constraint is power. A starter compute rack and a half-built GPU rack are in place; finish the job. Students must fit at least 4 GPUs and 256 VM-equivalent compute under that ceiling.',
-      state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBUbJn3IALNAB01AewBaxCpFAQY8AOpRodeAAkVleAGNCkABzVj1eAAcA7iqPH4AJygBtUAEsAJpjvRiAczvuAYTQcHCdmWDoAXXgZZxAAVyhTEB13TDILBmh4rOofBgEDEABfWFBEhRS0yBAyOzAsnLISD1LyqG0qjxq6huyGZtayhKgAZl1q2vrGgZaS4YqBCe6pvqa5tpHeZfTpyhz8JFDiyM3Ju0pffzcgkKd2COjap3bIZNSVnzMc-bYAD3mr06H3SmX60DyBSKmwq4y6uwav0Ox1OTx0OheIEmOnizQYXxyAkS8GQ6EwnDsSBcCGpPgABABxAAKAFU6QIWcQdEgSGgfAB7OwAT0wBOIi10-OaYxsyQsPPIHRs8HwFhZZgAQmYZBCTHqTCqLAARfkWBBanX6q3wAguHAuEguNCxEBiyUob68kBPAkBfnxBAkKACE4xDGyLGfb4MHR2AM6AAWxEdJBwGBqzLZATjCETxHw-jQADNMAIGJm6WZ+W46dSyO40HToAY6QBrRTCXz8o6cNB-IM1ABiDrpPLpaaQzXZjNZZFHCBrlGYdDpADUALIMNAAR3iLjARzQgbpOn5HvivLpFgdCepTZb7c7uH5OlbaG6oCrFjQdkUCp1srFEBxRAA'
+      state_code: 'N4IgbiBcCMA0IDsCGBbAplEJ4BskCNNsQAXAZ0wCYAGSgNgFpqBWBygdgBVLLJr2+dAHQBmZgA4AWsQqRQEGPADqUaM3gAJKO3gBjQpAAs1E9XgAnKAG1QASwAmmcwE5iAc3MOAwmhw5rhrCGALrwsjYgAK5Qhuogug6YZOZgDNCRDGQkjgC+sKDRRnR6iZAgyanpmdkgeQUxOvGl5QDuaRnQ1G4MhuK1wXUgzead7p72Pn7W6iFh1vVGcQmOZRXt1bn5UTHFTSvlKetZmwuGjctJbVWd3b39g8PQ0GPevv6QVsWz5fPbiyX7NZVY61LaFQy7C6rQ7AmqDcHnZpkK4dLo9Po5AZbR6UF4TN7WHTfcKnJZImEZEHwnYApIUjag06IwEotJou6Yh77EYiPGTd5WQLQUIgAD2mAAyjJfuCyYD6VSwTS9nTKpS4UqjMzLusbuj7tjudBDHyCR91ML4OKylK5h9SbToWqGdSio6Ds7FUz3cjdeyMVi7EbmKaph9ipaxZLpfa-rEfQqNadIeTPUm49rVqy9RzA0MjXRQwKdJHrSBbT9Y7KE2mTnGU-La4yMz7s-77iKyLooEHMAALNBIEgMFpIMAYXCi3QAazQK1AulFopwtgQbgAQiRwaZqHlSLYSDgMGUNIOSAACJRjicgfCeNAAM0wXiXK7X5-saA8SE-9nPJFFc9jHPad104ABVAB6PtzCEdxRSQHBODQAAPEhJUiLIkFXc8RGoc8ADUAFkyHPFoDz7UVIgvEhPAABzo1c3HPRdlyY88Bx-cwlxQc9zDnOCciEoA'
     }
   ];
 

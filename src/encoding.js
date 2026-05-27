@@ -29,6 +29,8 @@
     if (r.rackUnits && r.rackUnits !== D.rackUnits) out.u = r.rackUnits;
     if (r.maxWatts != null && r.maxWatts !== D.maxWatts) out.mw = r.maxWatts;
     if (r.label) out.label = r.label;
+    if (r.description) out.dsc = r.description;
+    if (r.color) out.c = r.color;
     var slots = [];
     for (var i = 0; i < r.slots.length; i++) {
       var s = r.slots[i];
@@ -153,6 +155,8 @@
       // nothing outside the session needs the same value back.
       id: room.nextId('r'),
       label: r.label || null,
+      description: r.dsc || '',
+      color: r.c || null,
       gridCell: r.gridCell ? [r.gridCell[0] | 0, r.gridCell[1] | 0] : [0, 0],
       orientation: r.o || 'N',
       rackUnits: rackUnits,
