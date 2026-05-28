@@ -1624,6 +1624,12 @@
     els.roomGrid.style.backgroundSize = px + 'px ' + px + 'px';
   }
 
+  // E7: paint the heat field into a small offscreen canvas at one pixel
+  // per simulation tile, then upscale with imageSmoothingEnabled so the
+  // browser bilinearly interpolates between tiles. Kills the visible
+  // tile-boundary banding the old per-tile fillRect produced. Pairs
+  // with engine.heatColorRGB's 9-stop palette so the interpolated mid
+  // values still resolve to distinct shades, not collapsed yellow.
   function renderHeat() {
     var ctx = els.heat.getContext('2d');
     var W = state.widthTiles, H = state.heightTiles, px = ui.cellPx;
@@ -1631,15 +1637,34 @@
     if (!ui.heatCache || !ui.heatCache.max) return;
     var f = ui.heatCache.field;
     var max = ui.heatCache.max;
-    ctx.globalAlpha = 0.55;
+    if (!ui.heatScratch || ui.heatScratch.width !== W || ui.heatScratch.height !== H) {
+      ui.heatScratch = document.createElement('canvas');
+      ui.heatScratch.width = W;
+      ui.heatScratch.height = H;
+    }
+    var sctx = ui.heatScratch.getContext('2d');
+    var img = sctx.createImageData(W, H);
+    var data = img.data;
     for (var y = 0; y < H; y++) {
       for (var x = 0; x < W; x++) {
         var t = f[y * W + x] / max;
-        if (t < 0.02) continue;
-        ctx.fillStyle = deps.engine.heatColor(t);
-        ctx.fillRect(x * px, y * px, px, px);
+        var i = (y * W + x) * 4;
+        if (t < 0.02) {
+          data[i + 3] = 0;                            // transparent below cutoff
+          continue;
+        }
+        var rgb = deps.engine.heatColorRGB(t);
+        data[i]     = rgb.r;
+        data[i + 1] = rgb.g;
+        data[i + 2] = rgb.b;
+        data[i + 3] = 255;
       }
     }
+    sctx.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(ui.heatScratch, 0, 0, W * px, H * px);
     ctx.globalAlpha = 1;
   }
 

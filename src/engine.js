@@ -234,30 +234,79 @@
   }
 
   // ---- color stop interpolation (for ui.js) ---------------------------
+  //
+  // E7: 9-stop HSL palette (deep-blue → blue → cyan → green → lime →
+  // yellow → orange → red → dark-red). The previous 3-segment ramp
+  // collapsed most of the mid range into one big yellow band; the
+  // finer stops give adjacent temperatures distinct shades so the
+  // overhead heat overlay reads as a continuous gradient (paired with
+  // ui.renderHeat's offscreen-canvas bilinear interpolation).
 
-  // hsl-stop interpolation: 0 -> blue, 0.33 -> green, 0.66 -> yellow, 1 -> red.
-  function heatColor(t) {
-    if (t <= 0)        return 'hsl(220,70%,25%)';
-    if (t >= 1)        return 'hsl(0,80%,50%)';
-    // piecewise hue interpolation
-    var h, sat, lt;
-    if (t < 0.33) {
-      var u = t / 0.33;
-      h  = 220 + (150 - 220) * u;
-      sat= 70  + (60  - 70)  * u;
-      lt = 25  + (35  - 25)  * u;
-    } else if (t < 0.66) {
-      var u2 = (t - 0.33) / 0.33;
-      h  = 150 + (50  - 150) * u2;
-      sat= 60  + (90  - 60)  * u2;
-      lt = 35  + (50  - 35)  * u2;
-    } else {
-      var u3 = (t - 0.66) / 0.34;
-      h  = 50  + (0   - 50)  * u3;
-      sat= 90  + (80  - 90)  * u3;
-      lt = 50;
+  var HEAT_STOPS = [
+    // [t, hueDeg, sat%, lum%]
+    [0.000, 240, 70, 22],   // deep blue / navy
+    [0.125, 220, 70, 35],   // blue
+    [0.250, 195, 80, 45],   // cyan
+    [0.375, 160, 65, 45],   // green
+    [0.500,  85, 75, 50],   // lime
+    [0.625,  55, 90, 55],   // yellow
+    [0.750,  30, 95, 50],   // orange
+    [0.875,  10, 90, 50],   // red
+    [1.000,   0, 85, 38]    // dark red
+  ];
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function heatColorHSL(t) {
+    if (t <= 0) {
+      var s0 = HEAT_STOPS[0];
+      return { h: s0[1], s: s0[2], l: s0[3] };
     }
-    return 'hsl(' + h.toFixed(0) + ',' + sat.toFixed(0) + '%,' + lt.toFixed(0) + '%)';
+    if (t >= 1) {
+      var sN = HEAT_STOPS[HEAT_STOPS.length - 1];
+      return { h: sN[1], s: sN[2], l: sN[3] };
+    }
+    for (var i = 0; i < HEAT_STOPS.length - 1; i++) {
+      var a = HEAT_STOPS[i], b = HEAT_STOPS[i + 1];
+      if (t >= a[0] && t < b[0]) {
+        var u = (t - a[0]) / (b[0] - a[0]);
+        return { h: lerp(a[1], b[1], u), s: lerp(a[2], b[2], u), l: lerp(a[3], b[3], u) };
+      }
+    }
+    var sF = HEAT_STOPS[HEAT_STOPS.length - 1];
+    return { h: sF[1], s: sF[2], l: sF[3] };
+  }
+
+  function heatColor(t) {
+    var c = heatColorHSL(t);
+    return 'hsl(' + c.h.toFixed(0) + ',' + c.s.toFixed(0) + '%,' + c.l.toFixed(0) + '%)';
+  }
+
+  // HSL → RGB. h ∈ [0,360], s/l ∈ [0,1]. Returns { r, g, b } ∈ [0,255].
+  // Used by ui.renderHeat to write pixel-level ImageData on the small
+  // offscreen heat canvas before drawImage upscales with smoothing.
+  function hslToRgb(h, s, l) {
+    var c = (1 - Math.abs(2 * l - 1)) * s;
+    var hp = h / 60;
+    var x = c * (1 - Math.abs((hp % 2) - 1));
+    var r1, g1, b1;
+    if      (hp < 1) { r1 = c; g1 = x; b1 = 0; }
+    else if (hp < 2) { r1 = x; g1 = c; b1 = 0; }
+    else if (hp < 3) { r1 = 0; g1 = c; b1 = x; }
+    else if (hp < 4) { r1 = 0; g1 = x; b1 = c; }
+    else if (hp < 5) { r1 = x; g1 = 0; b1 = c; }
+    else             { r1 = c; g1 = 0; b1 = x; }
+    var m = l - c / 2;
+    return {
+      r: Math.round((r1 + m) * 255),
+      g: Math.round((g1 + m) * 255),
+      b: Math.round((b1 + m) * 255)
+    };
+  }
+
+  function heatColorRGB(t) {
+    var c = heatColorHSL(t);
+    return hslToRgb(c.h, c.s / 100, c.l / 100);
   }
 
   NS.engine = {
@@ -266,6 +315,7 @@
     validateBuild: findings,
     getSourceCells: getSourceCells,
     computeHeatField: computeHeatField,
-    heatColor: heatColor
+    heatColor: heatColor,
+    heatColorRGB: heatColorRGB
   };
 })(window.Hotrack = window.Hotrack || {});
