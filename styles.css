@@ -1056,6 +1056,27 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-cool-sel { filter: drop-shadow(0 0 4px var(--hr-accent)); }
 .hr-cool-sel > * { stroke: var(--hr-accent); stroke-width: 1.2; }
 .hr-uplink-sel > rect { stroke: var(--hr-accent); stroke-width: 2.5; }
+/* Link-making cursor: in the Connections layer the endpoints (racks +
+   uplinks) draw a link when dragged, so they take a crosshair rather
+   than the grab/pointer hand (the hand reads as drag/pan/move). */
+.hr-conn-mode .hr-rack-tile,
+.hr-conn-mode .hr-rack-tile:active,
+.hr-conn-mode .hr-uplink { cursor: crosshair; }
+/* In-flight link draw: spotlight the two endpoints being joined so it's
+   clear the link connects only them, not the racks the line crosses. */
+.hr-rack-tile.hr-rack-link-end { outline: 2px solid var(--hr-accent); outline-offset: 1px; }
+.hr-uplink-linkend > rect { stroke: var(--hr-accent); stroke-width: 2.5; }
+/* Target-tile outline while dragging a cooling/uplink item from the
+   palette onto the room. */
+.hr-place-preview {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 2px dashed var(--hr-accent);
+  background: color-mix(in srgb, var(--hr-accent) 14%, transparent);
+  border-radius: 3px;
+}
 /* Right-pane editable form for a selected diffuser / floor tile / uplink. */
 .hr-edit-pane { padding: 10px 12px; }
 .hr-edit-pane .hr-field { margin: 6px 0; }

@@ -439,6 +439,14 @@
           ev.preventDefault();
           select({ kind: 'uplink', upId: up.dataset.uplinkId });   // edit it in the right pane
           showUplinkContextMenu(ev.clientX, ev.clientY, up.dataset.uplinkId);
+          return;
+        }
+        var ln = ev.target.closest('.hr-link');
+        if (ln && !ln.classList.contains('hr-link-draft')) {
+          ev.preventDefault();
+          ui.selectedLink = { a: ln.dataset.linkA, b: ln.dataset.linkB };
+          highlightSelectedLink();
+          showLinkContextMenu(ev.clientX, ev.clientY, ln.dataset.linkA, ln.dataset.linkB);
         }
         return;
       }
@@ -502,11 +510,12 @@
       var item = ev.target.closest('.hr-palette-item');
       if (!item) return;
       var cid = item.dataset.cid;
-      // Non-rack gear (cooling/uplink) isn't dropped into a rack; clicking
-      // it arms that variant as the stamp for the active room layer.
+      // Non-rack gear (cooling/uplink) stamps onto the room layer, not a
+      // rack slot. A plain click still arms it as a stamp; a drag drops
+      // one directly on the tile under the cursor (parity with rack gear).
       if (!isRackEntry(cid)) {
         ev.preventDefault();
-        selectPlaceEntry(cid);
+        startPlaceDrag(cid, ev);
         return;
       }
       if (ev.shiftKey) {
@@ -2232,13 +2241,15 @@
     // uplink glyphs
     var ups = state.uplinks || [];
     var sz = Math.max(10, px - 4);
+    var dragLink = (ui.drag && ui.drag.kind === 'link') ? ui.drag : null;
     for (var k = 0; k < ups.length; k++) {
       var up = ups[k];
       var cx = (up.gridCell[0] + 0.5) * px, cy = (up.gridCell[1] + 0.5) * px;
       var half = sz / 2;
       var over = overById[up.id] && overById[up.id].over;
       var upSel = (ui.selection.kind === 'uplink' && ui.selection.upId === up.id) ? ' hr-uplink-sel' : '';
-      svg += '<g class="hr-uplink' + (over ? ' hr-uplink-over' : '') + upSel + '" data-uplink-id="' + esc(up.id) +
+      var upEnd = (dragLink && (dragLink.fromId === up.id || dragLink.targetId === up.id)) ? ' hr-uplink-linkend' : '';
+      svg += '<g class="hr-uplink' + (over ? ' hr-uplink-over' : '') + upSel + upEnd + '" data-uplink-id="' + esc(up.id) +
              '" transform="translate(' + (cx - half).toFixed(1) + ',' + (cy - half).toFixed(1) + ')">' +
                '<rect x="0" y="0" width="' + sz + '" height="' + sz + '" rx="3" />' +
                // up/down arrows (network egress glyph)
@@ -2307,11 +2318,53 @@
     }
   }
 
+  // Spotlight the two endpoints of an in-flight link draw on the rack
+  // tiles (which live in #hr-room-racks, outside the conn SVG). With no
+  // active link drag this clears every ring. Uplink endpoints are marked
+  // inside renderConnections since they live in the SVG.
+  function markLinkEndpointRacks() {
+    if (!els.roomRacks) return;
+    var d = (ui.drag && ui.drag.kind === 'link') ? ui.drag : null;
+    var tiles = els.roomRacks.querySelectorAll('.hr-rack-tile');
+    for (var i = 0; i < tiles.length; i++) {
+      var id = tiles[i].dataset.rackId;
+      var on = d && (id === d.fromId || id === d.targetId);
+      tiles[i].classList.toggle('hr-rack-link-end', !!on);
+    }
+  }
+
   function startLinkDraw(fromId, ev) {
     ui.drag = { kind: 'link', fromId: fromId, startX: ev.clientX, startY: ev.clientY, toX: null, toY: null };
     document.addEventListener('pointermove', onDragMove);
     document.addEventListener('pointerup',   onDragEnd, { once: true });
     document.addEventListener('pointercancel', cancelDrag, { once: true });
+  }
+
+  // Link right-click → Delete. Mirrors the uplink menu; the line stays
+  // highlighted (hr-link-sel) while the menu is open so it's clear which
+  // run will be removed.
+  function showLinkContextMenu(x, y, a, b) {
+    closeRackContextMenu();
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML =
+      '<button data-ctx="link-delete" class="hr-ctx-danger">Delete</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.left = Math.max(0, Math.min(vw - menu.offsetWidth - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var btn = cev.target.closest('[data-ctx]');
+      if (!btn) return;
+      if (btn.dataset.ctx === 'link-delete') {
+        deps.room.removeLink(state, a, b);
+        ui.selectedLink = null;
+        renderConnections(); mutated();
+      }
+      closeRackContextMenu();
+    });
+    wireCtxClose(menu);
+    ctxMenuEl = menu;
   }
 
   // Uplink right-click → Delete. (Full properties are edited in the right
@@ -3511,6 +3564,21 @@
     positionGhost(ev.clientX, ev.clientY);
   }
 
+  // Drag-or-click for cooling/uplink palette items. The ghost stays
+  // hidden until the pointer crosses the click threshold so a plain
+  // click (which arms the stamp instead) shows no ghost flash.
+  function startPlaceDrag(cid, ev) {
+    var e = deps.data.getEntry(cid, state.customCatalog);
+    if (!e) return;
+    var ghost = makeGhost(e.name);
+    ghost.style.display = 'none';
+    ui.drag = { kind: 'place', cid: cid, entry: e, ghost: ghost,
+                startX: ev.clientX, startY: ev.clientY, moved: false };
+    document.addEventListener('pointermove', onDragMove);
+    document.addEventListener('pointerup',   onDragEnd, { once: true });
+    document.addEventListener('pointercancel', cancelDrag, { once: true });
+  }
+
   function startDeviceDrag(rackId, uStart, ev) {
     var r = deps.room.findRack(state, rackId);
     if (!r) return;
@@ -3594,9 +3662,10 @@
     var dy = Math.abs(ev.clientY - ui.drag.startY);
     if (ui.drag.kind === 'rack' || ui.drag.kind === 'device' ||
         ui.drag.kind === 'door' || ui.drag.kind === 'coolSource' ||
-        ui.drag.kind === 'link') {
+        ui.drag.kind === 'link' || ui.drag.kind === 'place') {
       if (!ui.drag.moved && dx < 4 && dy < 4) return;  // click threshold
       ui.drag.moved = true;
+      if (ui.drag.kind === 'place' && ui.drag.ghost) ui.drag.ghost.style.display = '';
     }
     positionGhost(ev.clientX, ev.clientY);
 
@@ -3656,13 +3725,25 @@
         el.style.left = (ccell.x * px + inset) + 'px';
         el.style.top  = (ccell.y * px + inset) + 'px';
       }
+    } else if (ui.drag.kind === 'place') {
+      // Cooling/uplink drag from the palette: outline the target tile.
+      var pcell = pointToCell(ev.clientX, ev.clientY);
+      if (pcell) showPlacePreview(pcell.x, pcell.y);
     } else if (ui.drag.kind === 'link') {
       // N1: rubber-band the link line to the cursor (room-local coords).
       var rect = els.room.getBoundingClientRect();
       ui.drag.toX = ev.clientX - rect.left;
       ui.drag.toY = ev.clientY - rect.top;
       ui.drag.moved = true;
+      // Highlight the single endpoint under the cursor as the prospective
+      // target. A link connects exactly its two endpoints - never the
+      // racks the line happens to pass over - so spotlighting the hovered
+      // endpoint makes that explicit while drawing.
+      var lh = underEl && underEl.closest('[data-uplink-id], .hr-rack-tile');
+      var lhId = lh ? (lh.dataset.uplinkId || lh.dataset.rackId) : null;
+      ui.drag.targetId = (lhId && lhId !== ui.drag.fromId) ? lhId : null;
       renderConnections();
+      markLinkEndpointRacks();
     }
   }
 
@@ -3678,10 +3759,49 @@
   }
 
   function clearHighlights() {
-    var ghosts = document.querySelectorAll('.hr-preview-ghost');
+    var ghosts = document.querySelectorAll('.hr-preview-ghost, .hr-place-preview');
     for (var k = 0; k < ghosts.length; k++) ghosts[k].parentNode.removeChild(ghosts[k]);
     var cells = document.querySelectorAll('.hr-cell-hi, .hr-cell-bad');
     for (var j = 0; j < cells.length; j++) cells[j].classList.remove('hr-cell-hi', 'hr-cell-bad');
+  }
+
+  // Tile outline shown while dragging a cooling/uplink item from the
+  // palette. Lives in #hr-room above the layer overlays; cleared by
+  // clearHighlights().
+  function showPlacePreview(x, y) {
+    var px = ui.cellPx;
+    var el = els.room.querySelector('.hr-place-preview');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'hr-place-preview';
+      els.room.appendChild(el);
+    }
+    el.style.left   = (x * px) + 'px';
+    el.style.top    = (y * px) + 'px';
+    el.style.width  = px + 'px';
+    el.style.height = px + 'px';
+  }
+
+  // Drop a cooling diffuser / floor diffuser / uplink at the tile under
+  // the cursor. The active layer decides the kind (the palette only
+  // surfaces items for the current layer, so the entry always matches).
+  function placePaletteEntryAt(e, clientX, clientY) {
+    var cell = pointToCell(clientX, clientY);
+    if (!cell) { toast('Out of bounds.'); return; }
+    if (e.category === 'uplink') {
+      var uopts = { maxBps: e.bwUpBps, cost: e.cost, watts: e.watts };
+      var ures = deps.room.addUplink(state, [cell.x, cell.y], uopts);
+      if (ures.ok) { select({ kind: 'uplink', upId: ures.uplink.id }); renderConnections(); mutated(); }
+      else toast(ures.reason === 'occupied' ? 'An uplink is already here.' : 'Out of bounds.');
+      return;
+    }
+    var kind = (currentLayer() === 'floor') ? 'floor' : 'overhead';
+    var copts = { cfm: e.cfm, supplyTempF: e.supplyTempF, cost: e.cost, watts: e.watts };
+    var cres = deps.room.addCoolSource(state, kind, [cell.x, cell.y], copts);
+    if (cres.ok) { select({ kind: 'coolSource', csId: cres.source.id }); renderCoolSources(); mutated(); }
+    else toast(cres.reason === 'occupied'
+      ? 'A ' + (kind === 'floor' ? 'floor diffuser' : 'diffuser') + ' is already on that tile.'
+      : 'Out of bounds.');
   }
 
   // Highlight the proposed drop footprint by overlaying a single
@@ -3765,6 +3885,11 @@
           toast('Could not place device.');
         }
       }
+    } else if (d.kind === 'place') {
+      // Cooling/uplink: a drag drops one on the tile under the cursor; a
+      // bare click (no move) falls back to arming the stamp tool.
+      if (d.moved) placePaletteEntryAt(d.entry, ev.clientX, ev.clientY);
+      else         selectPlaceEntry(d.cid);
     } else if (d.kind === 'device') {
       if (d.moved && slotEl) {
         var rid2 = slotEl.dataset.rackId;
@@ -3839,12 +3964,15 @@
   function cancelDrag() { finishDrag(); }
 
   function finishDrag() {
+    var wasLink = !!(ui.drag && ui.drag.kind === 'link');
     if (ui.drag && ui.drag.ghost && ui.drag.ghost.parentNode) {
       ui.drag.ghost.parentNode.removeChild(ui.drag.ghost);
     }
     ui.drag = null;
     document.removeEventListener('pointermove', onDragMove);
     clearHighlights();
+    // Drop the in-flight link endpoint rings (rack tiles + uplink glyphs).
+    if (wasLink) { markLinkEndpointRacks(); renderConnections(); }
   }
 
   // ── toasts ────────────────────────────────────────────────────────────
