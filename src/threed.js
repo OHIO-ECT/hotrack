@@ -17,7 +17,7 @@
   'use strict';
 
   var UNIT_H = 0.05;            // world height per rack-U (48U -> 2.4 tiles tall)
-  var WALL_H = 0.85, WALL_T = 0.12;
+  var WALL_T = 0.12;            // wall thickness; height (ceilH) is derived per-room
 
   var CAT_RGB = {
     server: [0.227, 0.486, 0.412], switch: [0.176, 0.376, 0.510],
@@ -32,6 +32,53 @@
     if (!m) return null;
     var n = parseInt(m[1], 16);
     return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+
+  // 3D5: procedural per-device face detail. Vendor accents (echo the 2D
+  // UI9 face palette) tint the status LEDs.
+  var VENDOR_RGB = {
+    Dell:[0.0,0.49,0.72], HPE:[0.004,0.663,0.51], Cisco:[0.106,0.627,0.843],
+    Arista:[0.176,0.357,0.667], Juniper:[0.518,0.694,0.208], NetApp:[0.0,0.404,0.773],
+    Pure:[0.996,0.314,0.0], NVIDIA:[0.463,0.725,0.0], APC:[0.898,0.122,0.122],
+    Eaton:[0.827,0.122,0.149], Lenovo:[0.886,0.0,0.0], Supermicro:[0.118,0.616,0.165]
+  };
+  function speedCol(e) {
+    var b = e.bwUpBps || 0;
+    if (b >= 1e11) return [0.49,0.18,0.63];   // 100G+ purple
+    if (b >= 1e10) return [0.85,0.45,0.10];    // 10G orange
+    return [0.20,0.42,0.70];                   // 1G blue
+  }
+  function faceSpec(e) {
+    switch (e.category) {
+      case 'switch': return { cells: 12, cellCol: speedCol(e),      led: [0.30,0.72,1.0] };  // ports
+      case 'server': return { cells: 6,  cellCol: [0.06,0.07,0.08], led: [0.35,1.0,0.45] };  // drive bays
+      case 'nas':    return { cells: 8,  cellCol: [0.05,0.06,0.07], led: [0.35,1.0,0.45] };
+      case 'gpu':    return { cells: 3,  cellCol: [0.04,0.04,0.05], led: [0.55,0.90,0.20] }; // fan shrouds
+      case 'ups':    return { cells: 3,  cellCol: [0.10,0.09,0.05], led: [0.35,1.0,0.45] };
+      case 'pdu':    return { cells: 6,  cellCol: [0.07,0.07,0.09], led: null };             // outlets
+      default:       return { cells: 0,  cellCol: null,             led: null };
+    }
+  }
+  // Lay detail boxes (a port/bay row + status LEDs) on a device's front
+  // (cold) face. `band` is the device box bounds incl. its protrusion.
+  function pushDeviceFace(P, N, C, orient, band, by0, by1, e) {
+    var spec = faceSpec(e), h = by1 - by0, d = 0.012;
+    function faceBox(u0, u1, yMin, yMax, col) {
+      if (orient === 'N')      pushBox(P,N,C, band.x0+(band.x1-band.x0)*u0, yMin, band.z1,   band.x0+(band.x1-band.x0)*u1, yMax, band.z1+d, col);
+      else if (orient === 'S') pushBox(P,N,C, band.x0+(band.x1-band.x0)*u0, yMin, band.z0-d, band.x0+(band.x1-band.x0)*u1, yMax, band.z0,   col);
+      else if (orient === 'E') pushBox(P,N,C, band.x0-d, yMin, band.z0+(band.z1-band.z0)*u0, band.x0,   yMax, band.z0+(band.z1-band.z0)*u1, col);
+      else                     pushBox(P,N,C, band.x1,   yMin, band.z0+(band.z1-band.z0)*u0, band.x1+d, yMax, band.z0+(band.z1-band.z0)*u1, col);
+    }
+    if (spec.cells > 0 && spec.cellCol) {
+      var n = spec.cells, step = 0.86 / n, cw = step * 0.62, my0 = by0 + h*0.30, my1 = by1 - h*0.30;
+      for (var i = 0; i < n; i++) { var u0 = 0.08 + i*step; faceBox(u0, u0+cw, my0, my1, spec.cellCol); }
+    }
+    var led = (e.vendor && VENDOR_RGB[e.vendor]) || spec.led;
+    if (led) {
+      var ly0 = by1 - h*0.26, ly1 = by1 - h*0.06;
+      faceBox(0.02, 0.045, ly0, ly1, led);
+      faceBox(0.05, 0.075, ly0, ly1, led);
+    }
   }
 
   // ── tiny mat4 (column-major) ──────────────────────────────────────────
@@ -83,6 +130,29 @@
     v(x,z,c0); v(x+1,z+1,c2); v(x,z+1,c3);
   }
 
+  // A flat horizontal rectangle (normal up) at height y - used for floor
+  // grid lines.
+  function pushFlatRect(P, N, C, x0, z0, x1, z1, y, col) {
+    function v(x, z) { P.push(x, y, z); N.push(0,1,0); C.push(col[0],col[1],col[2]); }
+    v(x0,z0); v(x1,z0); v(x1,z1); v(x0,z0); v(x1,z1); v(x0,z1);
+  }
+
+  // A vertical low-poly cylinder (disc) centered at (cx,cz), y in
+  // [yBot,yTop] - used for round ceiling diffusers. Flat-shaded; cull is
+  // off so winding doesn't matter.
+  function pushCylinder(P, N, C, cx, cz, yBot, yTop, r, segs, col) {
+    function v(x, y, z, nx, ny, nz) { P.push(x,y,z); N.push(nx,ny,nz); C.push(col[0],col[1],col[2]); }
+    for (var i = 0; i < segs; i++) {
+      var a0 = i/segs*6.2831853, a1 = (i+1)/segs*6.2831853;
+      var x0 = cx+r*Math.cos(a0), z0 = cz+r*Math.sin(a0), x1 = cx+r*Math.cos(a1), z1 = cz+r*Math.sin(a1);
+      var nx = Math.cos((a0+a1)*0.5), nz = Math.sin((a0+a1)*0.5);
+      v(x0,yBot,z0,nx,0,nz); v(x1,yBot,z1,nx,0,nz); v(x1,yTop,z1,nx,0,nz);   // side
+      v(x0,yBot,z0,nx,0,nz); v(x1,yTop,z1,nx,0,nz); v(x0,yTop,z0,nx,0,nz);
+      v(cx,yTop,cz,0,1,0);  v(x0,yTop,z0,0,1,0);  v(x1,yTop,z1,0,1,0);        // top cap
+      v(cx,yBot,cz,0,-1,0); v(x1,yBot,z1,0,-1,0); v(x0,yBot,z0,0,-1,0);       // bottom cap
+    }
+  }
+
   // Hot-side direction for a rack orientation, in (dx,dz) tile units.
   function hotDir(o) {
     switch (o) { case 'S': return [0,1]; case 'E': return [1,0]; case 'W': return [-1,0]; default: return [0,-1]; }
@@ -91,13 +161,26 @@
   // Build the merged scene geometry from room state. `heat` (optional) is
   // an engine.computeHeatField result; when present the floor is tinted
   // per tile so hot zones read spatially (mirrors the 2D overlay).
-  function buildScene(st, heat) {
+  function buildScene(st, opts) {
+    opts = opts || {};
+    var heat = opts.heat;
     var P = [], N = [], C = [];
     var W = st.widthTiles, H = st.heightTiles;
+    // Ceiling sits above the tallest rack so the room encloses the racks and
+    // overhead diffusers hang from a real ceiling height (not buried in the
+    // racks). 48U rack = 2.4 tall -> ceiling ~3.0.
+    var maxRackTop = 0, racks0 = st.racks || [];
+    for (var rr = 0; rr < racks0.length; rr++) maxRackTop = Math.max(maxRackTop, (racks0[rr].rackUnits || 48) * UNIT_H);
+    var ceilH = Math.max(1.0, maxRackTop + 0.6);
+    var heatV0 = -1, heatV1 = -1;   // vertex range of the (translucent) heat layer
 
-    // floor (dark base) + optional smooth heat tint painted on top
+    // floor (dark base) + tile grid + optional smooth heat tint on top
     var FB = [0.10, 0.12, 0.13];
     pushBox(P,N,C, 0,-0.06,0, W,0,H, FB);
+    // tile grid lines (match the 2D overhead grid)
+    var GL = [0.22, 0.26, 0.29], gt = 0.012, gyy = 0.003;
+    for (var gx2 = 0; gx2 <= W; gx2++) pushFlatRect(P,N,C, gx2-gt, 0, gx2+gt, H, gyy, GL);
+    for (var gz2 = 0; gz2 <= H; gz2++) pushFlatRect(P,N,C, 0, gz2-gt, W, gz2+gt, gyy, GL);
     if (heat && heat.max > 0 && NS.engine && NS.engine.heatColorRGB) {
       // Per-CORNER colours (averaged from the up-to-4 adjacent cells, with
       // out-of-room treated as 0). Interpolating these across each cell
@@ -115,13 +198,15 @@
           cc[idx] = [ FB[0] + (rgb.r/255 - FB[0])*w, FB[1] + (rgb.g/255 - FB[1])*w, FB[2] + (rgb.b/255 - FB[2])*w ];
         }
       }
+      heatV0 = P.length / 3;
       for (var z = 0; z < H; z++) {
         for (var x = 0; x < W; x++) {
           var i0 = z*CW+x, i1 = z*CW+(x+1), i2 = (z+1)*CW+(x+1), i3 = (z+1)*CW+x;
           if (!(chot[i0] || chot[i1] || chot[i2] || chot[i3])) continue;   // fully-cold cell -> bare floor
-          pushHeatQuad(P,N,C, x, z, 0.004, cc[i0], cc[i1], cc[i2], cc[i3]);
+          pushHeatQuad(P,N,C, x, z, 0.006, cc[i0], cc[i1], cc[i2], cc[i3]);   // above the grid
         }
       }
+      heatV1 = P.length / 3;
     }
 
     // walls with a door gap
@@ -131,22 +216,36 @@
       var gap = (door.wall === 'n' && z0 < WALL_T) || (door.wall === 's' && z0 > H - WALL_T - 0.01);
       if (gap) {
         var p = door.pos;
-        if (p > 0)     pushBox(P,N,C, 0,0,z0, p,WALL_H,z1, wcol);
-        if (p+1 < W)   pushBox(P,N,C, p+1,0,z0, W,WALL_H,z1, wcol);
-      } else pushBox(P,N,C, 0,0,z0, W,WALL_H,z1, wcol);
+        if (p > 0)     pushBox(P,N,C, 0,0,z0, p,ceilH,z1, wcol);
+        if (p+1 < W)   pushBox(P,N,C, p+1,0,z0, W,ceilH,z1, wcol);
+      } else pushBox(P,N,C, 0,0,z0, W,ceilH,z1, wcol);
     }
     function wallZ(x0, x1) {  // east/west walls run along Z
       var gap = (door.wall === 'w' && x0 < WALL_T) || (door.wall === 'e' && x0 > W - WALL_T - 0.01);
       if (gap) {
         var p = door.pos;
-        if (p > 0)     pushBox(P,N,C, x0,0,0, x1,WALL_H,p, wcol);
-        if (p+1 < H)   pushBox(P,N,C, x0,0,p+1, x1,WALL_H,H, wcol);
-      } else pushBox(P,N,C, x0,0,0, x1,WALL_H,H, wcol);
+        if (p > 0)     pushBox(P,N,C, x0,0,0, x1,ceilH,p, wcol);
+        if (p+1 < H)   pushBox(P,N,C, x0,0,p+1, x1,ceilH,H, wcol);
+      } else pushBox(P,N,C, x0,0,0, x1,ceilH,H, wcol);
     }
     wallX(0, WALL_T);             // north
     wallX(H - WALL_T, H);         // south
     wallZ(0, WALL_T);             // west
     wallZ(W - WALL_T, W);         // east
+
+    // door leaf swung 90 degrees into the room (hinged at one edge of the
+    // opening) + a dotted quarter-circle swing arc on the floor.
+    var dp = door.pos, dThk = 0.07, doorH = Math.min(ceilH - 0.15, 2.2), dcol = [0.667,0.541,0.0], dcfg;
+    if (door.wall === 'n')      { pushBox(P,N,C, dp,0,0,    dp+dThk,doorH,1, dcol); dcfg = { h:[dp,0],   a:[0,1],  b:[1,0] }; }
+    else if (door.wall === 's') { pushBox(P,N,C, dp,0,H-1,  dp+dThk,doorH,H, dcol); dcfg = { h:[dp,H],   a:[0,-1], b:[1,0] }; }
+    else if (door.wall === 'w') { pushBox(P,N,C, 0,0,dp,    1,doorH,dp+dThk, dcol); dcfg = { h:[0,dp],   a:[1,0],  b:[0,1] }; }
+    else                        { pushBox(P,N,C, W-1,0,dp,  W,doorH,dp+dThk, dcol); dcfg = { h:[W,dp],   a:[-1,0], b:[0,1] }; }
+    for (var sg = 0; sg <= 10; sg++) {
+      var aa = sg/10 * 1.5707963;
+      var adx = dcfg.a[0]*Math.cos(aa) + dcfg.b[0]*Math.sin(aa), adz = dcfg.a[1]*Math.cos(aa) + dcfg.b[1]*Math.sin(aa);
+      var axx = dcfg.h[0] + adx, azz = dcfg.h[1] + adz;
+      pushFlatRect(P,N,C, axx-0.035, azz-0.035, axx+0.035, azz+0.035, 0.005, dcol);
+    }
 
     // racks
     var racks = st.racks || [];
@@ -156,11 +255,16 @@
       // footprint: anchor tile + 0.5 tile into the hot side
       var x0 = gx + (hd[0] < 0 ? -0.5 : 0), x1 = gx + 1 + (hd[0] > 0 ? 0.5 : 0);
       var z0 = gy + (hd[1] < 0 ? -0.5 : 0), z1 = gy + 1 + (hd[1] > 0 ? 0.5 : 0);
+      // Shrink each rack within its footprint so adjacent racks show a seam
+      // and read as distinct units rather than one merged block.
+      var rg = 0.06; x0 += rg; x1 -= rg; z0 += rg; z1 -= rg;
       var ru = r.rackUnits || 48, rh = ru * UNIT_H;
       var frame = hexRgb(r.color) || [0.11,0.17,0.15];
       pushBox(P,N,C, x0,0,z0, x1,rh,z1, frame);
-      // device bands - protrude slightly so they read against the frame
-      var e = 0.035, slots = r.slots || [];
+      // Device front plates: inset from the rack sides (so the frame's side
+      // panels cover the gear) and protruding through the open front (cold)
+      // face only - the equipment no longer bulges out the sides.
+      var sIns = 0.06, slots = r.slots || [], o = r.orientation;
       for (var u = 0; u < slots.length; u++) {
         var sl = slots[u];
         if (!sl || !sl.cid) continue;
@@ -168,18 +272,77 @@
         if (!ent) continue;
         var span = ent.u || 1;
         var by0 = u * UNIT_H + 0.004, by1 = (u + span) * UNIT_H - 0.004;
-        pushBox(P,N,C, x0-e,by0,z0-e, x1+e,by1,z1+e, catRgb(ent.category));
+        var band;
+        if (o === 'N')      band = { x0: x0+sIns, x1: x1-sIns, z0: z1-0.01, z1: z1+0.04 };
+        else if (o === 'S') band = { x0: x0+sIns, x1: x1-sIns, z0: z0-0.04, z1: z0+0.01 };
+        else if (o === 'E') band = { x0: x0-0.04, x1: x0+0.01, z0: z0+sIns, z1: z1-sIns };
+        else                band = { x0: x1-0.01, x1: x1+0.04, z0: z0+sIns, z1: z1-sIns };
+        pushBox(P,N,C, band.x0,by0,band.z0, band.x1,by1,band.z1, catRgb(ent.category));
+        pushDeviceFace(P,N,C, o, band, by0, by1, ent);
       }
     }
-    return { pos: new Float32Array(P), nrm: new Float32Array(N), col: new Float32Array(C), count: P.length/3, W: W, H: H };
+
+    // cooling layer: floor diffusers as cyan floor pads, overhead diffusers
+    // as cyan blocks under the ceiling.
+    if (opts.cooling) {
+      var cs = st.coolSources || [];
+      for (var ci = 0; ci < cs.length; ci++) {
+        var cgx = cs[ci].gridCell[0], cgy = cs[ci].gridCell[1];
+        if (cs[ci].kind === 'floor') pushBox(P,N,C, cgx+0.12,0,cgy+0.12, cgx+0.88,0.07,cgy+0.88, [0.11,0.81,0.87]);
+        else pushCylinder(P,N,C, cgx+0.5, cgy+0.5, ceilH-0.14, ceilH-0.02, 0.3, 16, [0.23,0.65,0.89]);
+      }
+    }
+
+    // connections layer: ISP uplink blocks + orthogonal cable runs along an
+    // overhead tray. Over-cap links (from engine.connInfo) turn red.
+    if (opts.conn) {
+      var ups = st.uplinks || [];
+      for (var ui = 0; ui < ups.length; ui++) {
+        var ux = ups[ui].gridCell[0], uz = ups[ui].gridCell[1];
+        pushBox(P,N,C, ux+0.2,0,uz+0.2, ux+0.8,0.5,uz+0.8, [0.12,0.31,0.42]);
+      }
+      var links = st.links || [];
+      if (links.length) {
+        var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st, st) : { links: [] };
+        var over = {};
+        for (var k = 0; k < ci2.links.length; k++) over[ci2.links[k].from + '>' + ci2.links[k].to] = ci2.links[k].over;
+        var maxTop = 0;
+        for (var ri = 0; ri < (st.racks||[]).length; ri++) maxTop = Math.max(maxTop, (st.racks[ri].rackUnits||48) * UNIT_H);
+        var yT = maxTop + 0.5, cT = 0.05;
+        var ep = function (id) {
+          var r2 = NS.room.findRack(st, id);
+          if (r2) return { x: r2.gridCell[0]+0.5, z: r2.gridCell[1]+0.5, y: (r2.rackUnits||48)*UNIT_H };
+          var u2 = NS.room.findUplink(st, id);
+          if (u2) return { x: u2.gridCell[0]+0.5, z: u2.gridCell[1]+0.5, y: 0.5 };
+          return null;
+        };
+        for (var li = 0; li < links.length; li++) {
+          var a = ep(links[li].from), b = ep(links[li].to);
+          if (!a || !b) continue;
+          var col = over[links[li].from + '>' + links[li].to] ? [0.78,0.24,0.18] : [0.23,0.65,0.89];
+          // riser at a, X-run at a.z, Z-run at b.x, drop at b
+          pushBox(P,N,C, a.x-cT,Math.min(a.y,yT),a.z-cT, a.x+cT,Math.max(a.y,yT),a.z+cT, col);
+          pushBox(P,N,C, Math.min(a.x,b.x)-cT,yT-cT,a.z-cT, Math.max(a.x,b.x)+cT,yT+cT,a.z+cT, col);
+          pushBox(P,N,C, b.x-cT,yT-cT,Math.min(a.z,b.z)-cT, b.x+cT,yT+cT,Math.max(a.z,b.z)+cT, col);
+          pushBox(P,N,C, b.x-cT,Math.min(b.y,yT),b.z-cT, b.x+cT,Math.max(b.y,yT),b.z+cT, col);
+        }
+      }
+    }
+
+    // Per-vertex alpha: opaque everywhere except the heat layer, which is
+    // translucent so the floor grid reads through it.
+    var count = P.length / 3, A = new Float32Array(count);
+    for (var ai = 0; ai < count; ai++) A[ai] = 1;
+    if (heatV0 >= 0) for (var aj = heatV0; aj < heatV1; aj++) A[aj] = 0.6;
+    return { pos: new Float32Array(P), nrm: new Float32Array(N), col: new Float32Array(C), alpha: A, count: count, W: W, H: H };
   }
 
   // ── GL plumbing ───────────────────────────────────────────────────────
-  var VS = 'attribute vec3 aPos;attribute vec3 aNormal;attribute vec3 aColor;' +
-    'uniform mat4 uMVP;varying vec3 vN;varying vec3 vC;' +
-    'void main(){gl_Position=uMVP*vec4(aPos,1.0);vN=aNormal;vC=aColor;}';
-  var FS = 'precision mediump float;varying vec3 vN;varying vec3 vC;uniform vec3 uLight;' +
-    'void main(){float d=max(dot(normalize(vN),uLight),0.0);float l=0.38+0.62*d;gl_FragColor=vec4(vC*l,1.0);}';
+  var VS = 'attribute vec3 aPos;attribute vec3 aNormal;attribute vec3 aColor;attribute float aAlpha;' +
+    'uniform mat4 uMVP;varying vec3 vN;varying vec3 vC;varying float vA;' +
+    'void main(){gl_Position=uMVP*vec4(aPos,1.0);vN=aNormal;vC=aColor;vA=aAlpha;}';
+  var FS = 'precision mediump float;varying vec3 vN;varying vec3 vC;varying float vA;uniform vec3 uLight;' +
+    'void main(){float d=max(dot(normalize(vN),uLight),0.0);float l=0.38+0.62*d;gl_FragColor=vec4(vC*l,vA);}';
 
   function compile(gl, type, src) {
     var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -191,7 +354,7 @@
   var overlay = null, gl = null, prog = null, scene = null, raf = 0;
   var listeners = [], buffers = [];
   var cam = null;   // { az, el, dist, target:[x,y,z], eye:[], mode }
-  var curState = null, heatField = null, showHeat = false;
+  var curState = null, heatField = null, showHeat = false, showCooling = false, showConn = false;
 
   function on(el, ev, fn, opts) { el.addEventListener(ev, fn, opts); listeners.push([el, ev, fn, opts]); }
 
@@ -207,6 +370,8 @@
       '<div class="hr-3d-bar">' +
         '<span class="hr-3d-title">3D View</span>' +
         '<span class="hr-3d-hint">Drag to orbit · Wheel to zoom · W/A/S/D + Q/E to fly · Esc to exit</span>' +
+        '<button type="button" class="hr-3d-toggle" data-3d="cooling" aria-pressed="false" title="Show cooling diffusers">Cooling</button>' +
+        '<button type="button" class="hr-3d-toggle" data-3d="conn" aria-pressed="false" title="Show connections (ISP + cable runs)">Connections</button>' +
         '<button type="button" class="hr-3d-toggle" data-3d="heat" aria-pressed="false" title="Toggle the heat-field floor overlay">Heat</button>' +
         '<button type="button" class="hr-3d-exit" aria-label="Exit 3D view">Exit 3D</button>' +
       '</div>';
@@ -223,13 +388,15 @@
     gl.linkProgram(prog);
     gl.useProgram(prog);
     gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0.04, 0.06, 0.07, 1);
 
     curState = st;
-    showHeat = false;
+    showHeat = showCooling = showConn = false;
     heatField = (NS.engine && NS.engine.computeHeatField) ? NS.engine.computeHeatField(st, st) : null;
 
-    scene = buildScene(st, null);
+    scene = buildScene(st, {});
     uploadScene();
 
     // camera framed on the room
@@ -238,13 +405,19 @@
             target: [scene.W/2, 0.8, scene.H/2] };
 
     wireInput(canvas);
-    var ht = overlay.querySelector('[data-3d="heat"]');
-    if (ht) on(ht, 'click', function () {
-      showHeat = !showHeat;
-      ht.classList.toggle('on', showHeat);
-      ht.setAttribute('aria-pressed', showHeat ? 'true' : 'false');
-      rebuild();
-    });
+    var toggles = overlay.querySelectorAll('.hr-3d-toggle');
+    for (var ti = 0; ti < toggles.length; ti++) {
+      on(toggles[ti], 'click', function () {
+        var k = this.getAttribute('data-3d');
+        if (k === 'heat') showHeat = !showHeat;
+        else if (k === 'cooling') showCooling = !showCooling;
+        else if (k === 'conn') showConn = !showConn;
+        var nowOn = (k === 'heat') ? showHeat : (k === 'cooling') ? showCooling : showConn;
+        this.classList.toggle('on', nowOn);
+        this.setAttribute('aria-pressed', nowOn ? 'true' : 'false');
+        rebuild();
+      });
+    }
     resize();
     on(window, 'resize', resize);
     render();
@@ -266,11 +439,12 @@
     bindBuffer('aPos', scene.pos, 3);
     bindBuffer('aNormal', scene.nrm, 3);
     bindBuffer('aColor', scene.col, 3);
+    bindBuffer('aAlpha', scene.alpha, 1);
   }
 
   function rebuild() {
     if (!gl || !curState) return;
-    scene = buildScene(curState, showHeat ? heatField : null);
+    scene = buildScene(curState, { heat: showHeat ? heatField : null, cooling: showCooling, conn: showConn });
     uploadScene();
     render();
   }
@@ -376,7 +550,7 @@
     listeners = [];
     if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
     overlay = null; gl = null; prog = null; scene = null; cam = null;
-    buffers = []; curState = null; heatField = null; showHeat = false;
+    buffers = []; curState = null; heatField = null; showHeat = showCooling = showConn = false;
     document.documentElement.classList.remove('hr-3d-active');
   }
 
