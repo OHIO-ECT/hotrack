@@ -33,8 +33,11 @@
 
   var MIN_CELL_PX = 12;
   var MAX_CELL_PX = 96;
-  var MIN_ROW_PX = 6;
-  var MAX_ROW_PX = 32;
+  // Per-U row height floor/ceiling for the rack elevation. Raised from
+  // 6/32 so device name + watts text is legible at fit-zoom; the pane
+  // scrolls (V18) when the taller rows overflow.
+  var MIN_ROW_PX = 16;
+  var MAX_ROW_PX = 48;
 
   // Equipment palette: pin + width persistence (V9-style reset on Firefox).
   var PAL_PIN_KEY   = 'hotrack.palettePinned';
@@ -2087,7 +2090,10 @@
     if (s.vmCapacity) line2.push(s.vmCapacity + ' VM');
     if (s.gpuCount)   line2.push(s.gpuCount + ' GPU');
     if (s.storageTB)  line2.push(s.storageTB + ' TB');
-    if (s.bwUpBps)    line2.push(prettyBps(s.bwUpBps) + ' uplink');
+    // Room temperature estimate replaces the uplink readout. Always
+    // shown; F / C.
+    var temp = deps.engine.estimateRoomTemp(state, state);
+    line2.push('~' + Math.round(temp.f) + '°F / ' + Math.round(temp.c) + '°C');
     var classes = '';
     if (s.powerHeadroom < 0 || s.coolingHeadroom < 0) classes = ' hr-readout-bad';
     els.roomReadout.className = 'hr-readout' + classes;
@@ -2307,14 +2313,15 @@
     els.rackReadout.className = 'hr-readout' + ((s.overU || s.overWatts) ? ' hr-readout-bad' : '');
 
     var n = r.rackUnits || 48;
-    // At zoom=1 the strip fits the pane both vertically (rowH × n) AND
-    // horizontally (uses the full pane width up to a generous 800 px
-    // cap so the rack is "zoomed up" instead of stuck at a narrow
-    // 360 px strip). Zoom scales BOTH row height AND strip width.
+    // At zoom=1 the strip fits the pane width so it never scrolls side
+    // to side. Reserve ~22 px for a vertical scrollbar (the taller U
+    // rows usually overflow vertically) plus margin, and cap the
+    // natural width at 520 px so a wide pane doesn't blow the rack up.
+    // Zoom scales BOTH row height AND strip width from there.
     var paneH = Math.max(120, els.rackElev.clientHeight - 16);
-    var paneW = Math.max(120, els.rackElev.clientWidth  - 16);
+    var paneW = Math.max(120, els.rackElev.clientWidth  - 22);
     var fitRowH = Math.max(MIN_ROW_PX, Math.floor(paneH / n));
-    var baseW   = Math.min(800, paneW);                       // natural strip width
+    var baseW   = Math.min(520, paneW);                       // natural strip width
     var z = ui.rackZoom;
     var rowH   = Math.round(fitRowH * z);
     var stripW = Math.round(baseW   * z);

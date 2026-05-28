@@ -271,6 +271,27 @@
     return sum;
   }
 
+  // Teaching estimate of average room temperature. Model: a cold supply
+  // baseline of 65°F, rising 10°F for every 1.0 ratio of equipment heat
+  // to available cooling (room cooling cap + cool sources). At ratio 1
+  // (heat == cooling) the room sits at the 75°F design return temp;
+  // beyond that it climbs. An uncooled room with any load pegs hot.
+  var TEMP_SUPPLY_F = 65;     // ratio 0 → fully cooled
+  var TEMP_SPAN_F   = 10;     // °F gained per 1.0 heat/cooling ratio
+  var TEMP_MAX_F    = 140;    // clamp so the readout stays sane
+
+  function estimateRoomTemp(room, catalog) {
+    var heat    = summarizeRoom(room, catalog || room).btu;
+    var cooling = (room.coolingBtu || 0) + totalCoolBtu(room);
+    var ratio;
+    if (cooling <= 0) ratio = heat > 0 ? 6 : 0;     // no cooling + load → very hot
+    else              ratio = heat / cooling;
+    if (ratio < 0) ratio = 0;
+    var f = TEMP_SUPPLY_F + ratio * TEMP_SPAN_F;
+    if (f > TEMP_MAX_F) f = TEMP_MAX_F;
+    return { f: f, c: (f - 32) * 5 / 9 };
+  }
+
   function computeHeatField(room, catalog, opts) {
     var W = room.widthTiles | 0;
     var H = room.heightTiles | 0;
@@ -401,6 +422,7 @@
     getCoolSourceCells: getCoolSourceCells,
     coolSourceBtu: coolSourceBtu,
     totalCoolBtu: totalCoolBtu,
+    estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,
     computeHeatField: computeHeatField,
     heatColor: heatColor,
