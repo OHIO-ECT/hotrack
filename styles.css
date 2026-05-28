@@ -2208,6 +2208,19 @@ html[data-theme="dark"] .hr-scenlib-title { color: var(--hr-accent); }
 .hr-3d-toggle.on {
   color: #fff; background: var(--hr-accent, #00694e); border-color: rgba(255,255,255,0.5);
 }
+/* Orbit / Walk / Fly segmented camera-mode control. */
+.hr-3d-modes {
+  pointer-events: auto; display: inline-flex; border-radius: 6px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.30);
+}
+.hr-3d-mode {
+  font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+  padding: 5px 12px; border: 0; border-left: 1px solid rgba(255,255,255,0.22);
+  color: rgba(255,255,255,0.9); background: rgba(255,255,255,0.10);
+}
+.hr-3d-mode:first-child { border-left: 0; }
+.hr-3d-mode:hover { background: rgba(255,255,255,0.18); }
+.hr-3d-mode.on { color: #fff; background: var(--hr-accent, #00694e); }
 /* Hide the 2D scrollbars while the overlay owns the window. */
 html.hr-3d-active, html.hr-3d-active body { overflow: hidden; }
 /* No-WebGL fallback screen. */

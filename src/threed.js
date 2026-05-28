@@ -18,6 +18,8 @@
 
   var UNIT_H = 0.05;            // world height per rack-U (48U -> 2.4 tiles tall)
   var WALL_T = 0.12;            // wall thickness; height (ceilH) is derived per-room
+  var EYE_H = 1.7;              // walk-mode eye height (~chest-high beside a 48U rack)
+  var WALK_R = 0.28;            // walk-mode collision radius (room walls + rack footprints)
 
   var CAT_RGB = {
     server: [0.227, 0.486, 0.412], switch: [0.176, 0.376, 0.510],
@@ -433,7 +435,10 @@
   // ── module state ──────────────────────────────────────────────────────
   var overlay = null, gl = null, prog = null, raf = 0;
   var listeners = [], buffers = [], loc = null;   // loc: cached attrib locations
-  var cam = null;   // { az, el, dist, target:[x,y,z], eye:[], mode }
+  // cam.mode 'orbit' uses {az,el,dist,target}; 'walk'/'fly' use {eye,yaw,pitch}.
+  var cam = null;
+  var walkAabbs = [];   // rack footprint AABBs for walk-mode collision
+  var locked = false;   // pointer-lock engaged (walk/fly mouse-look)
   // Static mesh built once; overlay meshes built lazily on first toggle and
   // cached, so toggling a layer just draws/hides a mesh (no full rebuild).
   var staticMesh = null, heatMesh = null, coolMesh = null, connMesh = null;
@@ -452,7 +457,12 @@
       '<canvas class="hr-3d-canvas"></canvas>' +
       '<div class="hr-3d-bar">' +
         '<span class="hr-3d-title">3D View</span>' +
-        '<span class="hr-3d-hint">Drag to orbit · Wheel to zoom · W/A/S/D + Q/E to fly · Esc to exit</span>' +
+        '<span class="hr-3d-hint">Drag to orbit · Wheel to zoom · Esc to exit</span>' +
+        '<span class="hr-3d-modes" role="group" aria-label="Camera mode">' +
+          '<button type="button" class="hr-3d-mode on" data-mode="orbit" aria-pressed="true" title="Orbit the room (drag + wheel)">Orbit</button>' +
+          '<button type="button" class="hr-3d-mode" data-mode="walk" aria-pressed="false" title="Walk at eye height (WASD + mouse-look, collides with walls and racks)">Walk</button>' +
+          '<button type="button" class="hr-3d-mode" data-mode="fly" aria-pressed="false" title="Free-fly (WASD + Q/E + mouse-look)">Fly</button>' +
+        '</span>' +
         '<button type="button" class="hr-3d-toggle" data-3d="cooling" aria-pressed="false" title="Show cooling diffusers">Cooling</button>' +
         '<button type="button" class="hr-3d-toggle" data-3d="conn" aria-pressed="false" title="Show connections (ISP + cable runs)">Connections</button>' +
         '<button type="button" class="hr-3d-toggle" data-3d="heat" aria-pressed="false" title="Toggle the heat-field floor overlay">Heat</button>' +
@@ -484,11 +494,15 @@
 
     staticMesh = makeMesh(buildStatic(st));   // built once
 
-    // camera framed on the room
+    // camera framed on the room (orbit default; walk/fly fields seeded so a
+    // mode switch has sensible state even before the first move).
     var W = st.widthTiles, H = st.heightTiles, span = Math.max(W, H);
-    cam = { az: -0.9, el: 0.75, dist: span * 1.25, target: [W/2, 0.8, H/2] };
+    cam = { mode: 'orbit', az: -0.9, el: 0.75, dist: span * 1.25, target: [W/2, 0.8, H/2],
+            eye: [W/2, EYE_H, H/2], yaw: 0, pitch: 0 };
+    walkAabbs = rackFootprints(st);
 
     wireInput(canvas);
+    updateModeUI();
     var toggles = overlay.querySelectorAll('.hr-3d-toggle');
     for (var ti = 0; ti < toggles.length; ti++) {
       on(toggles[ti], 'click', function () {
@@ -537,11 +551,124 @@
     gl.drawArrays(gl.TRIANGLES, 0, m.count);
   }
 
-  function eyePos() {
+  // Orbit eye derived from az/el/dist around the target.
+  function orbitEye() {
     var ce = Math.cos(cam.el), se = Math.sin(cam.el), ca = Math.cos(cam.az), sa = Math.sin(cam.az);
     return [ cam.target[0] + cam.dist * ce * sa,
              cam.target[1] + cam.dist * se,
              cam.target[2] + cam.dist * ce * ca ];
+  }
+  // Actual camera eye (orbit derives it; walk/fly store it directly).
+  function eyePos() { return cam.mode === 'orbit' ? orbitEye() : [cam.eye[0], cam.eye[1], cam.eye[2]]; }
+  // Unit forward direction from yaw (around Y) + pitch (up/down).
+  function forwardVec() {
+    var cp = Math.cos(cam.pitch);
+    return [cp * Math.sin(cam.yaw), Math.sin(cam.pitch), cp * Math.cos(cam.yaw)];
+  }
+  // The point the camera looks at.
+  function lookTarget() {
+    if (cam.mode === 'orbit') return cam.target;
+    var f = forwardVec(), e = cam.eye;
+    return [e[0] + f[0], e[1] + f[1], e[2] + f[2]];
+  }
+
+  // Rack footprint AABBs (anchor tile + 0.5 into the hot side, matching
+  // buildStatic) used for walk-mode collision.
+  function rackFootprints(st) {
+    var out = [], racks = st.racks || [];
+    for (var i = 0; i < racks.length; i++) {
+      var r = racks[i], gx = r.gridCell[0], gy = r.gridCell[1], hd = hotDir(r.orientation);
+      out.push({
+        x0: gx + (hd[0] < 0 ? -0.5 : 0), x1: gx + 1 + (hd[0] > 0 ? 0.5 : 0),
+        z0: gy + (hd[1] < 0 ? -0.5 : 0), z1: gy + 1 + (hd[1] > 0 ? 0.5 : 0)
+      });
+    }
+    return out;
+  }
+
+  // Walk collision: keep the eye inside the room (perimeter walls) and out of
+  // rack footprints, sliding along whichever axis is clear.
+  function resolveWalk(x, z, nx, nz) {
+    var W = curState.widthTiles, H = curState.heightTiles, R = WALK_R;
+    function blocked(px, pz) {
+      if (px < WALL_T + R || px > W - WALL_T - R || pz < WALL_T + R || pz > H - WALL_T - R) return true;
+      for (var i = 0; i < walkAabbs.length; i++) {
+        var a = walkAabbs[i];
+        if (px > a.x0 - R && px < a.x1 + R && pz > a.z0 - R && pz < a.z1 + R) return true;
+      }
+      return false;
+    }
+    if (!blocked(nx, nz)) return [nx, nz];
+    if (!blocked(nx, z))  return [nx, z];   // slide along X
+    if (!blocked(x, nz))  return [x, nz];   // slide along Z
+    return [x, z];
+  }
+
+  // Move the walk/fly eye by a world delta. Walk stays at eye height + collides;
+  // fly is free (clamped loosely to the room volume so you can't lose the scene).
+  function moveEye(dx, dy, dz) {
+    if (cam.mode === 'walk') {
+      var r = resolveWalk(cam.eye[0], cam.eye[2], cam.eye[0] + dx, cam.eye[2] + dz);
+      cam.eye[0] = r[0]; cam.eye[2] = r[1]; cam.eye[1] = EYE_H;
+    } else {
+      var W = curState.widthTiles, H = curState.heightTiles, ch = roomCeilH(curState);
+      cam.eye[0] = Math.max(-1, Math.min(W + 1, cam.eye[0] + dx));
+      cam.eye[1] = Math.max(0.1, Math.min(ch - 0.1, cam.eye[1] + dy));
+      cam.eye[2] = Math.max(-1, Math.min(H + 1, cam.eye[2] + dz));
+    }
+  }
+
+  var HINTS = {
+    orbit: 'Drag to orbit · Wheel to zoom · Esc to exit',
+    walk:  'Click for mouse-look · Drag to look · WASD to walk · Esc to exit',
+    fly:   'Drag to look · WASD + Q/E to fly · Wheel to dolly · Esc to exit'
+  };
+
+  function updateModeUI() {
+    if (!overlay) return;
+    var mb = overlay.querySelectorAll('.hr-3d-mode');
+    for (var i = 0; i < mb.length; i++) {
+      var act = mb[i].getAttribute('data-mode') === cam.mode;
+      mb[i].classList.toggle('on', act);
+      mb[i].setAttribute('aria-pressed', act ? 'true' : 'false');
+    }
+    var hint = overlay.querySelector('.hr-3d-hint');
+    if (hint) hint.textContent = HINTS[cam.mode] || '';
+  }
+
+  // Switch camera mode, carrying the current view across so the transition is
+  // continuous (orbit eye/target <-> walk/fly eye + yaw/pitch).
+  function setMode(m) {
+    if (!cam || m === cam.mode) return;
+    if (m === 'orbit') {
+      var f = forwardVec(), e = cam.eye, D = 6;
+      cam.target = [e[0] + f[0] * D, e[1] + f[1] * D, e[2] + f[2] * D];
+      cam.dist = D;
+      var vy = Math.max(-1, Math.min(1, -f[1]));
+      cam.el = Math.max(0.05, Math.min(1.5, Math.asin(vy)));
+      cam.az = Math.atan2(-f[0], -f[2]);
+    } else {
+      // Coming from ORBIT: seed eye from the orbit vantage looking at the
+      // target. Coming from the OTHER first-person mode: keep eye + yaw/pitch
+      // (just re-grounded below for walk) so walk<->fly is continuous.
+      if (cam.mode === 'orbit') {
+        var oe = orbitEye();
+        cam.eye = [oe[0], oe[1], oe[2]];
+        var d = [cam.target[0] - cam.eye[0], cam.target[1] - cam.eye[1], cam.target[2] - cam.eye[2]];
+        var hyp = Math.hypot(d[0], d[2]) || 1e-3;
+        cam.yaw = Math.atan2(d[0], d[2]);
+        cam.pitch = Math.atan2(d[1], hyp);
+      }
+      if (m === 'walk') {
+        cam.eye[1] = EYE_H;
+        cam.eye[0] = Math.max(WALL_T + WALK_R, Math.min(cam.eye[0], curState.widthTiles - WALL_T - WALK_R));
+        cam.eye[2] = Math.max(WALL_T + WALK_R, Math.min(cam.eye[2], curState.heightTiles - WALL_T - WALK_R));
+        cam.pitch = Math.max(-0.6, Math.min(0.4, cam.pitch));
+      }
+    }
+    cam.mode = m;
+    updateModeUI();
+    render();
   }
 
   function resize() {
@@ -560,7 +687,7 @@
     var canvas = overlay.querySelector('.hr-3d-canvas');
     var aspect = canvas.width / Math.max(1, canvas.height);
     var proj = perspective(Math.PI / 3.4, aspect, 0.05, 500);
-    var view = lookAt(eyePos(), cam.target, [0, 1, 0]);
+    var view = lookAt(eyePos(), lookTarget(), [0, 1, 0]);
     var mvp = mul(proj, view);
     gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMVP'), false, new Float32Array(mvp));
     var L = [0.45, 0.92, 0.35], ll = 1 / Math.hypot(L[0],L[1],L[2]);
@@ -579,37 +706,76 @@
   function wireInput(canvas) {
     var drag = null;
     on(canvas, 'pointerdown', function (ev) {
+      // walk/fly: a click engages pointer-lock mouse-look; drag-look is the
+      // fallback until (or instead of) lock.
+      if (cam.mode !== 'orbit' && canvas.requestPointerLock) {
+        try { canvas.requestPointerLock(); } catch (e) {}
+      }
       drag = { x: ev.clientX, y: ev.clientY };
       try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
     });
     on(canvas, 'pointermove', function (ev) {
-      if (!drag) return;
-      cam.az -= (ev.clientX - drag.x) * 0.008;
-      cam.el = Math.max(0.05, Math.min(1.5, cam.el + (ev.clientY - drag.y) * 0.006));
+      if (!drag || document.pointerLockElement === canvas) return;   // locked -> mouselook handler drives it
+      var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
       drag.x = ev.clientX; drag.y = ev.clientY;
+      if (cam.mode === 'orbit') {
+        cam.az -= dx * 0.008;
+        cam.el = Math.max(0.05, Math.min(1.5, cam.el + dy * 0.006));
+      } else {
+        cam.yaw -= dx * 0.005;
+        cam.pitch = Math.max(-1.4, Math.min(1.4, cam.pitch - dy * 0.005));
+      }
       render();
     });
     on(canvas, 'pointerup', function () { drag = null; });
     on(canvas, 'pointercancel', function () { drag = null; });
+
+    // Pointer-lock mouse-look (walk/fly).
+    on(document, 'mousemove', function (ev) {
+      if (document.pointerLockElement !== canvas) return;
+      cam.yaw -= ev.movementX * 0.0022;
+      cam.pitch = Math.max(-1.4, Math.min(1.4, cam.pitch - ev.movementY * 0.0022));
+      render();
+    });
+    on(document, 'pointerlockchange', function () { locked = (document.pointerLockElement === canvas); });
+
     on(canvas, 'wheel', function (ev) {
       ev.preventDefault();
-      cam.dist = Math.max(0.6, Math.min(200, cam.dist * (ev.deltaY > 0 ? 1.12 : 1 / 1.12)));
+      if (cam.mode === 'orbit') {
+        cam.dist = Math.max(0.6, Math.min(200, cam.dist * (ev.deltaY > 0 ? 1.12 : 1 / 1.12)));
+      } else {
+        var f = forwardVec(), s = (ev.deltaY > 0 ? -0.6 : 0.6);   // dolly along view
+        moveEye(f[0] * s, cam.mode === 'fly' ? f[1] * s : 0, f[2] * s);
+      }
       render();
     }, { passive: false });
 
     on(overlay.querySelector('.hr-3d-exit'), 'click', close);
+    var mb = overlay.querySelectorAll('.hr-3d-mode');
+    for (var i = 0; i < mb.length; i++) on(mb[i], 'click', function () { setMode(this.getAttribute('data-mode')); });
+
     on(document, 'keydown', function (ev) {
       if (ev.key === 'Escape') { escClose(ev); return; }
-      // Fly: move the camera target along the view's ground plane + vertical.
-      var step = 0.5, ca = Math.cos(cam.az), sa = Math.sin(cam.az);
-      var k = ev.key.toLowerCase(), moved = true;
-      if (k === 'w')      { cam.target[0] -= step * sa; cam.target[2] -= step * ca; }
-      else if (k === 's') { cam.target[0] += step * sa; cam.target[2] += step * ca; }
-      else if (k === 'a') { cam.target[0] -= step * ca; cam.target[2] += step * sa; }
-      else if (k === 'd') { cam.target[0] += step * ca; cam.target[2] -= step * sa; }
-      else if (k === 'q') { cam.target[1] += step; }
-      else if (k === 'e') { cam.target[1] = Math.max(0, cam.target[1] - step); }
-      else moved = false;
+      if (cam.mode === 'orbit') return;   // orbit: drag + wheel only
+      var step = 0.4, k = ev.key.toLowerCase(), moved = true;
+      var right = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];   // strafe axis
+      if (cam.mode === 'walk') {
+        var fwd = [Math.sin(cam.yaw), 0, Math.cos(cam.yaw)];    // horizontal heading
+        if (k === 'w')      moveEye(fwd[0]*step, 0, fwd[2]*step);
+        else if (k === 's') moveEye(-fwd[0]*step, 0, -fwd[2]*step);
+        else if (k === 'a') moveEye(-right[0]*step, 0, -right[2]*step);
+        else if (k === 'd') moveEye(right[0]*step, 0, right[2]*step);
+        else moved = false;
+      } else {   // fly: full 3D heading + vertical
+        var f = forwardVec();
+        if (k === 'w')      moveEye(f[0]*step, f[1]*step, f[2]*step);
+        else if (k === 's') moveEye(-f[0]*step, -f[1]*step, -f[2]*step);
+        else if (k === 'a') moveEye(-right[0]*step, 0, -right[2]*step);
+        else if (k === 'd') moveEye(right[0]*step, 0, right[2]*step);
+        else if (k === 'q') moveEye(0, step, 0);
+        else if (k === 'e') moveEye(0, -step, 0);
+        else moved = false;
+      }
       if (moved) { ev.preventDefault(); render(); }
     });
   }
@@ -634,9 +800,17 @@
     on(document, 'keydown', escClose);
   }
 
-  function escClose(ev) { if (!ev || ev.key === 'Escape') close(); }
+  function escClose(ev) {
+    if (ev && ev.key !== 'Escape') return;
+    // While pointer-locked (walk/fly), Esc just releases the lock; the view
+    // stays. A second Esc (unlocked) closes the 3D view.
+    if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) {} return; }
+    close();
+  }
 
   function close() {
+    if (document.pointerLockElement && document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
+    locked = false;
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     for (var i = 0; i < listeners.length; i++) {
       var L = listeners[i];
@@ -647,6 +821,7 @@
     if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
     overlay = null; gl = null; prog = null; cam = null; loc = null;
     staticMesh = heatMesh = coolMesh = connMesh = null;
+    walkAabbs = [];
     buffers = []; curState = null; heatField = null; showHeat = showCooling = showConn = false;
     document.documentElement.classList.remove('hr-3d-active');
   }
