@@ -302,6 +302,83 @@
     return { ok: true, locked: !!sl.locked };
   }
 
+  // UI10: edit a placed device's per-instance specs. Refuses on locked
+  // slots; refuses u-height changes whose new span doesn't fit at the
+  // current uStart. Builtin entries (still resolving to BUILTIN_INDEX)
+  // fork into customCatalog under a fresh `<base>-cN` id and the slot's
+  // cid is rewritten to point at the fork. Entries already in
+  // customCatalog mutate in place (which intentionally affects every
+  // slot pointing at that id).
+  var EDITABLE_FIELDS = [
+    'name', 'category', 'u', 'cost', 'watts', 'btu',
+    'bwUpBps', 'bwDownBps',
+    'vmCapacity', 'gpuCount', 'storageTB',
+    'plugStyle', 'runtimeMinAtLoad', 'vendor', 'model', 'abilities'
+  ];
+  var REQUIRED_FIELDS = { name: true, category: true, u: true };
+
+  function editDeviceProperties(room, rackId, uStart, patch) {
+    var r = findRack(room, rackId);
+    if (!r) return { ok: false, reason: 'no-rack' };
+    var sl = r.slots[uStart];
+    if (!sl || !sl.cid) return { ok: false, reason: 'no-slot' };
+    if (sl.locked) return { ok: false, reason: 'locked' };
+    var entry = NS.data.getEntry(sl.cid, room.customCatalog);
+    if (!entry) return { ok: false, reason: 'no-entry' };
+
+    var newU = (patch && patch.u != null) ? Math.max(1, patch.u | 0) : (entry.u || 1);
+    if (newU !== (entry.u || 1)) {
+      NS._currentCustomCatalog = room.customCatalog;
+      if (!slotsFree(r, uStart, newU, sl.deviceId)) {
+        return { ok: false, reason: 'overlap' };
+      }
+    }
+
+    var inCustomIdx = -1;
+    for (var i = 0; i < room.customCatalog.length; i++) {
+      if (room.customCatalog[i] && room.customCatalog[i].id === entry.id) {
+        inCustomIdx = i; break;
+      }
+    }
+
+    if (inCustomIdx >= 0) {
+      applyEntryPatch(room.customCatalog[inCustomIdx], patch);
+      return { ok: true, mutated: true, id: room.customCatalog[inCustomIdx].id };
+    }
+
+    var newId = deriveForkId(room, entry.id);
+    var clone = JSON.parse(JSON.stringify(entry));
+    clone.id = newId;
+    applyEntryPatch(clone, patch);
+    room.customCatalog.push(clone);
+    sl.cid = newId;
+    return { ok: true, forked: true, id: newId };
+  }
+
+  function applyEntryPatch(target, patch) {
+    if (!patch) return target;
+    for (var i = 0; i < EDITABLE_FIELDS.length; i++) {
+      var key = EDITABLE_FIELDS[i];
+      if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+      var v = patch[key];
+      var empty = (v == null) || v === '' || (Array.isArray(v) && v.length === 0);
+      if (empty) {
+        if (!REQUIRED_FIELDS[key]) delete target[key];
+      } else {
+        target[key] = v;
+      }
+    }
+    return target;
+  }
+
+  function deriveForkId(room, baseId) {
+    for (var n = 1; n < 10000; n++) {
+      var cand = baseId + '-c' + n;
+      if (!NS.data.getEntry(cand, room.customCatalog)) return cand;
+    }
+    return baseId + '-c' + Date.now();
+  }
+
   function findSlot(rack, deviceId) {
     for (var i = 0; i < rack.slots.length; i++) {
       var s = rack.slots[i];
@@ -404,6 +481,7 @@
     moveDevice: moveDevice,
     removeDevice: removeDevice,
     setDeviceLocked: setDeviceLocked,
+    editDeviceProperties: editDeviceProperties,
     findSlot: findSlot,
     slotsFree: slotsFree,
     addCustomCatalog: addCustomCatalog,

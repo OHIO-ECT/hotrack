@@ -890,6 +890,7 @@
     var menu = document.createElement('div');
     menu.className = 'hr-ctx-menu';
     menu.innerHTML =
+      '<button data-ctx="edit-dev-props"' + (locked ? ' disabled title="Unlock first"' : '') + '>Edit Properties</button>' +
       '<button data-ctx="copy-dev">Copy</button>' +
       '<button data-ctx="paste-dev"' + (deviceClipboard ? '' : ' disabled') + '>Paste</button>' +
       '<button data-ctx="delete-dev" class="hr-ctx-danger"' +
@@ -946,6 +947,10 @@
     var r = deps.room.findRack(state, rackId);
     var sl = r && r.slots[uStart];
     if (!r || !sl || !sl.cid) return;
+    if (action === 'edit-dev-props') {
+      showEditPropertiesModal(rackId, uStart);
+      return;
+    }
     if (action === 'copy-dev') {
       deviceClipboard = { cid: sl.cid, locked: !!sl.locked };
       lastClipboardKind = 'device';
@@ -1003,6 +1008,119 @@
       if (deps.room.slotsFree(rack, u, span)) return u;
     }
     return null;
+  }
+
+  // ── UI10: Edit Properties modal ──────────────────────────────────────
+  //
+  // Opens a modal pre-filled with every catalog spec for the device at
+  // (rackId, uStart). Applying the form calls
+  // `room.editDeviceProperties`, which forks builtin entries into the
+  // build's customCatalog under a fresh `<base>-cN` id (rewriting the
+  // slot's cid) or mutates an already-custom entry in place. Locked
+  // devices refuse the edit; u-height changes that wouldn't fit at the
+  // current slot refuse with a toast. The modal HTML lives in ui.js so
+  // it can reach `deps` directly without expanding the menu.js dispatch.
+
+  function showEditPropertiesModal(rackId, uStart) {
+    if (!NS.menu || !NS.menu.showModal) return;
+    var r = deps.room.findRack(state, rackId);
+    var sl = r ? r.slots[uStart] : null;
+    if (!sl || !sl.cid) return;
+    if (sl.locked) { toast('Device is locked - unlock first.'); return; }
+    var entry = deps.data.getEntry(sl.cid, state.customCatalog);
+    if (!entry) { toast('Catalog entry missing.'); return; }
+
+    var willFork = !customCatalogHas(entry.id);
+    var rackLabel = deps.room.labelFor(state, r);
+    NS.menu.showModal(buildEditPropsHtml(entry, rackLabel, uStart, willFork));
+
+    var apply = document.querySelector('#hr-modal [data-act-prop="apply"]');
+    if (apply) {
+      apply.addEventListener('click', function () {
+        applyEditProps(rackId, uStart);
+      });
+    }
+  }
+
+  function customCatalogHas(id) {
+    if (!state.customCatalog) return false;
+    for (var i = 0; i < state.customCatalog.length; i++) {
+      if (state.customCatalog[i] && state.customCatalog[i].id === id) return true;
+    }
+    return false;
+  }
+
+  function buildEditPropsHtml(e, rackLabel, uStart, willFork) {
+    var abilities = (e.abilities || []).join(', ');
+    var srcNote = willFork
+      ? 'Editing forks <b>' + esc(e.id) + '</b> into this build\'s custom catalog so the change rides inside the share code without disturbing other instances of the original.'
+      : 'Editing <b>' + esc(e.id) + '</b> in place. Other slots referencing this id will pick up the same change.';
+    var bwUp   = (e.bwUpBps   || 0) / 1e9;
+    var bwDown = (e.bwDownBps || 0) / 1e9;
+    var catOpts = deps.data.CATEGORIES.map(function (c) {
+      return '<option value="' + c + '"' + (c === e.category ? ' selected' : '') + '>' + c + '</option>';
+    }).join('');
+    return [
+      '<h2>Edit Properties</h2>',
+      '<p class="hr-muted">Rack ' + esc(rackLabel) + ' &middot; U' + (uStart + 1) + '</p>',
+      '<p class="hr-muted">' + srcNote + '</p>',
+      '<label class="hr-field"><b>Name</b>     <input id="hr-ep-name"  value="' + esc(e.name || '') + '"></label>',
+      '<label class="hr-field"><b>Category</b> <select id="hr-ep-cat">' + catOpts + '</select></label>',
+      '<label class="hr-field"><b>U size</b>   <input type="number" min="1" max="20" id="hr-ep-u" value="' + (e.u || 1) + '"></label>',
+      '<label class="hr-field"><b>Cost ($)</b> <input type="number" min="0" id="hr-ep-cost"  value="' + (e.cost  || 0) + '"></label>',
+      '<label class="hr-field"><b>Watts</b>    <input type="number" min="0" id="hr-ep-watts" value="' + (e.watts || 0) + '"></label>',
+      '<label class="hr-field"><b>Uplink Gbps</b>   <input type="number" min="0" step="0.1" id="hr-ep-up"   value="' + bwUp   + '"></label>',
+      '<label class="hr-field"><b>Downlink Gbps</b> <input type="number" min="0" step="0.1" id="hr-ep-down" value="' + bwDown + '"></label>',
+      '<label class="hr-field"><b>VMs</b>      <input type="number" min="0" id="hr-ep-vm"  value="' + (e.vmCapacity || 0) + '"></label>',
+      '<label class="hr-field"><b>GPUs</b>     <input type="number" min="0" id="hr-ep-gpu" value="' + (e.gpuCount   || 0) + '"></label>',
+      '<label class="hr-field"><b>Storage TB</b><input type="number" min="0" id="hr-ep-stg" value="' + (e.storageTB || 0) + '"></label>',
+      '<label class="hr-field"><b>Plug style</b><input id="hr-ep-plug" value="' + esc(e.plugStyle || '') + '" placeholder="e.g. NEMA L6-30"></label>',
+      '<label class="hr-field"><b>UPS runtime (min)</b><input type="number" min="0" id="hr-ep-rt" value="' + (e.runtimeMinAtLoad || 0) + '"></label>',
+      '<label class="hr-field"><b>Vendor</b>   <input id="hr-ep-vendor" value="' + esc(e.vendor || '') + '"></label>',
+      '<label class="hr-field"><b>Model</b>    <input id="hr-ep-model"  value="' + esc(e.model  || '') + '"></label>',
+      '<label class="hr-field hr-field-block"><b>Abilities</b><input id="hr-ep-abilities" value="' + esc(abilities) + '" placeholder="compute, vm, db (comma-separated)"></label>',
+      '<div class="hr-modal-actions">',
+        '<button data-act-prop="apply">Apply</button>',
+        '<button data-act="modal-close">Cancel</button>',
+      '</div>'
+    ].join('');
+  }
+
+  function applyEditProps(rackId, uStart) {
+    var f = function (id) {
+      var el = document.getElementById(id);
+      return el ? el.value : '';
+    };
+    var nameVal = String(f('hr-ep-name')).trim();
+    var patch = {
+      name:        nameVal,                              // empty falls through to the existing name (required field)
+      category:    f('hr-ep-cat'),
+      u:           Math.max(1, parseInt(f('hr-ep-u'), 10) || 1),
+      cost:        Math.max(0, +f('hr-ep-cost')  || 0),
+      watts:       Math.max(0, +f('hr-ep-watts') || 0),
+      bwUpBps:     Math.max(0, +f('hr-ep-up')    || 0) * 1e9,
+      bwDownBps:   Math.max(0, +f('hr-ep-down')  || 0) * 1e9,
+      vmCapacity:  Math.max(0, +f('hr-ep-vm')    || 0),
+      gpuCount:    Math.max(0, +f('hr-ep-gpu')   || 0),
+      storageTB:   Math.max(0, +f('hr-ep-stg')   || 0),
+      plugStyle:   String(f('hr-ep-plug')).trim(),
+      runtimeMinAtLoad: Math.max(0, +f('hr-ep-rt') || 0),
+      vendor:      String(f('hr-ep-vendor')).trim(),
+      model:       String(f('hr-ep-model')).trim(),
+      abilities:   String(f('hr-ep-abilities')).split(',')
+                     .map(function (s) { return s.trim(); })
+                     .filter(Boolean)
+    };
+    var res = deps.room.editDeviceProperties(state, rackId, uStart, patch);
+    if (!res.ok) {
+      if (res.reason === 'locked')      toast('Device is locked - unlock first.');
+      else if (res.reason === 'overlap') toast('New U-height does not fit at this position.');
+      else                              toast('Edit failed: ' + (res.reason || 'unknown'));
+      return;
+    }
+    NS.menu.closeModal();
+    toast(res.forked ? ('Forked to ' + res.id) : 'Properties updated.');
+    renderRoom(); renderRack(); renderDetails(); renderPalette(); mutated();
   }
 
   // ── keyboard copy / paste ────────────────────────────────────────────
@@ -1822,6 +1940,7 @@
                   (locked ? ' <span class="hr-lock-badge" title="Locked">🔒</span>' : '') +
                   '</h3>' +
                   '<div class="hr-detail-actions">' +
+                    '<button data-act-det="edit-device-properties"' + (locked ? ' disabled title="Unlock first"' : '') + '>Edit Properties</button>' +
                     '<button data-act-det="lock-device">' + (locked ? 'Unlock' : 'Lock in place') + '</button>' +
                     '<button data-act-det="remove-device"' + (locked ? ' disabled title="Unlock first"' : '') + '>Remove</button>' +
                   '</div>' +
@@ -1964,6 +2083,10 @@
           if (ui.selection.kind !== 'device') return;
           deps.room.setDeviceLocked(state, ui.selection.rackId, ui.selection.uStart);
           renderRack(); renderDetails(); mutated();
+        }
+        if (a === 'edit-device-properties') {
+          if (ui.selection.kind !== 'device') return;
+          showEditPropertiesModal(ui.selection.rackId, ui.selection.uStart);
         }
         if (a === 'rotate-rack') rotateSelectedRack();
         if (a === 'remove-rack') removeSelectedRack();
