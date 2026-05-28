@@ -31,6 +31,8 @@
     if (r.label) out.label = r.label;
     if (r.description) out.dsc = r.description;
     if (r.color) out.c = r.color;
+    if (r.portIn)  out.pi = [r.portIn[0],  r.portIn[1]];    // N4: moved ports
+    if (r.portOut) out.po = [r.portOut[0], r.portOut[1]];
     var slots = [];
     for (var i = 0; i < r.slots.length; i++) {
       var s = r.slots[i];
@@ -52,6 +54,7 @@
     if (state.coolingBtu  !== D.coolingBtu)  out.cb = state.coolingBtu;
     if (state.powerWatts  !== D.powerWatts)  out.pw = state.powerWatts;
     if (state.desiredTempF != null && state.desiredTempF !== D.desiredTempF) out.dt = state.desiredTempF;
+    if (state.intraRackPct != null && state.intraRackPct !== D.intraRackPct) out.ir = state.intraRackPct;
     if (state.racks && state.racks.length) {
       out.r = state.racks.map(stripRack);
     }
@@ -71,13 +74,14 @@
         };
       });
     }
-    // N1: uplink objects + links. Uplinks keep array order so links can
-    // reference them by index. Link endpoints encode as [type, index]
-    // (type 'r' → state.racks, 'u' → state.uplinks) because rack/uplink
-    // ids are regenerated on rehydrate.
+    // N4: ISP uplink objects + directed links. Uplinks keep array order
+    // so links can reference them by index. A link encodes as an ordered
+    // pair [fromRef, toRef] of [type, index] endpoints (type 'r' →
+    // state.racks, 'u' → state.uplinks); rack/uplink ids regenerate on
+    // rehydrate, so positional refs survive.
     if (state.uplinks && state.uplinks.length) {
       out.up = state.uplinks.map(function (u) {
-        var o = { g: [u.gridCell[0] | 0, u.gridCell[1] | 0], m: u.maxBps, ir: u.intraRackPct };
+        var o = { g: [u.gridCell[0] | 0, u.gridCell[1] | 0], m: u.maxBps };
         if (u.cost)  o.co = u.cost | 0;     // omit free (default-tool) uplinks
         if (u.watts) o.w  = u.watts | 0;
         return o;
@@ -93,8 +97,8 @@
       };
       var ln = [];
       state.links.forEach(function (l) {
-        var a = encEnd(l.a), b = encEnd(l.b);
-        if (a && b) ln.push([a, b]);
+        var f = encEnd(l.from), t = encEnd(l.to);
+        if (f && t) ln.push([f, t]);
       });
       if (ln.length) out.ln = ln;
     }
@@ -202,6 +206,8 @@
       orientation: r.o || 'N',
       rackUnits: rackUnits,
       maxWatts: (r.mw != null) ? r.mw : D.maxWatts,
+      portIn:  (r.pi && r.pi.length === 2) ? [+r.pi[0], +r.pi[1]] : null,
+      portOut: (r.po && r.po.length === 2) ? [+r.po[0], +r.po[1]] : null,
       slots: slots
     };
   }
@@ -216,6 +222,7 @@
       coolingBtu:  (s.cb != null) ? s.cb : D.coolingBtu,
       powerWatts:  (s.pw != null) ? s.pw : D.powerWatts,
       desiredTempF: (s.dt != null) ? s.dt : D.desiredTempF,
+      intraRackPct: (s.ir != null) ? s.ir : D.intraRackPct,
       racks: [],
       customCatalog: s.cc ? s.cc.slice() : [],
       scenario: s.sc || null,
@@ -249,7 +256,6 @@
           id: room.nextId('up'),
           gridCell: [uo.g[0] | 0, uo.g[1] | 0],
           maxBps: +uo.m,
-          intraRackPct: +uo.ir,
           cost:  uo.co | 0,
           watts: uo.w  | 0
         });
@@ -264,8 +270,11 @@
         return null;
       };
       for (var k = 0; k < s.ln.length; k++) {
-        var a = resolveEnd(s.ln[k][0]), b = resolveEnd(s.ln[k][1]);
-        if (a && b) st.links.push({ a: a, b: b });
+        var f = resolveEnd(s.ln[k][0]), t2 = resolveEnd(s.ln[k][1]);
+        // Source must be a rack (only racks have an OUT port).
+        if (f && t2 && st.racks.some(function (r) { return r.id === f; })) {
+          st.links.push({ from: f, to: t2 });
+        }
       }
     }
     return st;

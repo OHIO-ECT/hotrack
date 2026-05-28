@@ -185,28 +185,42 @@
         location: { kind: 'room' },
         message: 'Negative bandwidth aggregate (data error).' });
     }
-    // N1: uplink oversubscription. Each uplink's aggregated north-south
-    // traffic vs its cap; plus racks with uplink demand wired to nothing.
-    if (room.uplinks && room.uplinks.length) {
-      var uinfo = uplinkInfo(room, cat);
-      for (var ui = 0; ui < uinfo.uplinks.length; ui++) {
-        var up = uinfo.uplinks[ui];
+    // N4: directed uplink tree. Each rack's OUT link must carry its
+    // subtree's aggregated north-south traffic within the rack's own
+    // switch (uplink) capacity; the ISP within its max Gbps; racks with
+    // demand whose path never reaches an ISP get flagged.
+    if ((room.uplinks && room.uplinks.length) || (room.links && room.links.length)) {
+      var cinfo = connInfo(room, cat);
+      for (var ri = 0; ri < room.racks.length; ri++) {
+        var rk = room.racks[ri];
+        var ric = cinfo.racks[rk.id];
+        if (ric && ric.over) {
+          var rlabel = rk.label || ('R' + (ri + 1));
+          out.push({ severity: 'error', code: 'LINK_OVER',
+            location: { kind: 'rack', rackId: rk.id },
+            message: rlabel + ' uplink carries ' + fmtBps(ric.flow) +
+              ' but its switches supply only ' + fmtBps(ric.cap) + '.' });
+        }
+      }
+      for (var ui = 0; ui < cinfo.uplinks.length; ui++) {
+        var up = cinfo.uplinks[ui];
         if (up.over) {
           out.push({ severity: 'error', code: 'UPLINK_OVER',
             location: { kind: 'room' },
-            message: 'Uplink carries ' + fmtBps(up.load) + ' (cap ' + fmtBps(up.cap) + ').' });
+            message: 'ISP uplink carries ' + fmtBps(up.load) + ' (cap ' + fmtBps(up.cap) + ').' });
         }
       }
       var orphans = 0;
-      for (var ri = 0; ri < room.racks.length; ri++) {
-        var rk = room.racks[ri];
-        if (!uinfo.connectedRackIds[rk.id] && summarizeRack(rk, cat).bwUpBps > 0) orphans++;
+      for (var oi = 0; oi < room.racks.length; oi++) {
+        var ork = room.racks[oi];
+        var orc = cinfo.racks[ork.id];
+        if (orc && orc.demand > 0 && !orc.reachesIsp) orphans++;
       }
       if (orphans > 0) {
         out.push({ severity: 'warn', code: 'RACK_NO_UPLINK',
           location: { kind: 'room' },
           message: orphans + ' rack' + (orphans > 1 ? 's' : '') +
-            ' with uplink traffic not connected to an uplink.' });
+            ' with uplink traffic not routed to an ISP.' });
       }
     }
     // E8: spatial-cooling teaching warning. Even when aggregate cooling
@@ -252,51 +266,111 @@
     return Math.round(b) + ' bps';
   }
 
-  // N1: aggregate each uplink's north-south load over the link graph.
-  // For each uplink, BFS its connected component; sum the bwUpBps of all
-  // racks in it; split evenly across the uplinks in the component; apply
-  // (1 - intraRackPct) since intra-rack traffic stays local. Returns
-  // per-uplink { id, load, cap, over } plus the set of rack ids that
-  // reach at least one uplink (for the RACK_NO_UPLINK warning).
-  function uplinkInfo(room, catalog) {
+  // N4: a rack's network role splits by equipment - SWITCHES provide
+  // uplink capacity (their bwUpBps), everything else (servers, GPU, NAS)
+  // generates north-south demand (their bwUpBps). Returns raw bps for
+  // both; the caller applies the intra-rack discount to demand.
+  function rackNetBw(rack, catalog) {
+    var cat = catalog || rack;
+    var cap = 0, demandRaw = 0;
+    var slots = rack && rack.slots ? rack.slots : [];
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i];
+      if (!s || !s.cid) continue;
+      var e = data.getEntry(s.cid, cat && cat.customCatalog);
+      if (!e || !e.bwUpBps) continue;
+      if (e.category === 'switch') cap += e.bwUpBps;
+      else                         demandRaw += e.bwUpBps;
+    }
+    return { cap: cap, demandRaw: demandRaw };
+  }
+
+  // N4: flow each rack's non-intra-rack traffic up the directed link tree
+  // toward the ISP, summing at every hop. A rack's OUT link carries its
+  // whole subtree's demand and is capped by that rack's switch capacity;
+  // the ISP is capped by its own max Gbps. Returns:
+  //   racks[id]    = { cap, demand, flow, outTo, over, reachesIsp }
+  //   uplinks[]    = { id, load, cap, over }
+  //   links[]      = { from, to, load, cap, over }
+  //   connectedRackIds = set of racks whose path reaches an ISP
+  function connInfo(room, catalog) {
     var cat = catalog || room;
+    var racks = (room && room.racks) || [];
     var uplinks = (room && room.uplinks) || [];
     var links = (room && room.links) || [];
-    var out = { uplinks: [], connectedRackIds: Object.create(null) };
-    if (!uplinks.length) return out;
+    var intra = (room && room.intraRackPct != null) ? room.intraRackPct : 0.5;
+    var out = { racks: Object.create(null), uplinks: [], links: [],
+                connectedRackIds: Object.create(null) };
+
     var rackById = Object.create(null);
-    for (var i = 0; i < room.racks.length; i++) rackById[room.racks[i].id] = room.racks[i];
+    for (var i = 0; i < racks.length; i++) rackById[racks[i].id] = racks[i];
     var upById = Object.create(null);
     for (var j = 0; j < uplinks.length; j++) upById[uplinks[j].id] = uplinks[j];
-    var adj = Object.create(null);
+
+    // outTo[rackId] = destination endpoint id; children[id] = [rackIds feeding it].
+    var outTo = Object.create(null), children = Object.create(null);
     for (var l = 0; l < links.length; l++) {
-      var a = links[l].a, b = links[l].b;
-      (adj[a] = adj[a] || []).push(b);
-      (adj[b] = adj[b] || []).push(a);
-    }
-    for (var u = 0; u < uplinks.length; u++) {
-      var up = uplinks[u];
-      var seen = Object.create(null), stack = [up.id];
-      seen[up.id] = true;
-      var rackBwSum = 0, uplinkCount = 0;
-      while (stack.length) {
-        var node = stack.pop();
-        if (upById[node]) uplinkCount++;
-        else if (rackById[node]) {
-          rackBwSum += summarizeRack(rackById[node], cat).bwUpBps || 0;
-          out.connectedRackIds[node] = true;
-        }
-        var ns = adj[node] || [];
-        for (var k = 0; k < ns.length; k++) {
-          if (!seen[ns[k]]) { seen[ns[k]] = true; stack.push(ns[k]); }
-        }
+      var f = links[l].from, t = links[l].to;
+      if (rackById[f] && outTo[f] == null) {
+        outTo[f] = t;
+        (children[t] = children[t] || []).push(f);
       }
-      if (uplinkCount < 1) uplinkCount = 1;
-      var load = (rackBwSum / uplinkCount) * (1 - (up.intraRackPct || 0));
+    }
+
+    // Per-rack capacity + own demand.
+    for (var r = 0; r < racks.length; r++) {
+      var bw = rackNetBw(racks[r], cat);
+      out.racks[racks[r].id] = {
+        cap: bw.cap,
+        demand: bw.demandRaw * (1 - intra),
+        flow: 0, outTo: outTo[racks[r].id] || null, over: false, reachesIsp: false
+      };
+    }
+
+    // Subtree flow (memoized; the graph is acyclic by construction).
+    var memo = Object.create(null);
+    function flow(id) {
+      if (memo[id] != null) return memo[id];
+      memo[id] = 0;                                  // guard against any stray cycle
+      var rec = out.racks[id];
+      var sum = rec ? rec.demand : 0;
+      var kids = children[id] || [];
+      for (var c = 0; c < kids.length; c++) sum += flow(kids[c]);
+      memo[id] = sum;
+      return sum;
+    }
+
+    // reachesIsp: follow OUT links; true if the chain ends at an uplink.
+    function reachesIsp(id) {
+      var cur = id, guard = 0;
+      while (cur != null && guard++ < 9999) {
+        if (upById[cur]) return true;
+        cur = outTo[cur] != null ? outTo[cur] : null;
+      }
+      return false;
+    }
+
+    for (var k = 0; k < racks.length; k++) {
+      var id = racks[k].id, rec = out.racks[id];
+      rec.flow = flow(id);
+      rec.reachesIsp = reachesIsp(id);
+      if (rec.reachesIsp) out.connectedRackIds[id] = true;
+      // Over when this rack has an OUT link it can't carry on its own
+      // switch capacity (cap 0 with any flow is also over).
+      if (rec.outTo != null) {
+        rec.over = (rec.flow > rec.cap);
+        out.links.push({ from: id, to: rec.outTo, load: rec.flow, cap: rec.cap, over: rec.over });
+      }
+    }
+
+    // ISP load = sum of flows on links terminating at each uplink.
+    for (var u = 0; u < uplinks.length; u++) {
+      var up = uplinks[u], load = 0;
+      var feeders = children[up.id] || [];
+      for (var ff = 0; ff < feeders.length; ff++) load += flow(feeders[ff]);
       out.uplinks.push({
         id: up.id, load: load, cap: up.maxBps || 0,
-        over: (up.maxBps > 0 && load > up.maxBps),
-        uplinkCount: uplinkCount
+        over: (up.maxBps > 0 && load > up.maxBps)
       });
     }
     return out;
@@ -595,7 +669,8 @@
     validateBuild: findings,
     getSourceCells: getSourceCells,
     hotAisleInfo: hotAisleInfo,
-    uplinkInfo: uplinkInfo,
+    connInfo: connInfo,
+    rackNetBw: rackNetBw,
     getCoolSourceCells: getCoolSourceCells,
     coolSourceBtu: coolSourceBtu,
     totalCoolBtu: totalCoolBtu,

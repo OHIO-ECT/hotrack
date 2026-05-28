@@ -1014,25 +1014,27 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-cool-mode-floor    .hr-room-cool-floor    { display: block; z-index: 6; }
 .hr-cool-mode-overhead .hr-room-cool-overhead { display: block; }
 /* In cool-mode, the cooling system is the only thing the user can
-   interact with - racks, doors, and the rack elevation pane all
-   become inert so clicks fall through to the cool layers and the
-   placement handler. */
+   interact with - racks and doors go inert so clicks fall through to
+   the cool layers and the placement handler. Only the rack STRIP is
+   dimmed/inert in the lower pane; the cool-source edit form rendered
+   there must stay live + full-opacity. */
 .hr-cool-mode .hr-rack-tile { pointer-events: none; }
 .hr-cool-mode .hr-door-svg  { pointer-events: none; }
-.hr-cool-mode .hr-rack-elev { pointer-events: none; opacity: 0.55; }
+.hr-cool-mode .hr-rack-elev .hr-rack-strip { pointer-events: none; opacity: 0.55; }
 
 /* N1: Connections layer. Hide the heat overlays, dim the racks to a
    backdrop, and surface the #hr-room-conn overlay for uplinks + links.
    Racks stay clickable (they're link endpoints) - the room pointerdown
-   handler routes conn-mode clicks; only the rack-elev pane + door go
-   inert. */
+   handler routes conn-mode clicks; the door goes inert. Only the rack
+   STRIP is dimmed/inert in the lower pane; the uplink edit form + the
+   per-rack connections doc rendered there must stay live + full-opacity. */
 .hr-room-conn { position: absolute; inset: 0; z-index: 6; pointer-events: none; display: none; }
 .hr-conn-mode .hr-room-conn { display: block; }
 .hr-conn-mode .hr-heat       { display: none; }
 .hr-conn-mode .hr-room-aisle { display: none; }
 .hr-conn-mode .hr-room-racks { opacity: 0.75; }
 .hr-conn-mode .hr-door-svg   { pointer-events: none; }
-.hr-conn-mode .hr-rack-elev  { pointer-events: none; opacity: 0.55; }
+.hr-conn-mode .hr-rack-elev .hr-rack-strip { pointer-events: none; opacity: 0.55; }
 .hr-conn-svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .hr-link {
   stroke: #3aa6e3;
@@ -1044,7 +1046,31 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-link:hover { stroke: var(--hr-accent); }
 .hr-link-sel  { stroke: var(--hr-accent); stroke-width: 3.5; }
 .hr-link-draft { stroke-dasharray: 5 4; opacity: 0.8; pointer-events: none; }
-.hr-uplink { pointer-events: auto; cursor: pointer; }
+/* A link whose source rack can't carry its aggregated subtree load goes
+   red (matched by its arrowhead marker). */
+.hr-link-over { stroke: var(--hr-err-fg, #c0392b); }
+.hr-link-incident { stroke-width: 3.8; }
+.hr-arrow-ok   { fill: #3aa6e3; }
+.hr-arrow-over { fill: var(--hr-err-fg, #c0392b); }
+/* Connection ports. Orange = IN (top), purple = OUT (bottom); the ISP
+   carries a single upload ring. Filled centers with a contrasting rim so
+   they read against the green racks. Grabbable (the OUT port starts a
+   link; IN / ISP receive one). */
+.hr-port { stroke-width: 2; pointer-events: auto; cursor: crosshair; }
+.hr-port-in   { fill: #e08a1e; stroke: #5a3402; }       /* orange IN */
+.hr-port-out  { fill: #7d2f9e; stroke: #2e0f3d; }       /* purple OUT */
+.hr-port-isp  { fill: none;    stroke: #e7ecc3; stroke-width: 2.5; }   /* ISP upload ring */
+.hr-port-active { stroke: #fff; stroke-width: 3; }      /* source OUT during a draw */
+.hr-port-target { stroke: #fff; stroke-width: 3; filter: drop-shadow(0 0 3px #fff); }
+.hr-port-sel    { stroke: #fff; stroke-width: 3.5; filter: drop-shadow(0 0 3px var(--hr-accent)); }
+/* Per-link traffic label ("+added / aggregate"), drawn above the lines
+   with a dark outline so it stays legible over any backdrop. */
+.hr-link-label {
+  font-size: 9px; font-weight: 600; text-anchor: middle; pointer-events: none;
+  fill: #cfe8f7; stroke: #08131a; stroke-width: 2.5px; paint-order: stroke;
+}
+.hr-link-label-over { fill: #ffd2d2; }
+.hr-uplink { pointer-events: auto; cursor: crosshair; }
 .hr-uplink > rect {
   fill: #1f4f6b;
   stroke: #3aa6e3;
@@ -1056,16 +1082,14 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-cool-sel { filter: drop-shadow(0 0 4px var(--hr-accent)); }
 .hr-cool-sel > * { stroke: var(--hr-accent); stroke-width: 1.2; }
 .hr-uplink-sel > rect { stroke: var(--hr-accent); stroke-width: 2.5; }
-/* Link-making cursor: in the Connections layer the endpoints (racks +
-   uplinks) draw a link when dragged, so they take a crosshair rather
-   than the grab/pointer hand (the hand reads as drag/pan/move). */
+/* Link-making cursor: in the Connections layer the racks + ISP are link
+   endpoints, so they take a crosshair rather than the grab/pointer hand
+   (the hand reads as drag/pan/move). */
 .hr-conn-mode .hr-rack-tile,
 .hr-conn-mode .hr-rack-tile:active,
 .hr-conn-mode .hr-uplink { cursor: crosshair; }
-/* In-flight link draw: spotlight the two endpoints being joined so it's
-   clear the link connects only them, not the racks the line crosses. */
-.hr-rack-tile.hr-rack-link-end { outline: 2px solid var(--hr-accent); outline-offset: 1px; }
-.hr-uplink-linkend > rect { stroke: var(--hr-accent); stroke-width: 2.5; }
+/* Prospective ISP target highlight during a link draw. */
+.hr-uplink-linkend > rect { stroke: #fff; stroke-width: 2.5; }
 /* Target-tile outline while dragging a cooling/uplink item from the
    palette onto the room. */
 .hr-place-preview {
@@ -1096,6 +1120,36 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 }
 .hr-layer-panel .hr-h2 { margin-top: 0; }
 .hr-layer-help { font-size: 0.85rem; color: var(--hr-ink-muted); margin: 2px 0 0; line-height: 1.4; }
+/* Connections doc: list of a selected rack/uplink's links (rack pane +
+   uplink edit pane). Mirrors the overhead emphasis. */
+.hr-conn-doc { margin-top: 8px; }
+.hr-conn-count { font-size: 0.85rem; font-weight: 600; margin: 0 0 4px; }
+.hr-conn-list { list-style: none; margin: 0 0 4px; padding: 0; }
+.hr-conn-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 4px; border-radius: 4px; cursor: pointer;
+}
+.hr-conn-row:hover { background: var(--hr-line-soft, rgba(0,0,0,0.06)); }
+.hr-conn-kdot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+.hr-conn-kdot-rack   { background: #3aa6e3; }
+.hr-conn-kdot-uplink { background: #1f4f6b; box-shadow: inset 0 0 0 1.5px #3aa6e3; }
+.hr-conn-name { flex: 1 1 auto; font-size: 0.85rem; }
+.hr-conn-dir { font-weight: 600; color: var(--hr-ink-muted); font-size: 0.78rem; }
+.hr-conn-del {
+  flex: 0 0 auto; font: inherit; line-height: 1; padding: 1px 6px;
+  border: 1px solid var(--hr-line); border-radius: 4px;
+  background: transparent; color: var(--hr-err-fg, #c0392b); cursor: pointer;
+}
+.hr-conn-del:hover { background: color-mix(in srgb, var(--hr-err-fg, #c0392b) 16%, transparent); }
+/* Capacity / flow readout above the link list. */
+.hr-conn-stats {
+  font-size: 0.82rem; line-height: 1.5; margin: 0 0 6px;
+  padding: 6px 8px; border-radius: 4px;
+  background: var(--hr-line-soft, rgba(0,0,0,0.05));
+}
+.hr-conn-stats.hr-conn-over { background: color-mix(in srgb, var(--hr-err-fg, #c0392b) 14%, transparent); }
+.hr-conn-stats b { font-variant-numeric: tabular-nums; }
+.hr-conn-warn { color: var(--hr-err-fg, #c0392b); font-weight: 600; margin-top: 2px; }
 /* E8: cool-source symbols. Inline SVG, pointer-events:auto so they
    intercept clicks for drag/context-menu. Overhead = point-up, floor
    = point-down. Tinted using a cyan-tinged blue per the data-center

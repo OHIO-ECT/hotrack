@@ -444,9 +444,8 @@
         var ln = ev.target.closest('.hr-link');
         if (ln && !ln.classList.contains('hr-link-draft')) {
           ev.preventDefault();
-          ui.selectedLink = { a: ln.dataset.linkA, b: ln.dataset.linkB };
-          highlightSelectedLink();
-          showLinkContextMenu(ev.clientX, ev.clientY, ln.dataset.linkA, ln.dataset.linkB);
+          select({ kind: 'link', from: ln.dataset.linkFrom, to: ln.dataset.linkTo });
+          showLinkContextMenu(ev.clientX, ev.clientY, ln.dataset.linkFrom, ln.dataset.linkTo);
         }
         return;
       }
@@ -547,10 +546,10 @@
       if (ev.key === 'r' || ev.key === 'R') { rotateSelectedRack(); return; }
       if (ev.key === 'Delete' || ev.key === 'Backspace') {
         // N1: in the Connections layer, Delete removes the selected link.
-        if (ui.armed === 'connections' && ui.selectedLink) {
-          deps.room.removeLink(state, ui.selectedLink.a, ui.selectedLink.b);
-          ui.selectedLink = null;
-          renderConnections(); mutated();
+        if (ui.armed === 'connections' && ui.selection.kind === 'link') {
+          deps.room.removeLink(state, ui.selection.from, ui.selection.to);
+          select({ kind: 'none' });
+          mutated();
           ev.preventDefault();
           return;
         }
@@ -814,6 +813,16 @@
     var pan = null;                                 // { id, startX, startY, lastX, lastY, button, moved }
     els.roomView.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 1 && ev.button !== 2) return;
+      // N5: right-click-hold on a connection port repositions it (instead
+      // of panning). Linking stays on the left button.
+      if (ev.button === 2 && ui.armed === 'connections') {
+        var p = ev.target.closest('[data-port]');
+        if (p && (p.dataset.port === 'in' || p.dataset.port === 'out')) {
+          ev.preventDefault();
+          startPortDrag(p.dataset.portRack, p.dataset.port, 'move', ev);
+          return;
+        }
+      }
       ev.preventDefault();
       pan = {
         id: ev.pointerId,
@@ -2204,81 +2213,184 @@
     ctxMenuEl = menu;
   }
 
-  // ── N1: connections layer (uplinks + links) ─────────────────────────
+  // ── N4: connections layer (directed IN/OUT ports + ISP) ─────────────
 
-  // Pixel center of a link endpoint (rack tile or uplink object).
-  function endpointCenter(id) {
-    var px = ui.cellPx;
-    var r = deps.room.findRack(state, id);
-    if (r) return { x: (r.gridCell[0] + 0.5) * px, y: (r.gridCell[1] + 0.5) * px };
+  function portRadius() { return Math.max(4, Math.round(ui.cellPx * 0.16)); }
+
+  // The cell behind a rack (its hot/back side), where the OUT (uplink)
+  // port sits - one full tile from the IN port so the two never overlap.
+  function rackBackCell(r) {
+    var x = r.gridCell[0], y = r.gridCell[1];
+    switch (r.orientation) {
+      case 'S': return { x: x,     y: y + 1 };
+      case 'E': return { x: x + 1, y: y };
+      case 'W': return { x: x - 1, y: y };
+      default:  return { x: x,     y: y - 1 };   // 'N'
+    }
+  }
+
+  // Pixel position of a connection port. Defaults: OUT (purple) near the
+  // rack's COLD (front) edge, IN (orange) at the back (hot-side cell
+  // center) - so the OUT clears the centered rack label and the two stay
+  // a tile apart. A moved port stores an explicit [fx,fy] tile offset from
+  // gridCell that overrides the default. ISP has one port at its center.
+  function portPoint(id, which) {
+    var px = ui.cellPx, r = deps.room.findRack(state, id);
+    if (r) {
+      var stored = (which === 'in') ? r.portIn : r.portOut;
+      if (stored) return { x: (r.gridCell[0] + stored[0]) * px, y: (r.gridCell[1] + stored[1]) * px };
+      if (which === 'out') {
+        // Sit the OUT port midway between the centered rack label and the
+        // cold-side edge: 0.125 tile off the anchor center toward the cold
+        // side (opposite the hot/back cell). Clears the label without
+        // overlapping the cold line.
+        var b0 = rackBackCell(r);
+        var cdx = (r.gridCell[0] - b0.x) * 0.125, cdy = (r.gridCell[1] - b0.y) * 0.125;
+        return { x: (r.gridCell[0] + 0.5 + cdx) * px, y: (r.gridCell[1] + 0.5 + cdy) * px };
+      }
+      var bc = rackBackCell(r);
+      return { x: (bc.x + 0.5) * px, y: (bc.y + 0.5) * px };
+    }
     var u = deps.room.findUplink(state, id);
     if (u) return { x: (u.gridCell[0] + 0.5) * px, y: (u.gridCell[1] + 0.5) * px };
     return null;
   }
 
-  // Render the connections overlay: link lines (under) + uplink glyphs
-  // (over) as one SVG sized to the room. Only visible in conn mode (CSS).
+  // Compact bandwidth string for on-canvas labels (e.g. "30G", "1.5G").
+  function bpsShort(b) {
+    b = b || 0;
+    if (b >= 1e9) return (Math.round(b / 1e8) / 10).toString().replace(/\.0$/, '') + 'G';
+    if (b >= 1e6) return Math.round(b / 1e6) + 'M';
+    if (b > 0)    return Math.round(b / 1e3) + 'k';
+    return '0';
+  }
+
+  // Render the connections overlay: directed link lines (arrowheads +
+  // traffic labels), ISP glyphs, and each rack's IN (orange) / OUT
+  // (purple) ports.
   function renderConnections() {
     if (!els.roomConn) return;
     var px = ui.cellPx;
     var W = state.widthTiles * px, H = state.heightTiles * px;
-    var info = (state.uplinks && state.uplinks.length && deps.engine.uplinkInfo)
-                 ? deps.engine.uplinkInfo(state, state) : { uplinks: [] };
-    var overById = {};
-    for (var oi = 0; oi < info.uplinks.length; oi++) overById[info.uplinks[oi].id] = info.uplinks[oi];
+    var cinfo = deps.engine.connInfo ? deps.engine.connInfo(state, state)
+                                     : { racks: {}, uplinks: [], links: [] };
+    var upOver = {};
+    for (var oi = 0; oi < cinfo.uplinks.length; oi++) upOver[cinfo.uplinks[oi].id] = cinfo.uplinks[oi];
+
+    var rr = portRadius();
+    // A 'port' drag either repositions a port (mode 'move') or, from an
+    // OUT port over another endpoint, draws a link (mode 'link').
+    var dp = (ui.drag && ui.drag.kind === 'port') ? ui.drag : null;
+    var selId = (ui.selection.kind === 'rack')   ? ui.selection.rackId
+              : (ui.selection.kind === 'uplink') ? ui.selection.upId : null;
+    var selLink = (ui.selection.kind === 'link') ? ui.selection : null;
+    var selPort = (ui.selection.kind === 'port') ? ui.selection : null;
+    var links = state.links || [];
+
+    // Live position for a port mid-move (right-click-hold; drawn at cursor).
+    function livePort(rackId, which) {
+      if (dp && dp.gesture === 'move' && dp.rackId === rackId && dp.which === which && dp.toX != null) {
+        return { x: dp.toX, y: dp.toY };
+      }
+      return portPoint(rackId, which);
+    }
 
     var svg = '<svg class="hr-conn-svg" width="' + W + '" height="' + H +
-              '" viewBox="0 0 ' + W + ' ' + H + '">';
-    // links
-    var links = state.links || [];
+              '" viewBox="0 0 ' + W + ' ' + H + '">' +
+      '<defs>' +
+        '<marker id="hr-arrow" markerWidth="7" markerHeight="7" refX="5.4" refY="3" orient="auto" markerUnits="userSpaceOnUse">' +
+          '<path d="M0,0 L6,3 L0,6 Z" class="hr-arrow-ok"/></marker>' +
+        '<marker id="hr-arrow-over" markerWidth="7" markerHeight="7" refX="5.4" refY="3" orient="auto" markerUnits="userSpaceOnUse">' +
+          '<path d="M0,0 L6,3 L0,6 Z" class="hr-arrow-over"/></marker>' +
+      '</defs>';
+
+    // Directed links: OUT → IN / ISP, arrowhead + a traffic label
+    // ("+added / aggregate") at the midpoint.
+    var labels = '';
     for (var i = 0; i < links.length; i++) {
-      var pa = endpointCenter(links[i].a), pb = endpointCenter(links[i].b);
-      if (!pa || !pb) continue;
-      svg += '<line class="hr-link" data-link-a="' + esc(links[i].a) + '" data-link-b="' + esc(links[i].b) +
-             '" x1="' + pa.x.toFixed(1) + '" y1="' + pa.y.toFixed(1) +
-             '" x2="' + pb.x.toFixed(1) + '" y2="' + pb.y.toFixed(1) + '"/>';
+      var a = livePort(links[i].from, 'out');
+      var b = deps.room.findRack(state, links[i].to) ? livePort(links[i].to, 'in') : portPoint(links[i].to);
+      if (!a || !b) continue;
+      var over = false;
+      for (var li = 0; li < cinfo.links.length; li++) {
+        if (cinfo.links[li].from === links[i].from && cinfo.links[li].to === links[i].to) { over = cinfo.links[li].over; break; }
+      }
+      var incident = selId && (links[i].from === selId || links[i].to === selId);
+      var isSel = selLink && selLink.from === links[i].from && selLink.to === links[i].to;
+      var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+      var bx = b.x - dx / len * (rr + 1), by = b.y - dy / len * (rr + 1);
+      svg += '<line class="hr-link' + (over ? ' hr-link-over' : '') + (incident ? ' hr-link-incident' : '') +
+             (isSel ? ' hr-link-sel' : '') +
+             '" data-link-from="' + esc(links[i].from) + '" data-link-to="' + esc(links[i].to) +
+             '" x1="' + a.x.toFixed(1) + '" y1="' + a.y.toFixed(1) +
+             '" x2="' + bx.toFixed(1) + '" y2="' + by.toFixed(1) +
+             '" marker-end="url(#' + (over ? 'hr-arrow-over' : 'hr-arrow') + ')"/>';
+      var rf = cinfo.racks[links[i].from];
+      if (rf) {
+        var mx = (a.x + bx) / 2, my = (a.y + by) / 2;
+        labels += '<text class="hr-link-label' + (over ? ' hr-link-label-over' : '') +
+                  '" x="' + mx.toFixed(1) + '" y="' + (my - 3).toFixed(1) + '">+' +
+                  bpsShort(rf.demand) + ' / ' + bpsShort(rf.flow) + '</text>';
+      }
     }
-    // uplink glyphs
+
+    // Rubber-band line while drawing a new link (OUT port → cursor).
+    if (dp && dp.gesture === 'link' && dp.toX != null) {
+      var ps = portPoint(dp.fromId, 'out');
+      if (ps) svg += '<line class="hr-link hr-link-draft" x1="' + ps.x.toFixed(1) + '" y1="' + ps.y.toFixed(1) +
+                     '" x2="' + dp.toX.toFixed(1) + '" y2="' + dp.toY.toFixed(1) + '"/>';
+    }
+
+    // ISP glyphs (single upload port marked with a ring).
     var ups = state.uplinks || [];
     var sz = Math.max(10, px - 4);
-    var dragLink = (ui.drag && ui.drag.kind === 'link') ? ui.drag : null;
     for (var k = 0; k < ups.length; k++) {
       var up = ups[k];
-      var cx = (up.gridCell[0] + 0.5) * px, cy = (up.gridCell[1] + 0.5) * px;
-      var half = sz / 2;
-      var over = overById[up.id] && overById[up.id].over;
+      var cx = (up.gridCell[0] + 0.5) * px, cy = (up.gridCell[1] + 0.5) * px, half = sz / 2;
+      var over2 = upOver[up.id] && upOver[up.id].over;
       var upSel = (ui.selection.kind === 'uplink' && ui.selection.upId === up.id) ? ' hr-uplink-sel' : '';
-      var upEnd = (dragLink && (dragLink.fromId === up.id || dragLink.targetId === up.id)) ? ' hr-uplink-linkend' : '';
-      svg += '<g class="hr-uplink' + (over ? ' hr-uplink-over' : '') + upSel + upEnd + '" data-uplink-id="' + esc(up.id) +
+      var upTgt = (dp && dp.targetId === up.id) ? ' hr-uplink-linkend' : '';
+      svg += '<g class="hr-uplink' + (over2 ? ' hr-uplink-over' : '') + upSel + upTgt + '" data-uplink-id="' + esc(up.id) +
              '" transform="translate(' + (cx - half).toFixed(1) + ',' + (cy - half).toFixed(1) + ')">' +
                '<rect x="0" y="0" width="' + sz + '" height="' + sz + '" rx="3" />' +
-               // up/down arrows (network egress glyph)
                '<path d="M ' + (sz * 0.32) + ' ' + (sz * 0.68) + ' L ' + (sz * 0.32) + ' ' + (sz * 0.32) +
                  ' M ' + (sz * 0.22) + ' ' + (sz * 0.42) + ' L ' + (sz * 0.32) + ' ' + (sz * 0.30) +
                  ' L ' + (sz * 0.42) + ' ' + (sz * 0.42) +
                  ' M ' + (sz * 0.68) + ' ' + (sz * 0.32) + ' L ' + (sz * 0.68) + ' ' + (sz * 0.68) +
                  ' M ' + (sz * 0.58) + ' ' + (sz * 0.58) + ' L ' + (sz * 0.68) + ' ' + (sz * 0.70) +
                  ' L ' + (sz * 0.78) + ' ' + (sz * 0.58) + '" class="hr-uplink-glyph" fill="none"/>' +
-             '</g>';
+             '</g>' +
+             '<circle class="hr-port hr-port-isp" data-uplink-id="' + esc(up.id) + '" data-port="isp" ' +
+               'cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + (half + 2).toFixed(1) + '"/>';
     }
-    // rubber-band line while drawing
-    if (ui.drag && ui.drag.kind === 'link' && ui.drag.toX != null) {
-      var ps = endpointCenter(ui.drag.fromId);
-      if (ps) {
-        svg += '<line class="hr-link hr-link-draft" x1="' + ps.x.toFixed(1) + '" y1="' + ps.y.toFixed(1) +
-               '" x2="' + ui.drag.toX.toFixed(1) + '" y2="' + ui.drag.toY.toFixed(1) + '"/>';
-      }
+
+    // Rack ports: IN (orange) + OUT (purple). Source OUT, prospective
+    // target, and the selected port get highlight classes.
+    var racks = state.racks || [];
+    for (var ri = 0; ri < racks.length; ri++) {
+      var rk = racks[ri];
+      var pin = livePort(rk.id, 'in'), pout = livePort(rk.id, 'out');
+      var tgt = dp && dp.targetId === rk.id ? ' hr-port-target' : '';
+      var src = dp && dp.fromId === rk.id && dp.which === 'out' ? ' hr-port-active' : '';
+      var inSel  = selPort && selPort.rackId === rk.id && selPort.portWhich === 'in'  ? ' hr-port-sel' : '';
+      var outSel = selPort && selPort.rackId === rk.id && selPort.portWhich === 'out' ? ' hr-port-sel' : '';
+      svg += '<circle class="hr-port hr-port-in' + tgt + inSel + '" data-port-rack="' + esc(rk.id) + '" data-port="in" ' +
+               'cx="' + pin.x.toFixed(1) + '" cy="' + pin.y.toFixed(1) + '" r="' + rr + '"/>';
+      svg += '<circle class="hr-port hr-port-out' + src + outSel + '" data-port-rack="' + esc(rk.id) + '" data-port="out" ' +
+               'cx="' + pout.x.toFixed(1) + '" cy="' + pout.y.toFixed(1) + '" r="' + rr + '"/>';
     }
-    svg += '</svg>';
+
+    svg += labels + '</svg>';     // labels last so they sit above lines/ports
     els.roomConn.innerHTML = svg;
   }
 
   function handleConnPointerDown(ev) {
+    var portEl = ev.target.closest('[data-port]');
     var upEl = ev.target.closest('[data-uplink-id]');
     var rackEl = ev.target.closest('.hr-rack-tile');
     var linkEl = ev.target.closest('.hr-link');
-    // Place-uplink tool: click empty floor to drop one.
-    if (ui.connTool === 'uplink' && !upEl && !rackEl) {
+    // Place-uplink tool: click empty floor (not a port/glyph/rack) to drop one.
+    if (ui.connTool === 'uplink' && !upEl && !rackEl && !portEl) {
       var cell = pointToCell(ev.clientX, ev.clientY);
       if (cell) {
         var uv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
@@ -2296,48 +2408,42 @@
       }
       return;
     }
-    // Click an endpoint → start drawing a link from it.
-    var startId = upEl ? upEl.dataset.uplinkId : (rackEl ? rackEl.dataset.rackId : null);
-    if (startId) { startLinkDraw(startId, ev); return; }
-    // Click a link line (not an endpoint) → select it (for Delete).
+    // LEFT-click a port to use it: drag an OUT port onto another rack/ISP
+    // to draw a link; a click without movement selects the port (its info
+    // shows in the lower panes). Moving a port is right-click-hold instead
+    // (wired in wireRoomPan), so a missed left-drag just cancels - it never
+    // accidentally repositions the port.
+    if (portEl && portEl.dataset.port === 'out') { startPortDrag(portEl.dataset.portRack, 'out', 'link', ev); return; }
+    if (portEl && portEl.dataset.port === 'in')  { startPortDrag(portEl.dataset.portRack, 'in', 'select', ev); return; }
+    if (upEl)   { select({ kind: 'uplink', upId: upEl.dataset.uplinkId }); return; }
+    if (rackEl) { select({ kind: 'rack', rackId: rackEl.dataset.rackId }); return; }
+    // Click a link line → select it (info shows in both lower panes).
     if (linkEl) {
-      ui.selectedLink = { a: linkEl.dataset.linkA, b: linkEl.dataset.linkB };
-      highlightSelectedLink();
+      select({ kind: 'link', from: linkEl.dataset.linkFrom, to: linkEl.dataset.linkTo });
       return;
     }
-    ui.selectedLink = null;
-    highlightSelectedLink();
+    select({ kind: 'none' });
   }
 
-  function highlightSelectedLink() {
-    var lines = els.roomConn.querySelectorAll('.hr-link');
-    for (var i = 0; i < lines.length; i++) {
-      var sel = ui.selectedLink &&
-        lines[i].dataset.linkA === ui.selectedLink.a && lines[i].dataset.linkB === ui.selectedLink.b;
-      lines[i].classList.toggle('hr-link-sel', !!sel);
-    }
-  }
-
-  // Spotlight the two endpoints of an in-flight link draw on the rack
-  // tiles (which live in #hr-room-racks, outside the conn SVG). With no
-  // active link drag this clears every ring. Uplink endpoints are marked
-  // inside renderConnections since they live in the SVG.
-  function markLinkEndpointRacks() {
-    if (!els.roomRacks) return;
-    var d = (ui.drag && ui.drag.kind === 'link') ? ui.drag : null;
-    var tiles = els.roomRacks.querySelectorAll('.hr-rack-tile');
-    for (var i = 0; i < tiles.length; i++) {
-      var id = tiles[i].dataset.rackId;
-      var on = d && (id === d.fromId || id === d.targetId);
-      tiles[i].classList.toggle('hr-rack-link-end', !!on);
-    }
-  }
-
-  function startLinkDraw(fromId, ev) {
-    ui.drag = { kind: 'link', fromId: fromId, startX: ev.clientX, startY: ev.clientY, toX: null, toY: null };
+  // gesture: 'link' (left-drag OUT → link, no-move selects),
+  //          'select' (left IN → no-move selects, drag cancels),
+  //          'move' (right-click-hold → reposition the port).
+  function startPortDrag(rackId, which, gesture, ev) {
+    ui.drag = { kind: 'port', rackId: rackId, which: which, gesture: gesture, fromId: rackId,
+                targetId: null, startX: ev.clientX, startY: ev.clientY, toX: null, toY: null, moved: false };
     document.addEventListener('pointermove', onDragMove);
     document.addEventListener('pointerup',   onDragEnd, { once: true });
     document.addEventListener('pointercancel', cancelDrag, { once: true });
+  }
+
+  function linkFailMsg(reason) {
+    switch (reason) {
+      case 'dup':          return 'Those are already linked.';
+      case 'out-occupied': return 'This rack already has an outbound link - one OUT per rack.';
+      case 'cycle':        return 'That would loop the path back on itself.';
+      case 'self':         return 'A rack cannot link to itself.';
+      default:             return 'Could not connect those.';
+    }
   }
 
   // Link right-click → Delete. Mirrors the uplink menu; the line stays
@@ -2358,8 +2464,9 @@
       if (!btn) return;
       if (btn.dataset.ctx === 'link-delete') {
         deps.room.removeLink(state, a, b);
-        ui.selectedLink = null;
-        renderConnections(); mutated();
+        if (ui.selection.kind === 'link') select({ kind: 'none' });
+        else renderConnections();
+        mutated();
       }
       closeRackContextMenu();
     });
@@ -2599,8 +2706,8 @@
     if (ui.armed === 'connections') {
       return { title: 'Connections layer',
         body: (ui.connTool === 'uplink')
-          ? 'Click a tile to place an uplink.'
-          : 'Drag rack&#8596;rack or rack&#8596;uplink to link; use + Uplink to add one.' };
+          ? 'Click a tile to place an ISP uplink.'
+          : 'Each rack has a purple OUT port and an orange IN port. Left-drag a rack&#39;s OUT onto another rack or the ISP to link them; right-click and hold a port to move it. Traffic aggregates along the chain; every link is capped by its source rack&#39;s switch bandwidth, the ISP by its Max Gbps. Click a link or a port for details. Use + Uplink to add the ISP.' };
     }
     return null;
   }
@@ -2653,6 +2760,11 @@
     // Selected cool source / uplink → editable form in this (right) pane.
     if (ui.selection.kind === 'coolSource') { renderCoolEditPane(); return; }
     if (ui.selection.kind === 'uplink')     { renderUplinkEditPane(); return; }
+    // Selected link / connection port (Connections layer). A selected rack
+    // in conn mode shows its connections in the LEFT details pane; the
+    // right pane falls through to the layer instructions below.
+    if (ui.selection.kind === 'link') { renderLinkPane(); return; }
+    if (ui.selection.kind === 'port') { renderPortPane(); return; }
     // Non-Rack layer with nothing selected: show the active layer's
     // instructions (styled panel) instead of a rack strip.
     var layer = activeLayerInfo();
@@ -2796,13 +2908,13 @@
     if (!u) { ui.selection = { kind: 'none' }; renderRack(); return; }
     els.rackLabel.style.borderLeft = '';
     els.rackLabel.style.paddingLeft = '';
-    els.rackLabel.textContent = 'Uplink';
+    els.rackLabel.textContent = uplinkLabel(u.id) + ' (ISP)';
     els.rackReadout.textContent = '';
     els.rackReadout.className = 'hr-readout';
     els.rackElev.innerHTML =
       '<div class="hr-edit-pane">' +
-        '<label class="hr-field"><b>Max Gbps</b><input type="number" min="0" step="1" data-edit-up="maxGbps" value="' + ((u.maxBps || 0) / 1e9) + '"></label>' +
-        '<label class="hr-field"><b>Intra-rack %</b><input type="number" min="0" max="100" step="5" data-edit-up="intraPct" value="' + Math.round((u.intraRackPct || 0) * 100) + '"></label>' +
+        '<label class="hr-field"><b>ISP Max Gbps</b><input type="number" min="0" step="1" data-edit-up="maxGbps" value="' + ((u.maxBps || 0) / 1e9) + '"></label>' +
+        '<label class="hr-field"><b>Intra-rack % (all racks)</b><input type="number" min="0" max="100" step="5" data-edit-room="intraPct" value="' + Math.round((state.intraRackPct != null ? state.intraRackPct : 0.5) * 100) + '"></label>' +
         '<label class="hr-field"><b>Cost $</b><input type="number" min="0" step="100" data-edit-up="cost" value="' + (u.cost || 0) + '"></label>' +
         '<label class="hr-field"><b>Watts</b><input type="number" min="0" step="10" data-edit-up="watts" value="' + (u.watts || 0) + '"></label>' +
         '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-up-del="1">Delete</button></div>' +
@@ -2811,18 +2923,226 @@
       inp.addEventListener('change', function () {
         var k = inp.dataset.editUp;
         var patch;
-        if (k === 'maxGbps')      patch = { maxBps: (+inp.value || 0) * 1e9 };
-        else if (k === 'intraPct') patch = { intraRackPct: (+inp.value || 0) / 100 };
-        else                       patch = (function(){ var p = {}; p[k] = +inp.value || 0; return p; })();
+        if (k === 'maxGbps') patch = { maxBps: (+inp.value || 0) * 1e9 };
+        else                 patch = (function(){ var p = {}; p[k] = +inp.value || 0; return p; })();
         deps.room.editUplink(state, ui.selection.upId, patch);
         renderConnections(); renderDetails(); renderRack(); mutated();
       });
+    });
+    // Intra-rack % is a room-wide knob (it scales every rack's demand).
+    var intraInp = els.rackElev.querySelector('[data-edit-room="intraPct"]');
+    if (intraInp) intraInp.addEventListener('change', function () {
+      deps.room.editRoom(state, { intraRackPct: (+intraInp.value || 0) / 100 });
+      renderConnections(); renderDetails(); renderRack(); mutated();
     });
     var udel = els.rackElev.querySelector('[data-edit-up-del]');
     if (udel) udel.addEventListener('click', function () {
       deps.room.removeUplink(state, ui.selection.upId);
       select({ kind: 'none' });
       renderConnections(); mutated();
+    });
+    // Read-only ISP load / link list lives in the left details pane.
+  }
+
+  // A human label for an uplink (state carries no name): its 1-based
+  // index in placement order.
+  function uplinkLabel(id) {
+    var ups = state.uplinks || [];
+    for (var i = 0; i < ups.length; i++) if (ups[i].id === id) return 'Uplink ' + (i + 1);
+    return 'Uplink';
+  }
+
+  // The endpoints linked to a rack/uplink, with direction relative to it:
+  // dir 'out' = this endpoint feeds the other (its OUT → other IN); dir
+  // 'in' = the other feeds this one.
+  function linkEndpointsFor(id) {
+    var out = [], links = state.links || [];
+    for (var i = 0; i < links.length; i++) {
+      var l = links[i], other = null, dir = null;
+      if (l.from === id)    { other = l.to;   dir = 'out'; }
+      else if (l.to === id) { other = l.from; dir = 'in'; }
+      else continue;
+      var r = deps.room.findRack(state, other);
+      if (r) { out.push({ id: other, kind: 'rack', label: deps.room.labelFor(state, r), dir: dir }); continue; }
+      if (deps.room.findUplink(state, other)) {
+        out.push({ id: other, kind: 'uplink', label: uplinkLabel(other), dir: dir });
+      }
+    }
+    return out;
+  }
+
+  // Human label for any link endpoint (rack label or "Uplink N").
+  function endpointLabel(id) {
+    var r = deps.room.findRack(state, id);
+    if (r) return deps.room.labelFor(state, r);
+    if (deps.room.findUplink(state, id)) return uplinkLabel(id);
+    return id;
+  }
+
+  // The switches in a rack that supply its uplink capacity (#1/#3).
+  function switchesIn(rack) {
+    var out = [];
+    var slots = rack && rack.slots ? rack.slots : [];
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i];
+      if (!s || !s.cid) continue;
+      var e = deps.data.getEntry(s.cid, state.customCatalog);
+      if (e && e.category === 'switch') out.push({ name: e.name, bw: e.bwUpBps || 0 });
+    }
+    return out;
+  }
+
+  // Shared info block for a selected LINK (both lower panes, #2/#6): the
+  // traffic the source rack adds + the aggregate crossing the link, vs the
+  // source rack's switch capacity.
+  function linkInfoHtml(from, to) {
+    var ci = deps.engine.connInfo(state, state);
+    var rf = ci.racks[from] || { demand: 0, flow: 0, cap: 0, over: false };
+    var pairs = [
+      ['From', esc(endpointLabel(from)) + ' (OUT)'],
+      ['To', esc(endpointLabel(to)) + (deps.room.findUplink(state, to) ? ' (ISP)' : ' (IN)')],
+      ['Adds here', prettyBps(rf.demand)],
+      ['Across link', prettyBps(rf.flow)],
+      ['Source capacity', prettyBps(rf.cap)]
+    ];
+    var h = '<div class="hr-kv-pairs">';
+    for (var i = 0; i < pairs.length; i++) h += '<span class="hr-kv-pair"><b>' + pairs[i][0] + '</b> ' + pairs[i][1] + '</span>';
+    h += '</div>';
+    if (rf.over) h += '<p class="hr-conn-warn">Over the source rack&#39;s switch capacity.</p>';
+    return h;
+  }
+
+  // Shared info block for a selected PORT (#3). OUT lists the switch gear
+  // that provides the rack's uplink capacity; IN shows inbound aggregate.
+  function portInfoHtml(rackId, which) {
+    var ci = deps.engine.connInfo(state, state);
+    var rec = ci.racks[rackId] || { demand: 0, flow: 0, cap: 0 };
+    var rack = deps.room.findRack(state, rackId);
+    var label = rack ? deps.room.labelFor(state, rack) : rackId;
+    if (which === 'out') {
+      var sw = rack ? switchesIn(rack) : [];
+      var h = '<div class="hr-kv-pairs">' +
+                '<span class="hr-kv-pair"><b>Port</b> OUT (uplink)</span>' +
+                '<span class="hr-kv-pair"><b>Rack</b> ' + esc(label) + '</span>' +
+                '<span class="hr-kv-pair"><b>Capacity</b> ' + prettyBps(rec.cap) + '</span>' +
+                '<span class="hr-kv-pair"><b>Carrying</b> ' + prettyBps(rec.flow) + '</span>' +
+              '</div>';
+      h += '<h4 class="hr-h2">Switch gear providing capacity</h4>';
+      if (sw.length) {
+        h += '<ul class="hr-conn-list">';
+        for (var i = 0; i < sw.length; i++) {
+          h += '<li class="hr-conn-row"><span class="hr-conn-name">' + esc(sw[i].name) + '</span>' +
+               '<span class="hr-conn-dir">' + prettyBps(sw[i].bw) + '</span></li>';
+        }
+        h += '</ul>';
+      } else {
+        h += '<p class="hr-conn-warn">No switch in this rack - 0 uplink capacity. Add a switch.</p>';
+      }
+      return h;
+    }
+    var inbound = Math.max(0, (rec.flow || 0) - (rec.demand || 0));
+    return '<div class="hr-kv-pairs">' +
+             '<span class="hr-kv-pair"><b>Port</b> IN (downlink)</span>' +
+             '<span class="hr-kv-pair"><b>Rack</b> ' + esc(label) + '</span>' +
+             '<span class="hr-kv-pair"><b>Inbound</b> ' + prettyBps(inbound) + '</span>' +
+             '<span class="hr-kv-pair"><b>This rack adds</b> ' + prettyBps(rec.demand) + '</span>' +
+           '</div>';
+  }
+
+  // Right-pane (rack-elevation) view for a selected link: editable action
+  // only (Delete). The read-only info lives in the left details pane.
+  function renderLinkPane() {
+    var sel = ui.selection;
+    els.rackLabel.style.borderLeft = ''; els.rackLabel.style.paddingLeft = '';
+    els.rackLabel.textContent = endpointLabel(sel.from) + ' → ' + endpointLabel(sel.to);
+    els.rackReadout.textContent = ''; els.rackReadout.className = 'hr-readout';
+    els.rackElev.innerHTML =
+      '<div class="hr-layer-panel">' +
+        '<h4 class="hr-h2">Link</h4>' +
+        '<p class="hr-layer-help">Details are in the left pane.</p>' +
+        '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-link-del="1">Delete Link</button></div>' +
+      '</div>';
+    var del = els.rackElev.querySelector('[data-link-del]');
+    if (del) del.addEventListener('click', function () {
+      deps.room.removeLink(state, sel.from, sel.to);
+      select({ kind: 'none' });
+      mutated();
+    });
+  }
+
+  // Right-pane view for a selected connection port: gesture hints only
+  // (ports have no editable fields). The read-only info is in the left pane.
+  function renderPortPane() {
+    var sel = ui.selection;
+    var rack = deps.room.findRack(state, sel.rackId);
+    els.rackLabel.style.borderLeft = ''; els.rackLabel.style.paddingLeft = '';
+    els.rackLabel.textContent = (rack ? deps.room.labelFor(state, rack) : '') +
+      ' · ' + (sel.portWhich === 'out' ? 'OUT port' : 'IN port');
+    els.rackReadout.textContent = ''; els.rackReadout.className = 'hr-readout';
+    els.rackElev.innerHTML =
+      '<div class="hr-layer-panel">' +
+        '<h4 class="hr-h2">' + (sel.portWhich === 'out' ? 'OUT (uplink) port' : 'IN (downlink) port') + '</h4>' +
+        '<p class="hr-layer-help">Details are in the left pane. Right-click and hold to move this port.' +
+          (sel.portWhich === 'out' ? ' Left-drag it onto another rack or the ISP to link.' : '') + '</p>' +
+      '</div>';
+  }
+
+  // Shared connections doc for the rack pane + the ISP edit pane: a
+  // capacity/flow readout (from connInfo) above a directional list of
+  // links (OUT to … / IN from …), each removable via ×.
+  function connListHtml(selfId, selfLabel) {
+    var conns = linkEndpointsFor(selfId);
+    var ci = deps.engine.connInfo(state, state);
+    var meta = '', rinfo = ci.racks[selfId];
+    if (rinfo) {
+      meta = '<div class="hr-conn-stats' + (rinfo.over ? ' hr-conn-over' : '') + '">' +
+               '<div>Switch (uplink) capacity: <b>' + prettyBps(rinfo.cap) + '</b></div>' +
+               '<div>This rack adds: <b>' + prettyBps(rinfo.demand) + '</b> north-south</div>' +
+               '<div>OUT link carries: <b>' + prettyBps(rinfo.flow) + '</b></div>' +
+               (rinfo.over ? '<div class="hr-conn-warn">Over capacity - add switch bandwidth or split the load.</div>' : '') +
+               (rinfo.outTo == null && rinfo.demand > 0 ? '<div class="hr-conn-warn">Not routed to an ISP yet.</div>' : '') +
+             '</div>';
+    } else {
+      for (var u = 0; u < ci.uplinks.length; u++) if (ci.uplinks[u].id === selfId) {
+        var uu = ci.uplinks[u];
+        meta = '<div class="hr-conn-stats' + (uu.over ? ' hr-conn-over' : '') + '">' +
+                 '<div>ISP load: <b>' + prettyBps(uu.load) + '</b> / ' + prettyBps(uu.cap) + '</div>' +
+                 (uu.over ? '<div class="hr-conn-warn">Over the ISP cap - raise Max Gbps or reduce demand.</div>' : '') +
+               '</div>';
+      }
+    }
+    if (!conns.length) {
+      return meta + '<p class="hr-conn-count">' + esc(selfLabel) + ' has no links yet.</p>' +
+             '<p class="hr-layer-help">Drag the purple OUT port onto another rack&#39;s orange IN port, or onto the ISP.</p>';
+    }
+    var h = meta + '<p class="hr-conn-count">' + esc(selfLabel) + ' links:</p><ul class="hr-conn-list">';
+    for (var i = 0; i < conns.length; i++) {
+      var dirLabel = conns[i].dir === 'out' ? 'OUT to' : 'IN from';
+      h += '<li class="hr-conn-row" data-conn-other="' + esc(conns[i].id) + '">' +
+             '<span class="hr-conn-kdot hr-conn-kdot-' + conns[i].kind + '"></span>' +
+             '<span class="hr-conn-name"><span class="hr-conn-dir">' + dirLabel + '</span> ' + esc(conns[i].label) + '</span>' +
+             '<button type="button" class="hr-conn-del" data-conn-del="' + esc(conns[i].id) +
+               '" title="Remove this link" aria-label="Remove link to ' + esc(conns[i].label) + '">×</button>' +
+           '</li>';
+    }
+    h += '</ul><p class="hr-layer-help">Click a row to jump to that endpoint; × removes the link.</p>';
+    return h;
+  }
+
+  function wireConnList(container, selfId) {
+    container.querySelectorAll('[data-conn-del]').forEach(function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        deps.room.removeLink(state, selfId, btn.dataset.connDel);
+        renderConnections(); renderRack(); renderDetails(); mutated();
+      });
+    });
+    container.querySelectorAll('[data-conn-other]').forEach(function (row) {
+      row.addEventListener('click', function () {
+        var oid = row.dataset.connOther;
+        if (deps.room.findUplink(state, oid)) select({ kind: 'uplink', upId: oid });
+        else                                  select({ kind: 'rack', rackId: oid });
+      });
     });
   }
 
@@ -3271,7 +3591,13 @@
       }
     } else if (ui.selection.kind === 'rack') {
       var r2 = selectedRack();
-      if (r2) {
+      if (r2 && ui.armed === 'connections') {
+        // In the Connections layer the left pane documents this rack's
+        // links (info); editing rack properties happens in the Racks layer.
+        var rlabel = deps.room.labelFor(state, r2);
+        html += '<h3 class="hr-h">Rack ' + esc(rlabel) + ' connections</h3>';
+        html += connListHtml(r2.id, rlabel);
+      } else if (r2) {
         var s = deps.engine.summarizeRack(r2, state);
         var label = deps.room.labelFor(state, r2);
         html += '<div class="hr-detail-h-row">' +
@@ -3344,24 +3670,15 @@
     } else if (ui.selection.kind === 'uplink') {
       var udu = deps.room.findUplink(state, ui.selection.upId);
       if (udu) {
-        var uinfo = deps.engine.uplinkInfo(state, state);
-        var mine = null;
-        for (var mi = 0; mi < uinfo.uplinks.length; mi++) if (uinfo.uplinks[mi].id === udu.id) mine = uinfo.uplinks[mi];
-        var over = mine && mine.over;
-        html += '<h3 class="hr-h">Uplink' + (over ? ' <span class="hr-lock-badge" title="Over capacity">over</span>' : '') + '</h3>';
-        var upp = [
-          ['Tile', '(' + udu.gridCell[0] + ', ' + udu.gridCell[1] + ')'],
-          ['Max', prettyBps(udu.maxBps)],
-          ['Intra-rack', Math.round((udu.intraRackPct || 0) * 100) + '%'],
-          ['Load', mine ? prettyBps(mine.load) : '0 bps'],
-          ['Cost', '$' + (udu.cost || 0).toLocaleString()],
-          ['Power', (udu.watts || 0) + ' W']
-        ];
-        html += '<div class="hr-kv-pairs">';
-        for (var upi = 0; upi < upp.length; upi++) html += '<span class="hr-kv-pair"><b>' + upp[upi][0] + '</b> ' + upp[upi][1] + '</span>';
-        html += '</div>';
-        html += '<p class="hr-muted">Edit this uplink in the right pane.</p>';
+        html += '<h3 class="hr-h">' + esc(uplinkLabel(udu.id)) + ' (ISP)</h3>';
+        html += connListHtml(udu.id, uplinkLabel(udu.id));
+        html += '<p class="hr-muted">Edit Max Gbps / intra-rack % / cost / watts in the right pane.</p>';
       }
+    } else if (ui.selection.kind === 'link') {
+      html += '<h3 class="hr-h">Link</h3>' + linkInfoHtml(ui.selection.from, ui.selection.to);
+    } else if (ui.selection.kind === 'port') {
+      html += '<h3 class="hr-h">' + (ui.selection.portWhich === 'out' ? 'OUT (uplink) port' : 'IN (downlink) port') + '</h3>';
+      html += portInfoHtml(ui.selection.rackId, ui.selection.portWhich);
     } else {
       // room overview
       var rs = ui.lastSummary || deps.engine.summarizeRoom(state, state);
@@ -3424,6 +3741,13 @@
   }
 
   function wireDetailsEvents() {
+    // Connections info lists (ISP / rack in conn mode) live in this pane
+    // now; wire their row-jump + × removal.
+    if (els.details.querySelector('[data-conn-del], [data-conn-other]')) {
+      var selfId = (ui.selection.kind === 'uplink') ? ui.selection.upId
+                 : (ui.selection.kind === 'rack')   ? ui.selection.rackId : null;
+      if (selfId) wireConnList(els.details, selfId);
+    }
     els.details.querySelectorAll('[data-act-det]').forEach(function (b) {
       b.addEventListener('click', function () {
         var a = b.dataset.actDet;
@@ -3662,7 +3986,7 @@
     var dy = Math.abs(ev.clientY - ui.drag.startY);
     if (ui.drag.kind === 'rack' || ui.drag.kind === 'device' ||
         ui.drag.kind === 'door' || ui.drag.kind === 'coolSource' ||
-        ui.drag.kind === 'link' || ui.drag.kind === 'place') {
+        ui.drag.kind === 'port' || ui.drag.kind === 'place') {
       if (!ui.drag.moved && dx < 4 && dy < 4) return;  // click threshold
       ui.drag.moved = true;
       if (ui.drag.kind === 'place' && ui.drag.ghost) ui.drag.ghost.style.display = '';
@@ -3729,21 +4053,22 @@
       // Cooling/uplink drag from the palette: outline the target tile.
       var pcell = pointToCell(ev.clientX, ev.clientY);
       if (pcell) showPlacePreview(pcell.x, pcell.y);
-    } else if (ui.drag.kind === 'link') {
-      // N1: rubber-band the link line to the cursor (room-local coords).
+    } else if (ui.drag.kind === 'port') {
+      // N5: behavior depends on the gesture. 'link' (left-drag from OUT)
+      // tracks a link target; 'move' (right-click-hold) repositions the
+      // port; 'select' (left IN) does neither.
       var rect = els.room.getBoundingClientRect();
       ui.drag.toX = ev.clientX - rect.left;
       ui.drag.toY = ev.clientY - rect.top;
       ui.drag.moved = true;
-      // Highlight the single endpoint under the cursor as the prospective
-      // target. A link connects exactly its two endpoints - never the
-      // racks the line happens to pass over - so spotlighting the hovered
-      // endpoint makes that explicit while drawing.
-      var lh = underEl && underEl.closest('[data-uplink-id], .hr-rack-tile');
-      var lhId = lh ? (lh.dataset.uplinkId || lh.dataset.rackId) : null;
-      ui.drag.targetId = (lhId && lhId !== ui.drag.fromId) ? lhId : null;
+      var tId = null;
+      if (ui.drag.gesture === 'link') {
+        var lh = underEl && underEl.closest('[data-port-rack], [data-uplink-id], .hr-rack-tile');
+        var cand = lh ? (lh.dataset.portRack || lh.dataset.uplinkId || lh.dataset.rackId) : null;
+        if (cand && cand !== ui.drag.fromId) tId = cand;   // a different endpoint = link target
+      }
+      ui.drag.targetId = tId;
       renderConnections();
-      markLinkEndpointRacks();
     }
   }
 
@@ -3936,26 +4261,26 @@
         // click (no move) → select the cool source.
         select({ kind: 'coolSource', csId: d.csId });
       }
-    } else if (d.kind === 'link') {
-      if (d.moved) {
-        // N1: resolve the endpoint under the cursor and add the link.
-        var under = document.elementFromPoint(ev.clientX, ev.clientY);
-        var endEl = under && under.closest('[data-uplink-id], .hr-rack-tile');
-        var endId = endEl ? (endEl.dataset.uplinkId || endEl.dataset.rackId) : null;
-        if (endId && endId !== d.fromId) {
-          var lr = deps.room.addLink(state, d.fromId, endId);
-          if (lr.ok) { renderConnections(); mutated(); }
-          else {
-            renderConnections();
-            if (lr.reason === 'dup') toast('Those are already linked.');
-          }
-        } else {
-          renderConnections();               // clear the draft line
-        }
+    } else if (d.kind === 'port') {
+      if (!d.moved) {
+        // Click (no move) on a port → select it (info in both lower panes).
+        select({ kind: 'port', rackId: d.rackId, portWhich: d.which });
+      } else if (d.gesture === 'move') {
+        // Right-click-hold reposition: offset from gridCell; room.setRackPort
+        // clamps + snaps to a quarter tile.
+        var r = deps.room.findRack(state, d.rackId);
+        if (r && d.toX != null) {
+          deps.room.setRackPort(state, d.rackId, d.which,
+            [d.toX / ui.cellPx - r.gridCell[0], d.toY / ui.cellPx - r.gridCell[1]]);
+          renderConnections(); mutated();
+        } else renderConnections();
+      } else if (d.gesture === 'link' && d.targetId) {
+        // Left-drag from OUT dropped on another endpoint → draw the link.
+        var lr = deps.room.addLink(state, d.fromId, d.targetId);
+        if (lr.ok) { select({ kind: 'rack', rackId: d.fromId }); renderConnections(); mutated(); }
+        else { renderConnections(); toast(linkFailMsg(lr.reason)); }
       } else {
-        // click (no move) on an endpoint → select it (rack or uplink).
-        if (deps.room.findUplink(state, d.fromId)) select({ kind: 'uplink', upId: d.fromId });
-        else                                        select({ kind: 'rack', rackId: d.fromId });
+        renderConnections();   // missed link / select-drag → just cancel
       }
     }
     finishDrag();
@@ -3964,15 +4289,15 @@
   function cancelDrag() { finishDrag(); }
 
   function finishDrag() {
-    var wasLink = !!(ui.drag && ui.drag.kind === 'link');
+    var wasLink = !!(ui.drag && ui.drag.kind === 'port');
     if (ui.drag && ui.drag.ghost && ui.drag.ghost.parentNode) {
       ui.drag.ghost.parentNode.removeChild(ui.drag.ghost);
     }
     ui.drag = null;
     document.removeEventListener('pointermove', onDragMove);
     clearHighlights();
-    // Drop the in-flight link endpoint rings (rack tiles + uplink glyphs).
-    if (wasLink) { markLinkEndpointRacks(); renderConnections(); }
+    // Drop the in-flight draft line + port highlights.
+    if (wasLink) renderConnections();
   }
 
   // ── toasts ────────────────────────────────────────────────────────────

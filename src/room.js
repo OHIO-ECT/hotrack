@@ -23,7 +23,8 @@
     powerWatts: 30000,
     rackUnits: 48,
     maxWatts: 10000,
-    desiredTempF: 65          // target room temperature; drives baseline cooling cost
+    desiredTempF: 65,         // target room temperature; drives baseline cooling cost
+    intraRackPct: 0.5         // N4: share of rack traffic that stays east-west (local)
   };
 
   // ── id factory (per-document monotonic; not stable across imports) ───
@@ -47,13 +48,14 @@
       coolingBtu:  (opts.coolingBtu != null) ? opts.coolingBtu : DEFAULTS.coolingBtu,
       powerWatts:  (opts.powerWatts != null) ? opts.powerWatts : DEFAULTS.powerWatts,
       desiredTempF: (opts.desiredTempF != null) ? opts.desiredTempF : DEFAULTS.desiredTempF,
+      intraRackPct: (opts.intraRackPct != null) ? opts.intraRackPct : DEFAULTS.intraRackPct,
       racks: [],
       customCatalog: [],
       scenario: null,
       door: opts.door || null,             // null = default (south wall, center)
       coolSources: [],                      // E8: per-tile cool-air sources
-      uplinks: [],                          // N1: floor uplink objects
-      links: []                             // N1: edges {a,b} between racks/uplinks
+      uplinks: [],                          // N1: ISP uplink objects (single upload port)
+      links: []                             // N4: directed edges {from, to} (rack OUT → rack IN / ISP)
     };
   }
 
@@ -100,6 +102,10 @@
       orientation: opts.orientation || 'N',
       rackUnits: u,
       maxWatts: (opts.maxWatts != null) ? opts.maxWatts : DEFAULTS.maxWatts,
+      // N4: per-rack connection-port offsets (tile units from gridCell).
+      // null = use the orientation-derived default position.
+      portIn: opts.portIn || null,
+      portOut: opts.portOut || null,
       slots: slots
     };
   }
@@ -204,10 +210,30 @@
       var fit = footprintFits(room, r.gridCell, cand, rackId);
       if (fit.ok) {
         r.orientation = cand;
+        // Custom port positions are orientation-relative; reset them so
+        // the defaults recompute for the new front/back.
+        r.portIn = null; r.portOut = null;
         return { ok: true, orientation: r.orientation };
       }
     }
     return { ok: false, reason: 'no-fit' };
+  }
+
+  // N4: move a rack's IN/OUT connection port. Offset is [fx, fy] in tile
+  // units from gridCell; clamped to a region just around the rack so a
+  // port can't wander off, snapped to a quarter tile. null clears (back
+  // to default).
+  function setRackPort(room, rackId, which, offset) {
+    var r = findRack(room, rackId);
+    if (!r) return { ok: false };
+    var key = (which === 'in') ? 'portIn' : 'portOut';
+    if (offset == null) { r[key] = null; return { ok: true }; }
+    var snap = function (v) {
+      var s = Math.round(v * 4) / 4;            // quarter-tile grid
+      return Math.max(-0.75, Math.min(1.75, s));
+    };
+    r[key] = [snap(offset[0]), snap(offset[1])];
+    return { ok: true };
   }
 
   function findRack(room, rackId) {
@@ -535,13 +561,17 @@
     return { ok: true };
   }
 
-  // ── connections layer (N1) ────────────────────────────────────────────
+  // ── connections layer (N2) ────────────────────────────────────────────
   //
-  // Floor "Uplink" objects + undirected links between racks and uplinks.
-  // The engine walks the link graph to aggregate each uplink's
-  // north-south (non-intra-rack) traffic against its capacity.
+  // ISP "Uplink" objects (single upload port) + DIRECTED links. A link
+  // runs from a rack's OUT port to another rack's IN port or to the ISP.
+  // Each rack has at most one OUT (one upstream path); an IN / the ISP
+  // accept many. The graph is therefore a forest of in-trees rooted at
+  // the ISP. The engine flows each rack's non-intra-rack traffic up the
+  // tree, summing at every hop; a rack's OUT link is capped by that
+  // rack's switch (uplink) capacity, the ISP by its own max Gbps.
 
-  var UPLINK_DEFAULTS = { maxBps: 1e11, intraRackPct: 0.5, cost: 0, watts: 0 };   // 100 Gbps, 50% intra-rack
+  var UPLINK_DEFAULTS = { maxBps: 1e11, cost: 0, watts: 0 };   // 100 Gbps ISP
 
   function createUplink(opts) {
     opts = opts || {};
@@ -549,7 +579,6 @@
       id: opts.id || nextId('up'),
       gridCell: opts.gridCell ? [opts.gridCell[0] | 0, opts.gridCell[1] | 0] : [0, 0],
       maxBps:       (opts.maxBps != null)       ? +opts.maxBps       : UPLINK_DEFAULTS.maxBps,
-      intraRackPct: (opts.intraRackPct != null) ? +opts.intraRackPct : UPLINK_DEFAULTS.intraRackPct,
       cost:         (opts.cost  != null)        ? (opts.cost  | 0)   : UPLINK_DEFAULTS.cost,
       watts:        (opts.watts != null)        ? (opts.watts | 0)   : UPLINK_DEFAULTS.watts
     };
@@ -575,7 +604,7 @@
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     if (uplinkCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
-    var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, intraRackPct: opts && opts.intraRackPct, cost: opts && opts.cost, watts: opts && opts.watts });
+    var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, cost: opts && opts.cost, watts: opts && opts.watts });
     if (!room.uplinks) room.uplinks = [];
     room.uplinks.push(u);
     return { ok: true, uplink: u };
@@ -609,10 +638,9 @@
   function editUplink(room, id, patch) {
     var u = findUplink(room, id);
     if (!u) return { ok: false };
-    if (patch.maxBps != null)       u.maxBps = Math.max(0, +patch.maxBps);
-    if (patch.intraRackPct != null) u.intraRackPct = Math.max(0, Math.min(1, +patch.intraRackPct));
-    if (patch.cost != null)         u.cost = Math.max(0, patch.cost | 0);
-    if (patch.watts != null)        u.watts = Math.max(0, patch.watts | 0);
+    if (patch.maxBps != null) u.maxBps = Math.max(0, +patch.maxBps);
+    if (patch.cost != null)   u.cost = Math.max(0, patch.cost | 0);
+    if (patch.watts != null)  u.watts = Math.max(0, patch.watts | 0);
     return { ok: true };
   }
 
@@ -621,29 +649,59 @@
     return !!(findRack(room, id) || findUplink(room, id));
   }
 
-  function hasLink(room, a, b) {
-    if (!room.links) return false;
+  // The single outgoing link from a rack's OUT port (or null). Only racks
+  // have an OUT; the ISP is a sink.
+  function rackOutLink(room, rackId) {
+    if (!room.links) return null;
     for (var i = 0; i < room.links.length; i++) {
-      var l = room.links[i];
-      if ((l.a === a && l.b === b) || (l.a === b && l.b === a)) return true;
+      if (room.links[i].from === rackId) return room.links[i];
+    }
+    return null;
+  }
+
+  // True when following OUT links from `start` reaches `target` (used to
+  // reject cycles before adding from → to).
+  function reaches(room, start, target) {
+    var cur = start, guard = 0;
+    while (cur != null && guard++ < 9999) {
+      if (cur === target) return true;
+      var l = rackOutLink(room, cur);
+      cur = l ? l.to : null;            // uplinks have no OUT → chain ends
     }
     return false;
   }
 
-  function addLink(room, a, b) {
-    if (a === b) return { ok: false, reason: 'self' };
-    if (!endpointExists(room, a) || !endpointExists(room, b)) return { ok: false, reason: 'no-endpoint' };
-    if (hasLink(room, a, b)) return { ok: false, reason: 'dup' };
+  function hasLink(room, from, to) {
+    if (!room.links) return false;
+    for (var i = 0; i < room.links.length; i++) {
+      if (room.links[i].from === from && room.links[i].to === to) return true;
+    }
+    return false;
+  }
+
+  // Add a DIRECTED link: from a rack's OUT port → a rack's IN port or the
+  // ISP. Enforces: source is a rack, one OUT per rack, no self-loop, no
+  // cycle (keeps the graph a tree flowing toward the ISP).
+  function addLink(room, from, to) {
+    if (from === to) return { ok: false, reason: 'self' };
+    if (!findRack(room, from)) return { ok: false, reason: 'from-not-rack' };
+    if (!endpointExists(room, to)) return { ok: false, reason: 'no-endpoint' };
+    if (hasLink(room, from, to)) return { ok: false, reason: 'dup' };
+    if (rackOutLink(room, from)) return { ok: false, reason: 'out-occupied' };
+    if (reaches(room, to, from)) return { ok: false, reason: 'cycle' };
     if (!room.links) room.links = [];
-    room.links.push({ a: a, b: b });
+    room.links.push({ from: from, to: to });
     return { ok: true };
   }
 
+  // Remove a link between two endpoints regardless of direction (the conn
+  // UI passes the selected endpoint + the other end without tracking which
+  // is source).
   function removeLink(room, a, b) {
     if (!room.links) return { ok: false };
     for (var i = 0; i < room.links.length; i++) {
       var l = room.links[i];
-      if ((l.a === a && l.b === b) || (l.a === b && l.b === a)) {
+      if ((l.from === a && l.to === b) || (l.from === b && l.to === a)) {
         room.links.splice(i, 1);
         return { ok: true };
       }
@@ -653,7 +711,7 @@
 
   function pruneLinksTouching(room, id) {
     if (!room.links) return;
-    room.links = room.links.filter(function (l) { return l.a !== id && l.b !== id; });
+    room.links = room.links.filter(function (l) { return l.from !== id && l.to !== id; });
   }
 
   // ── custom catalog ────────────────────────────────────────────────────
@@ -690,6 +748,7 @@
     if (patch.coolingBtu  != null) room.coolingBtu  = Math.max(0, patch.coolingBtu | 0);
     if (patch.powerWatts  != null) room.powerWatts  = Math.max(0, patch.powerWatts | 0);
     if (patch.desiredTempF != null) room.desiredTempF = patch.desiredTempF | 0;
+    if (patch.intraRackPct != null) room.intraRackPct = Math.max(0, Math.min(1, +patch.intraRackPct));
 
     // Drop any rack whose cell is now outside the room.
     room.racks = room.racks.filter(function (r) {
@@ -714,7 +773,7 @@
     }
     if (room.links && room.links.length) {
       room.links = room.links.filter(function (l) {
-        return endpointExists(room, l.a) && endpointExists(room, l.b);
+        return endpointExists(room, l.from) && endpointExists(room, l.to);
       });
     }
     // Re-clamp the door so a resize doesn't leave it past the wall end.
@@ -737,6 +796,7 @@
     removeRack: removeRack,
     moveRack: moveRack,
     rotateRack: rotateRack,
+    setRackPort: setRackPort,
     editRack: editRack,
     findRack: findRack,
     placeDevice: placeDevice,
@@ -763,6 +823,7 @@
     addLink: addLink,
     removeLink: removeLink,
     hasLink: hasLink,
+    rackOutLink: rackOutLink,
     UPLINK_DEFAULTS: UPLINK_DEFAULTS,
     editRoom: editRoom,
     inBounds: inBounds,
