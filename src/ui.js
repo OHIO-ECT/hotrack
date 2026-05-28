@@ -2498,6 +2498,35 @@
     ctxMenuEl = menu;
   }
 
+  // Right-click a connection port → menu to reset it to its default
+  // position. (Right-click-and-drag still repositions it.)
+  function showPortContextMenu(x, y, rackId, which) {
+    closeRackContextMenu();
+    var r = deps.room.findRack(state, rackId);
+    if (!r) return;
+    var atDefault = !(which === 'in' ? r.portIn : r.portOut);
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML =
+      '<button data-ctx="port-reset"' + (atDefault ? ' disabled title="Already at the default position"' : '') +
+        '>Default Position</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.left = Math.max(0, Math.min(vw - menu.offsetWidth - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b || b.disabled) return;
+      if (b.dataset.ctx === 'port-reset') {
+        deps.room.setRackPort(state, rackId, which, null);
+        renderConnections(); renderRack(); renderDetails(); mutated();
+      }
+      closeRackContextMenu();
+    });
+    wireCtxClose(menu);
+    ctxMenuEl = menu;
+  }
+
   function renderTopReadout() {
     if (!ui.lastSummary) return;
     var s = ui.lastSummary;
@@ -4263,8 +4292,10 @@
       }
     } else if (d.kind === 'port') {
       if (!d.moved) {
-        // Click (no move) on a port → select it (info in both lower panes).
+        // No-move: select the port (info in both lower panes). A right-click
+        // (gesture 'move') without dragging also pops the reset menu.
         select({ kind: 'port', rackId: d.rackId, portWhich: d.which });
+        if (d.gesture === 'move') showPortContextMenu(ev.clientX, ev.clientY, d.rackId, d.which);
       } else if (d.gesture === 'move') {
         // Right-click-hold reposition: offset from gridCell; room.setRackPort
         // clamps + snaps to a quarter tile.
