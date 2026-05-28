@@ -1875,6 +1875,7 @@
                   ' style="--span:' + span + ';background:' + color + ';' +
                   'grid-row: span ' + span + '"' +
                   ' title="' + esc(describeEntry(e)) + (sl.locked ? ' (locked)' : '') + '">' +
+                  renderDeviceFace(e) +
                   lockedBadge +
                   '<span class="hr-dev-u">U' + (u + 1) + (span > 1 ? '-U' + (u + span) : '') + '</span>' +
                   '<span class="hr-dev-name">' + esc(e.name) + '</span>' +
@@ -1916,6 +1917,302 @@
       case 'pdu':    return '#3d4654';
       default:       return '#506060';
     }
+  }
+
+  // ── UI9: device-face SVG renderers ──────────────────────────────────
+  //
+  // Each face is a procedural inline SVG that fills the .hr-dev box
+  // (position:absolute inset:0, preserveAspectRatio="none"). The viewBox
+  // is normalized to 200 × (24*u) so each renderer can lay out fixed
+  // coordinates without worrying about the live row height or strip
+  // width - the SVG scales with the rack-pane zoom (V17). Faces are
+  // intentionally simple silhouettes: a teaching tool needs at-a-glance
+  // recognition, not photorealism. Vendor accent (when available)
+  // tints LEDs / outlines so Dell/HPE/Cisco/etc. read distinct at a
+  // glance once the extended catalog (V26) is toggled on.
+  //
+  // No static assets - per CLAUDE.md, every visual is procedural SVG.
+  //
+  // `entry.face` is an optional override; without it we derive the face
+  // from `entry.category` + `entry.u`. Categories with no known
+  // renderer fall through to the plain colored bar.
+
+  var VENDOR_ACCENTS = {
+    'Dell':       '#007DB8',
+    'HPE':        '#01A982',
+    'Cisco':      '#1BA0D7',
+    'Arista':     '#2D5BAA',
+    'Juniper':    '#84B135',
+    'NetApp':     '#0067C5',
+    'Pure':       '#FE5000',
+    'NVIDIA':     '#76B900',
+    'APC':        '#E51F1F',
+    'Eaton':      '#D31F26',
+    'Supermicro': '#1E9D2A',
+    'Lenovo':     '#E2231A',
+    'QNAP':       '#FAA61A',
+    'Raritan':    '#1C76C5'
+  };
+
+  function vendorAccent(entry) {
+    if (entry && entry.vendor && VENDOR_ACCENTS[entry.vendor]) {
+      return VENDOR_ACCENTS[entry.vendor];
+    }
+    return '#cfd5d8';                                  // neutral chrome
+  }
+
+  function defaultFaceFor(e) {
+    if (!e || !e.category) return null;
+    switch (e.category) {
+      case 'server': return (e.u <= 1) ? 'server-1u' : 'server-2u';
+      case 'gpu':    return 'gpu';
+      case 'switch': return 'switch';
+      case 'nas':    return 'nas';
+      case 'ups':    return 'ups';
+      case 'pdu':    return 'pdu';
+      default:       return null;                      // fall back to colored bar
+    }
+  }
+
+  function renderDeviceFace(entry) {
+    if (!entry) return '';
+    var face = entry.face || defaultFaceFor(entry);
+    if (!face) return '';
+    var accent = vendorAccent(entry);
+    var u = Math.max(1, entry.u || 1);
+    if (face === 'server-1u') return svgWrap(200, 24 * u, serverFace(u, accent));
+    if (face === 'server-2u') return svgWrap(200, 24 * u, serverFace(u, accent));
+    if (face === 'gpu')       return svgWrap(200, 24 * u, gpuFace(u, accent, entry.gpuCount || 2));
+    if (face === 'switch')    return svgWrap(200, 24 * u, switchFace(entry, accent));
+    if (face === 'nas')       return svgWrap(200, 24 * u, nasFace(entry, accent));
+    if (face === 'ups')       return svgWrap(200, 24 * u, upsFace(u, accent));
+    if (face === 'pdu')       return svgWrap(200, 24 * Math.max(1, u), pduFace(entry, accent));
+    return '';
+  }
+
+  function svgWrap(w, h, inner) {
+    return '<svg class="hr-dev-face" viewBox="0 0 ' + w + ' ' + h +
+           '" preserveAspectRatio="none" aria-hidden="true">' + inner + '</svg>';
+  }
+
+  function serverFace(u, accent) {
+    var H = 24 * u;
+    var bezelW = 38;
+    var out = '<rect x="0" y="0" width="' + bezelW + '" height="' + H +
+              '" fill="rgba(0,0,0,0.22)"/>';
+    // bezel grille slats
+    for (var i = 0; i < 6; i++) {
+      var sx = 4 + i * 5;
+      out += '<line x1="' + sx + '" y1="3" x2="' + sx + '" y2="' + (H - 3) +
+             '" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>';
+    }
+    // status LEDs (top-right of bezel)
+    var ledX = bezelW - 4;
+    var ledColors = [accent, '#5fff5f', '#ffd24a'];
+    for (var k = 0; k < ledColors.length; k++) {
+      out += '<rect x="' + (ledX - 1) + '" y="' + (3 + k * 5) +
+             '" width="2.4" height="2.4" fill="' + ledColors[k] + '"/>';
+    }
+    // drive bays on the right (one row per U)
+    var bayCols = 4, bayRows = u;
+    var bayMarginR = 4, bayGap = 2;
+    var bayW = 14;
+    var bayStartX = 200 - bayMarginR - bayCols * (bayW + bayGap) + bayGap;
+    var bayH = (H - 4 * bayRows) / bayRows;
+    for (var rr = 0; rr < bayRows; rr++) {
+      for (var c = 0; c < bayCols; c++) {
+        var bx = bayStartX + c * (bayW + bayGap);
+        var by = 2 + rr * (H / bayRows) + 1;
+        out += '<rect x="' + bx + '" y="' + by + '" width="' + bayW + '" height="' + bayH +
+               '" fill="rgba(0,0,0,0.25)" stroke="rgba(255,255,255,0.18)" stroke-width="0.4" rx="1"/>';
+        // bay handle / label area
+        out += '<rect x="' + (bx + 1) + '" y="' + (by + bayH / 2 - 0.7) +
+               '" width="' + (bayW - 2) + '" height="1.4" fill="rgba(255,255,255,0.10)"/>';
+      }
+    }
+    return out;
+  }
+
+  function switchFace(entry, accent) {
+    var H = 24 * (entry.u || 1);
+    var ports = guessPortCount(entry);
+    var perPort = (entry.bwUpBps || 0) / Math.max(1, ports);
+    var portColor;
+    if (perPort >= 5e10) portColor = '#a070d0';        // 100G+
+    else if (perPort >= 5e9) portColor = '#ff9d3f';    // 10G
+    else portColor = '#3aa6e3';                         // 1G
+    var labelW = 42;
+    var out = '<rect x="0" y="0" width="' + labelW + '" height="' + H +
+              '" fill="rgba(0,0,0,0.22)"/>';
+    // status LEDs
+    for (var k = 0; k < 2; k++) {
+      out += '<rect x="4" y="' + (4 + k * 5) +
+             '" width="2.4" height="2.4" fill="' + (k === 0 ? accent : '#5fff5f') + '"/>';
+    }
+    var portsX = labelW + 3;
+    var portsW = 200 - portsX - 4;
+    var rows = (ports > 16) ? 2 : 1;
+    var cols = Math.ceil(ports / rows);
+    var pw = Math.max(2, (portsW - (cols - 1)) / cols);
+    var ph = Math.max(2, ((H - 4) / rows) - 1);
+    var rendered = 0;
+    for (var rr = 0; rr < rows && rendered < ports; rr++) {
+      for (var c = 0; c < cols && rendered < ports; c++) {
+        var x = portsX + c * (pw + 1);
+        var y = 2 + rr * (ph + 1);
+        out += '<rect x="' + x + '" y="' + y + '" width="' + pw + '" height="' + ph +
+               '" fill="' + portColor + '" opacity="0.9"/>';
+        rendered++;
+      }
+    }
+    return out;
+  }
+
+  function guessPortCount(entry) {
+    if (entry && entry.name) {
+      var m = entry.name.match(/(\d+)[\s-]?(?:port|p\b)/i);
+      if (m) return Math.max(4, Math.min(96, parseInt(m[1], 10)));
+    }
+    if (entry && entry.bwUpBps >= 3e12) return 32;
+    if (entry && entry.bwUpBps >= 4e11) return 48;
+    return 24;
+  }
+
+  function nasFace(entry, accent) {
+    var H = 24 * (entry.u || 2);
+    var storage = entry.storageTB || 24;
+    var bays = Math.max(4, Math.min(24, Math.round(storage / 6)));
+    var cols = (bays > 12) ? 6 : 4;
+    var rows = Math.ceil(bays / cols);
+    var marginX = 4, gap = 1.5;
+    var avail = 200 - marginX * 2;
+    var bw = (avail - (cols - 1) * gap) / cols;
+    var bh = ((H - 4) / rows) - gap;
+    var out = '';
+    for (var rr = 0; rr < rows; rr++) {
+      for (var c = 0; c < cols; c++) {
+        if (rr * cols + c >= bays) continue;
+        var x = marginX + c * (bw + gap);
+        var y = 2 + rr * (bh + gap);
+        out += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh +
+               '" fill="rgba(0,0,0,0.32)" stroke="' + accent + '" stroke-width="0.4" rx="0.8"/>';
+        out += '<rect x="' + (x + 1.4) + '" y="' + (y + bh / 2 - 0.6) +
+               '" width="' + (bw - 4) + '" height="1.2" fill="rgba(255,255,255,0.12)"/>';
+        // drive activity LED on the left edge of each bay
+        out += '<rect x="' + (x + 0.6) + '" y="' + (y + bh - 1.6) +
+               '" width="1" height="1" fill="' + accent + '"/>';
+      }
+    }
+    return out;
+  }
+
+  function upsFace(u, accent) {
+    var H = 24 * u;
+    var out = '';
+    // chassis face on the left: monitor pane + small "smiley" status indicator
+    var paneX = 4, paneY = 3, paneW = 22, paneH = H - 6;
+    out += '<rect x="' + paneX + '" y="' + paneY + '" width="' + paneW + '" height="' + paneH +
+           '" fill="rgba(0,0,0,0.30)" stroke="' + accent + '" stroke-width="0.6" rx="1"/>';
+    out += '<rect x="' + (paneX + 2) + '" y="' + (paneY + 2) +
+           '" width="' + (paneW - 4) + '" height="' + (paneH - 4) + '" fill="rgba(0,0,0,0.20)"/>';
+    out += '<rect x="' + (paneX + 4) + '" y="' + (paneY + 3) +
+           '" width="2" height="2" fill="' + accent + '"/>';
+    out += '<rect x="' + (paneX + 4) + '" y="' + (paneY + 6) +
+           '" width="14" height="0.8" fill="rgba(255,255,255,0.25)"/>';
+    out += '<rect x="' + (paneX + 4) + '" y="' + (paneY + 8) +
+           '" width="10" height="0.8" fill="rgba(255,255,255,0.20)"/>';
+    // battery level bar
+    var barX = 34, barY = 4, barW = 100, barH = 7;
+    var fillPct = 0.85;
+    out += '<rect x="' + barX + '" y="' + barY + '" width="' + barW + '" height="' + barH +
+           '" fill="rgba(0,0,0,0.30)" stroke="rgba(255,255,255,0.30)" stroke-width="0.4" rx="1"/>';
+    out += '<rect x="' + (barX + 1) + '" y="' + (barY + 1) +
+           '" width="' + ((barW - 2) * fillPct) + '" height="' + (barH - 2) + '" fill="#5fff5f"/>';
+    out += '<rect x="' + (barX + barW) + '" y="' + (barY + 2) +
+           '" width="2" height="' + (barH - 4) + '" fill="rgba(255,255,255,0.30)"/>';
+    // outlets row beneath the bar
+    var oRow = H - 5;
+    for (var k = 0; k < 6; k++) {
+      var ox = barX + 6 + k * 18;
+      out += '<rect x="' + (ox - 2) + '" y="' + (oRow - 2) +
+             '" width="4" height="4" fill="rgba(0,0,0,0.40)" stroke="' + accent +
+             '" stroke-width="0.4" rx="0.4"/>';
+    }
+    // right-edge plug/IEC inlet
+    out += '<rect x="178" y="' + (H / 2 - 3) + '" width="14" height="6" ' +
+           'fill="rgba(0,0,0,0.40)" stroke="' + accent + '" stroke-width="0.4" rx="0.6"/>';
+    return out;
+  }
+
+  function pduFace(entry, accent) {
+    var u = Math.max(1, entry.u || 1);
+    var H = 24 * u;
+    var outlets = 12;
+    if (entry && entry.name) {
+      if (/metered/i.test(entry.name)) outlets = 20;
+      if (/30A/i.test(entry.name))      outlets = 8;
+    }
+    var startX = 8, endX = 192;
+    var gap = (endX - startX) / outlets;
+    var out = '';
+    // header LED + label strip on the left
+    out += '<rect x="2" y="' + (H / 2 - 3) + '" width="4" height="6" fill="rgba(0,0,0,0.40)" rx="0.6"/>';
+    out += '<rect x="2.8" y="' + (H / 2 - 1.5) +
+           '" width="2.4" height="1.4" fill="' + accent + '"/>';
+    for (var i = 0; i < outlets; i++) {
+      var cx = startX + i * gap + gap / 2;
+      var cy = H / 2;
+      out += '<rect x="' + (cx - 2.4) + '" y="' + (cy - 2.4) +
+             '" width="4.8" height="4.8" fill="rgba(0,0,0,0.40)" stroke="' + accent +
+             '" stroke-width="0.4" rx="0.8"/>';
+      // two outlet slots
+      out += '<rect x="' + (cx - 1.2) + '" y="' + (cy - 1.2) +
+             '" width="0.6" height="2.4" fill="' + accent + '"/>';
+      out += '<rect x="' + (cx + 0.6) + '" y="' + (cy - 1.2) +
+             '" width="0.6" height="2.4" fill="' + accent + '"/>';
+    }
+    return out;
+  }
+
+  function gpuFace(u, accent, gpuCount) {
+    var H = 24 * u;
+    var n = Math.min(8, Math.max(1, gpuCount || 2));
+    var rows = (n <= 2) ? 1 : 2;
+    var cols = Math.ceil(n / rows);
+    var marginX = 8, marginY = 3;
+    var gx = (200 - marginX * 2) / cols;
+    var gy = (H - marginY * 2) / rows;
+    var out = '';
+    var drawn = 0;
+    for (var rr = 0; rr < rows && drawn < n; rr++) {
+      for (var c = 0; c < cols && drawn < n; c++) {
+        var x = marginX + c * gx + 1;
+        var y = marginY + rr * gy + 1;
+        var ww = gx - 2;
+        var hh = gy - 2;
+        // GPU shroud
+        out += '<rect x="' + x + '" y="' + y + '" width="' + ww + '" height="' + hh +
+               '" fill="rgba(0,0,0,0.42)" stroke="' + accent + '" stroke-width="0.6" rx="1"/>';
+        // fan housing (rectangle in middle)
+        var fanW = ww * 0.45, fanH = hh * 0.7;
+        var fx = x + (ww - fanW) / 2;
+        var fy = y + (hh - fanH) / 2;
+        out += '<rect x="' + fx + '" y="' + fy + '" width="' + fanW + '" height="' + fanH +
+               '" fill="none" stroke="' + accent + '" stroke-width="0.5"/>';
+        // fan hub
+        out += '<rect x="' + (fx + fanW / 2 - 0.8) + '" y="' + (fy + fanH / 2 - 0.8) +
+               '" width="1.6" height="1.6" fill="' + accent + '"/>';
+        // heat fins (vertical lines) on the right portion
+        var finCount = 4;
+        for (var f = 0; f < finCount; f++) {
+          var lx = x + ww - 1.5 - f * 1.5;
+          out += '<line x1="' + lx + '" y1="' + (y + 1.5) + '" x2="' + lx + '" y2="' + (y + hh - 1.5) +
+                 '" stroke="rgba(255,255,255,0.18)" stroke-width="0.4"/>';
+        }
+        drawn++;
+      }
+    }
+    return out;
   }
 
   function markRackViewButton() {
