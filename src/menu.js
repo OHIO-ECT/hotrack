@@ -618,10 +618,12 @@
     var actions = el('div', 'hr-builder-actions');
     var copyRowBtn  = elBtn('hr-builder-action', 'Copy CSV row', 'Copy a properly-quoted line ready to paste into files/scenarios.csv');
     var copyCodeBtn = elBtn('hr-builder-action', 'Copy state code', 'Copy just the LZ-compressed state code');
-    var saveBtn     = elBtn('hr-builder-action hr-builder-primary', 'Save Scenario', 'Download a CSV file containing this scenario so it can be emailed / shared');
+    var saveBtn     = elBtn('hr-builder-action', 'Save Scenario', 'Download a CSV file containing this scenario so it can be emailed / shared');
+    var okBtn       = elBtn('hr-builder-action hr-builder-primary', 'OK', 'Apply these changes to the loaded scenario (updates the in-memory library entry and the live room)');
     actions.appendChild(copyRowBtn);
     actions.appendChild(copyCodeBtn);
     actions.appendChild(saveBtn);
+    actions.appendChild(okBtn);
     body.appendChild(actions);
 
     win.appendChild(body);
@@ -665,10 +667,70 @@
     saveBtn.addEventListener('click', function () {
       saveScenarioFile(saveBtn);
     });
+    okBtn.addEventListener('click', function () {
+      applyScenarioChanges();
+    });
 
     // Prefill from the current live state if it already has a scenario.
     prefillFromLiveScenario();
     refreshBuilderPreview();
+  }
+
+  // OK button: commit the builder's field edits + the live room edits
+  // to the currently-loaded scenario. Updates the in-memory LIBRARY
+  // entry (matched case-insensitively by name; inserted if new) and
+  // applies the scenario overlay (title / goal / locked constraints)
+  // to the live room so the readout reflects it immediately. Closes
+  // the builder when done.
+  function applyScenarioChanges() {
+    if (!builderState) return;
+    var f = builderState.fields;
+    var name = (f.name.value || '').trim();
+    if (!name) { NS.ui.toast('Name is required.'); return; }
+
+    var live = NS.ui.getState();
+    if (!live) return;
+    var prevLocked = (live.scenario && live.scenario.locked) || {};
+    var locked = {};
+    if (f.budget.value  !== '') locked.budgetUsd  = +f.budget.value  || 0;
+    if (f.cooling.value !== '') locked.coolingBtu = +f.cooling.value || 0;
+    if (f.power.value   !== '') locked.powerWatts = +f.power.value   || 0;
+    // Preserve a category allow-list if the loaded scenario had one
+    // (the builder has no field for it).
+    if (prevLocked.allowedCategories) locked.allowedCategories = prevLocked.allowedCategories;
+    live.scenario = {
+      id: name,
+      title: f.title.value || name,
+      goalText: f.goalText.value || '',
+      locked: locked
+    };
+    // Encode the now-updated live state for the library row, then apply
+    // it to the room so the two stay in lock-step.
+    var code = NS.encoding.encodePayload({}, live);
+    NS.ui.setState(live);
+
+    var entry = {
+      category:    f.category.value || 'Other',
+      name:        name,
+      description: f.description.value || '',
+      notes:       f.notes.value || '',
+      state_code:  code
+    };
+    var lib = NS.scenarios.LIBRARY;
+    var idx = -1;
+    for (var i = 0; i < lib.length; i++) {
+      if (String(lib[i].name).toLowerCase() === name.toLowerCase()) { idx = i; break; }
+    }
+    if (idx >= 0) {
+      if (lib[idx].external) entry.external = true;   // keep the external flag
+      lib[idx] = entry;
+    } else {
+      lib.push(entry);
+    }
+    refreshScenarioFlyout();
+
+    NS.ui.toast((idx >= 0 ? 'Applied changes to ' : 'Added ') + name + '.');
+    closeScenarioBuilder();
   }
 
   function closeScenarioBuilder() {
