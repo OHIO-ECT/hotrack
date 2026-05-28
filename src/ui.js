@@ -28,7 +28,8 @@
     cellPx: 36,          // updated by sizeHeatCanvas
     rackZoom: 1,         // rack elevation zoom (1 = fit-to-pane height)
     paletteQueue: [],    // UI6: shift-click queue [{cid, entry}, …]
-    findingFilters: {}   // A1: { code: true } means "hide this code in the Issues list"
+    findingFilters: {},  // A1: { code: true } means "hide this code in the Issues list"
+    connTool: null       // N1: 'uplink' when the + Uplink placement tool is armed
   };
 
   var MIN_CELL_PX = 12;
@@ -229,6 +230,7 @@
             '<button data-act="add-rack">+ Rack</button>' +
             '<button data-act="rotate-rack" title="R">Rotate</button>' +
             '<button data-act="remove-rack">Remove</button>' +
+            '<button data-act="add-uplink-tool" title="Place an uplink object" style="display:none">+ Uplink</button>' +
             '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
           '</div>' +
           '<div id="hr-toolbar-bars" class="hr-toolbar-bars" aria-hidden="true"></div>' +
@@ -245,6 +247,7 @@
             '<div id="hr-room-racks" class="hr-room-racks"></div>' +
             '<div id="hr-room-walls" class="hr-room-walls" aria-hidden="true"></div>' +
             '<div id="hr-room-cool-overhead" class="hr-room-cool hr-room-cool-overhead" aria-hidden="true"></div>' +
+            '<div id="hr-room-conn" class="hr-room-conn" aria-hidden="true"></div>' +
           '</div>' +
         '</div>' +
         '<div id="hr-toasts" class="hr-toasts" aria-live="polite"></div>' +
@@ -295,6 +298,7 @@
     els.roomAisle     = $('hr-room-aisle');
     els.roomCoolFloor = $('hr-room-cool-floor');
     els.roomCoolOver  = $('hr-room-cool-overhead');
+    els.roomConn      = $('hr-room-conn');
     els.roomRacks     = $('hr-room-racks');
     els.roomReadout   = $('hr-room-readout');
     els.roomArmed     = $('hr-room-armed');
@@ -323,9 +327,10 @@
       var b = ev.target.closest('[data-act]');
       if (!b) return;
       var act = b.dataset.act;
-      if (act === 'add-rack') { ui.armed = (ui.armed === 'add-rack') ? null : 'add-rack'; renderArmed(); return; }
+      if (act === 'add-rack') { ui.armed = (ui.armed === 'add-rack') ? null : 'add-rack'; ui.connTool = null; renderArmed(); return; }
       if (act === 'add-diffuser') { ui.armed = (ui.armed === 'add-diffuser') ? null : 'add-diffuser'; renderArmed(); return; }
       if (act === 'add-floor')    { ui.armed = (ui.armed === 'add-floor')    ? null : 'add-floor';    renderArmed(); return; }
+      if (act === 'add-uplink-tool') { ui.connTool = (ui.connTool === 'uplink') ? null : 'uplink'; renderArmed(); return; }
       if (act === 'rotate-rack') { rotateSelectedRack(); return; }
       if (act === 'remove-rack') { removeSelectedRack(); return; }
       if (act === 'zoom-in')   { setZoom(ui.zoom * 1.25); return; }
@@ -349,6 +354,8 @@
     // top-pane: click empty room to place rack (when armed); click rack to select
     els.room.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 0) return;
+      // N1: the Connections layer takes over all left-click interaction.
+      if (ui.armed === 'connections') { handleConnPointerDown(ev); return; }
       var doorEl = ev.target.closest('[data-role="door"]');
       if (doorEl) {
         startDoorDrag(ev);
@@ -389,6 +396,7 @@
           var kind = (ui.armed === 'add-floor') ? 'floor' : 'overhead';
           var cres = deps.room.addCoolSource(state, kind, [ccell.x, ccell.y]);
           if (cres.ok) {
+            select({ kind: 'coolSource', csId: cres.source.id });   // select the new source (details + edit)
             renderCoolSources();
             mutated();                                  // armed mode stays on so the user can drop several in a row
           } else if (cres.reason === 'occupied') {
@@ -406,6 +414,8 @@
     // Cool source right-click → context menu (Delete / Properties).
     // Listener sits on the room (covers both layers).
     els.room.addEventListener('contextmenu', function (ev) {
+      var up = ev.target.closest('[data-uplink-id]');
+      if (up) { ev.preventDefault(); showUplinkContextMenu(ev.clientX, ev.clientY, up.dataset.uplinkId); return; }
       var t = ev.target.closest('[data-cool-id]');
       if (!t) return;
       ev.preventDefault();
@@ -486,7 +496,17 @@
       var t = ev.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
       if (ev.key === 'r' || ev.key === 'R') { rotateSelectedRack(); return; }
-      if (ev.key === 'Delete' || ev.key === 'Backspace') { removeSelected(); ev.preventDefault(); return; }
+      if (ev.key === 'Delete' || ev.key === 'Backspace') {
+        // N1: in the Connections layer, Delete removes the selected link.
+        if (ui.armed === 'connections' && ui.selectedLink) {
+          deps.room.removeLink(state, ui.selectedLink.a, ui.selectedLink.b);
+          ui.selectedLink = null;
+          renderConnections(); mutated();
+          ev.preventDefault();
+          return;
+        }
+        removeSelected(); ev.preventDefault(); return;
+      }
       if (ev.key === 'Escape') {
         cancelDrag();
         ui.armed = null;
@@ -1725,6 +1745,8 @@
     els.roomCoolFloor.style.height = (H * px) + 'px';
     els.roomCoolOver.style.width   = (W * px) + 'px';
     els.roomCoolOver.style.height  = (H * px) + 'px';
+    els.roomConn.style.width   = (W * px) + 'px';
+    els.roomConn.style.height  = (H * px) + 'px';
     els.roomRacks.style.width  = (W * px) + 'px';
     els.roomRacks.style.height = (H * px) + 'px';
   }
@@ -1841,6 +1863,7 @@
     renderWalls();
     renderCoolSources();
     renderRacks();
+    renderConnections();
     renderTopReadout();
   }
 
@@ -1994,7 +2017,8 @@
         var r = (size - 1) / 2;
         shape = '<circle cx="' + (size / 2) + '" cy="' + (size / 2) + '" r="' + r + '"/>';
       }
-      var svg = '<svg class="hr-cool hr-cool-' + c.kind + '" ' +
+      var csSel = (ui.selection.kind === 'coolSource' && ui.selection.csId === c.id) ? ' hr-cool-sel' : '';
+      var svg = '<svg class="hr-cool hr-cool-' + c.kind + csSel + '" ' +
                 'data-cool-id="' + esc(c.id) + '" ' +
                 'role="button" tabindex="0" title="' + esc(label) + '" ' +
                 'style="left:' + x + 'px;top:' + y + 'px;width:' + size + 'px;height:' + size + 'px" ' +
@@ -2094,6 +2118,177 @@
         });
         NS.menu.closeModal();
         renderCoolSources(); mutated();
+      });
+    }
+  }
+
+  // ── N1: connections layer (uplinks + links) ─────────────────────────
+
+  // Pixel center of a link endpoint (rack tile or uplink object).
+  function endpointCenter(id) {
+    var px = ui.cellPx;
+    var r = deps.room.findRack(state, id);
+    if (r) return { x: (r.gridCell[0] + 0.5) * px, y: (r.gridCell[1] + 0.5) * px };
+    var u = deps.room.findUplink(state, id);
+    if (u) return { x: (u.gridCell[0] + 0.5) * px, y: (u.gridCell[1] + 0.5) * px };
+    return null;
+  }
+
+  // Render the connections overlay: link lines (under) + uplink glyphs
+  // (over) as one SVG sized to the room. Only visible in conn mode (CSS).
+  function renderConnections() {
+    if (!els.roomConn) return;
+    var px = ui.cellPx;
+    var W = state.widthTiles * px, H = state.heightTiles * px;
+    var info = (state.uplinks && state.uplinks.length && deps.engine.uplinkInfo)
+                 ? deps.engine.uplinkInfo(state, state) : { uplinks: [] };
+    var overById = {};
+    for (var oi = 0; oi < info.uplinks.length; oi++) overById[info.uplinks[oi].id] = info.uplinks[oi];
+
+    var svg = '<svg class="hr-conn-svg" width="' + W + '" height="' + H +
+              '" viewBox="0 0 ' + W + ' ' + H + '">';
+    // links
+    var links = state.links || [];
+    for (var i = 0; i < links.length; i++) {
+      var pa = endpointCenter(links[i].a), pb = endpointCenter(links[i].b);
+      if (!pa || !pb) continue;
+      svg += '<line class="hr-link" data-link-a="' + esc(links[i].a) + '" data-link-b="' + esc(links[i].b) +
+             '" x1="' + pa.x.toFixed(1) + '" y1="' + pa.y.toFixed(1) +
+             '" x2="' + pb.x.toFixed(1) + '" y2="' + pb.y.toFixed(1) + '"/>';
+    }
+    // uplink glyphs
+    var ups = state.uplinks || [];
+    var sz = Math.max(10, px - 4);
+    for (var k = 0; k < ups.length; k++) {
+      var up = ups[k];
+      var cx = (up.gridCell[0] + 0.5) * px, cy = (up.gridCell[1] + 0.5) * px;
+      var half = sz / 2;
+      var over = overById[up.id] && overById[up.id].over;
+      var upSel = (ui.selection.kind === 'uplink' && ui.selection.upId === up.id) ? ' hr-uplink-sel' : '';
+      svg += '<g class="hr-uplink' + (over ? ' hr-uplink-over' : '') + upSel + '" data-uplink-id="' + esc(up.id) +
+             '" transform="translate(' + (cx - half).toFixed(1) + ',' + (cy - half).toFixed(1) + ')">' +
+               '<rect x="0" y="0" width="' + sz + '" height="' + sz + '" rx="3" />' +
+               // up/down arrows (network egress glyph)
+               '<path d="M ' + (sz * 0.32) + ' ' + (sz * 0.68) + ' L ' + (sz * 0.32) + ' ' + (sz * 0.32) +
+                 ' M ' + (sz * 0.22) + ' ' + (sz * 0.42) + ' L ' + (sz * 0.32) + ' ' + (sz * 0.30) +
+                 ' L ' + (sz * 0.42) + ' ' + (sz * 0.42) +
+                 ' M ' + (sz * 0.68) + ' ' + (sz * 0.32) + ' L ' + (sz * 0.68) + ' ' + (sz * 0.68) +
+                 ' M ' + (sz * 0.58) + ' ' + (sz * 0.58) + ' L ' + (sz * 0.68) + ' ' + (sz * 0.70) +
+                 ' L ' + (sz * 0.78) + ' ' + (sz * 0.58) + '" class="hr-uplink-glyph" fill="none"/>' +
+             '</g>';
+    }
+    // rubber-band line while drawing
+    if (ui.drag && ui.drag.kind === 'link' && ui.drag.toX != null) {
+      var ps = endpointCenter(ui.drag.fromId);
+      if (ps) {
+        svg += '<line class="hr-link hr-link-draft" x1="' + ps.x.toFixed(1) + '" y1="' + ps.y.toFixed(1) +
+               '" x2="' + ui.drag.toX.toFixed(1) + '" y2="' + ui.drag.toY.toFixed(1) + '"/>';
+      }
+    }
+    svg += '</svg>';
+    els.roomConn.innerHTML = svg;
+  }
+
+  function handleConnPointerDown(ev) {
+    var upEl = ev.target.closest('[data-uplink-id]');
+    var rackEl = ev.target.closest('.hr-rack-tile');
+    var linkEl = ev.target.closest('.hr-link');
+    // Place-uplink tool: click empty floor to drop one.
+    if (ui.connTool === 'uplink' && !upEl && !rackEl) {
+      var cell = pointToCell(ev.clientX, ev.clientY);
+      if (cell) {
+        var res = deps.room.addUplink(state, [cell.x, cell.y]);
+        if (res.ok) {
+          ui.connTool = null;
+          select({ kind: 'uplink', upId: res.uplink.id });   // select the new uplink (details + edit)
+          renderArmed();
+          mutated();
+        }
+        else toast(res.reason === 'occupied' ? 'An uplink is already here.' : 'Out of bounds.');
+      }
+      return;
+    }
+    // Click an endpoint → start drawing a link from it.
+    var startId = upEl ? upEl.dataset.uplinkId : (rackEl ? rackEl.dataset.rackId : null);
+    if (startId) { startLinkDraw(startId, ev); return; }
+    // Click a link line (not an endpoint) → select it (for Delete).
+    if (linkEl) {
+      ui.selectedLink = { a: linkEl.dataset.linkA, b: linkEl.dataset.linkB };
+      highlightSelectedLink();
+      return;
+    }
+    ui.selectedLink = null;
+    highlightSelectedLink();
+  }
+
+  function highlightSelectedLink() {
+    var lines = els.roomConn.querySelectorAll('.hr-link');
+    for (var i = 0; i < lines.length; i++) {
+      var sel = ui.selectedLink &&
+        lines[i].dataset.linkA === ui.selectedLink.a && lines[i].dataset.linkB === ui.selectedLink.b;
+      lines[i].classList.toggle('hr-link-sel', !!sel);
+    }
+  }
+
+  function startLinkDraw(fromId, ev) {
+    ui.drag = { kind: 'link', fromId: fromId, startX: ev.clientX, startY: ev.clientY, toX: null, toY: null };
+    document.addEventListener('pointermove', onDragMove);
+    document.addEventListener('pointerup',   onDragEnd, { once: true });
+    document.addEventListener('pointercancel', cancelDrag, { once: true });
+  }
+
+  // Uplink right-click → Properties / Delete.
+  function showUplinkContextMenu(x, y, upId) {
+    closeRackContextMenu();
+    var u = deps.room.findUplink(state, upId);
+    if (!u) return;
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML =
+      '<button data-ctx="up-props">Properties</button>' +
+      '<button data-ctx="up-delete" class="hr-ctx-danger">Delete</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.left = Math.max(0, Math.min(vw - menu.offsetWidth - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b) return;
+      if (b.dataset.ctx === 'up-delete') { deps.room.removeUplink(state, upId); renderConnections(); mutated(); }
+      else if (b.dataset.ctx === 'up-props') { showUplinkPropertiesModal(upId); }
+      closeRackContextMenu();
+    });
+    wireCtxClose(menu);
+    ctxMenuEl = menu;
+  }
+
+  function showUplinkPropertiesModal(upId) {
+    if (!NS.menu || !NS.menu.showModal) return;
+    var u = deps.room.findUplink(state, upId);
+    if (!u) return;
+    var gbps = (u.maxBps || 0) / 1e9;
+    var pct = Math.round((u.intraRackPct || 0) * 100);
+    var html = [
+      '<h2>Uplink Properties</h2>',
+      '<p class="hr-muted">Intra-rack ("east-west") traffic stays local; only the ' +
+        'remaining north-south share counts against the uplink cap.</p>',
+      '<label class="hr-field"><b>Max uplink (Gbps)</b><input type="number" min="0" step="1" id="hr-up-max" value="' + gbps + '"></label>',
+      '<label class="hr-field"><b>Intra-rack traffic (%)</b><input type="number" min="0" max="100" step="5" id="hr-up-intra" value="' + pct + '"></label>',
+      '<div class="hr-modal-actions">',
+        '<button data-act-up="apply">Apply</button>',
+        '<button data-act="modal-close">Cancel</button>',
+      '</div>'
+    ].join('');
+    NS.menu.showModal(html);
+    var apply = document.querySelector('#hr-modal [data-act-up="apply"]');
+    if (apply) {
+      apply.addEventListener('click', function () {
+        deps.room.editUplink(state, upId, {
+          maxBps: (+document.getElementById('hr-up-max').value || 0) * 1e9,
+          intraRackPct: (+document.getElementById('hr-up-intra').value || 0) / 100
+        });
+        NS.menu.closeModal();
+        renderConnections(); mutated();
       });
     }
   }
@@ -2248,45 +2443,80 @@
   }
 
   function renderArmed() {
-    var msg = '';
-    if (ui.armed === 'add-rack') msg = 'Click a tile to place a rack…';
-    // add-diffuser / add-floor: the header Cooling badge already shows
-    // the active mode, so the toolbar message stays empty.
+    // Only the Racks layer's "+ Rack" prompt stays in the top toolbar;
+    // every non-Rack layer's instructions move to the details pane.
+    var msg = (ui.armed === 'add-rack') ? 'Click a tile to place a rack…' : '';
     els.roomArmed.textContent = msg;
-    els.roomView.classList.toggle('hr-room-armed', !!ui.armed);
-    // Header Cooling badge: 3-state cycle. Label + 'on' class track armed mode.
+    els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack' || ui.connTool === 'uplink');
+    // Header Layers badge: 4-state cycle, "Layer - <mode>". The default
+    // (and the transient + Rack arm) is the Racks layer.
     var coolOn = ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
+    var connOn = ui.armed === 'connections';
     var coolBadge = document.getElementById('hr-cool-badge');
     if (coolBadge) {
-      coolBadge.classList.toggle('on', coolOn);
-      coolBadge.setAttribute('aria-pressed', coolOn ? 'true' : 'false');
-      if      (ui.armed === 'add-diffuser') coolBadge.textContent = 'Cooling+Overhead Diffuser';
-      else if (ui.armed === 'add-floor')    coolBadge.textContent = 'Cooling+Floor Tile';
-      else                                  coolBadge.textContent = 'Cooling';
+      coolBadge.classList.toggle('on', coolOn || connOn);
+      coolBadge.setAttribute('aria-pressed', (coolOn || connOn) ? 'true' : 'false');
+      if      (ui.armed === 'add-diffuser') coolBadge.textContent = 'Layer - Overhead Diffuser';
+      else if (ui.armed === 'add-floor')    coolBadge.textContent = 'Layer - Floor Tile';
+      else if (connOn)                      coolBadge.textContent = 'Layer - Connections';
+      else                                  coolBadge.textContent = 'Layer - Racks';
     }
-    // App-wide cool-mode classes:
-    //   .hr-cool-mode          umbrella - drives the lockout (rack/door/elev pointer-events off).
-    //   .hr-cool-mode-floor    show ONLY the floor layer (z-bumped above racks so under-floor
-    //                           tiles aren't hidden by the rack body).
-    //   .hr-cool-mode-overhead show ONLY the overhead layer (already z above racks).
     if (els.app) {
       els.app.classList.toggle('hr-cool-mode',          coolOn);
       els.app.classList.toggle('hr-cool-mode-floor',    ui.armed === 'add-floor');
       els.app.classList.toggle('hr-cool-mode-overhead', ui.armed === 'add-diffuser');
+      els.app.classList.toggle('hr-conn-mode',          connOn);
     }
+    // + Rack and Rotate are Racks-layer-only; the "+ Uplink" tool only
+    // appears inside the Connections layer.
+    var racksLayer = !(coolOn || connOn);
+    var addRackBtn = document.querySelector('[data-act="add-rack"]');
+    var rotateBtn  = document.querySelector('[data-act="rotate-rack"]');
+    if (addRackBtn) addRackBtn.style.display = racksLayer ? '' : 'none';
+    if (rotateBtn)  rotateBtn.style.display  = racksLayer ? '' : 'none';
+    var upBtn = document.querySelector('[data-act="add-uplink-tool"]');
+    if (upBtn) {
+      upBtn.style.display = connOn ? '' : 'none';
+      upBtn.classList.toggle('hr-on', connOn && ui.connTool === 'uplink');
+    }
+    if (!connOn) ui.connTool = null;
+    renderConnections();
+    renderRack();         // the rack-elevation (lower-right) pane shows the layer's instructions
   }
 
-  // 3-state cycle for the header Cooling badge:
-  //   (nothing)   → add-diffuser
-  //   add-diffuser → add-floor
-  //   add-floor   → (nothing)
-  // Anything else (e.g. add-rack armed) resets to add-diffuser so the
-  // badge doesn't fight an unrelated armed mode.
+  // For a non-Rack layer, the (inert) rack-elevation pane shows the
+  // layer's name + how-to instead of the rack strip. null on Racks.
+  function activeLayerInfo() {
+    if (ui.armed === 'add-diffuser') {
+      return { title: 'Overhead Diffuser layer',
+        body: 'Click a tile to place a ceiling diffuser. Right-click a diffuser to edit its properties or delete it.' };
+    }
+    if (ui.armed === 'add-floor') {
+      return { title: 'Floor Tile layer',
+        body: 'Click a tile to place a raised-floor source. Right-click a tile to edit its properties or delete it.' };
+    }
+    if (ui.armed === 'connections') {
+      return { title: 'Connections layer',
+        body: (ui.connTool === 'uplink')
+          ? 'Click a tile to place an uplink.'
+          : 'Drag rack&#8596;rack or rack&#8596;uplink to link; use + Uplink to add one.' };
+    }
+    return null;
+  }
+
+  // 4-state Layers cycle: Racks → Connections → Overhead Diffuser
+  // (ceiling) → Floor Tile → Racks. Leaving connections clears the
+  // uplink sub-tool.
   function cycleCoolMode() {
-    if (ui.armed === 'add-diffuser')      ui.armed = 'add-floor';
+    if (ui.armed === 'connections')       ui.armed = 'add-diffuser';
+    else if (ui.armed === 'add-diffuser') ui.armed = 'add-floor';
     else if (ui.armed === 'add-floor')    ui.armed = null;
-    else                                  ui.armed = 'add-diffuser';
-    renderArmed();
+    else                                  ui.armed = 'connections';
+    ui.connTool = null;
+    ui.selection = { kind: 'none' };      // a selection belongs to one layer; reset on switch
+    renderArmed();                        // badge + rack pane + connections
+    renderRacks();                        // clear any overhead selection ring
+    renderDetails();                      // reset the left pane
   }
 
   function pointToCell(clientX, clientY) {
@@ -2317,13 +2547,38 @@
   }
 
   function renderRack() {
-    var r = selectedRack();
-    if (!r) {
-      els.rackLabel.textContent = 'No rack selected';
+    // Selected cool source / uplink → editable form in this (right) pane.
+    if (ui.selection.kind === 'coolSource') { renderCoolEditPane(); return; }
+    if (ui.selection.kind === 'uplink')     { renderUplinkEditPane(); return; }
+    // Non-Rack layer with nothing selected: show the active layer's
+    // instructions (styled panel) instead of a rack strip.
+    var layer = activeLayerInfo();
+    if (layer) {
+      els.rackLabel.textContent = '';
       els.rackReadout.textContent = '';
-      els.rackElev.innerHTML = '<div class="hr-rack-empty">Click a rack in the room (or use “+ Rack”) to begin.</div>';
+      els.rackReadout.className = 'hr-readout';
+      els.rackElev.innerHTML =
+        '<div class="hr-layer-panel">' +
+          '<h4 class="hr-h2">' + esc(layer.title) + '</h4>' +
+          '<p class="hr-layer-help">' + layer.body + '</p>' +
+        '</div>';
       return;
     }
+    var r = selectedRack();
+    if (!r) {
+      els.rackLabel.textContent = '';
+      els.rackReadout.textContent = '';
+      els.rackReadout.className = 'hr-readout';
+      els.rackElev.innerHTML =
+        '<div class="hr-layer-panel">' +
+          '<h4 class="hr-h2">Racks layer</h4>' +
+          '<p class="hr-layer-help">Click a rack in the room (or use + Rack) to begin. ' +
+            'Drag a rack to reposition it; click one to edit its devices here.</p>' +
+        '</div>';
+      return;
+    }
+    els.rackLabel.style.borderLeft = '';
+    els.rackLabel.style.paddingLeft = '';
     var label = deps.room.labelFor(state, r);
     els.rackLabel.textContent = label + '  (' + r.gridCell[0] + ',' + r.gridCell[1] + ', ' + r.orientation + ')';
     els.rackLabel.style.borderLeft = r.color ? ('6px solid ' + r.color) : '';
@@ -2390,6 +2645,79 @@
     }
     html += '</div></div>';
     els.rackElev.innerHTML = html;
+  }
+
+  // Right-pane editable form for a selected cool source. Edits apply
+  // live (change event); Delete removes the source + clears selection.
+  function renderCoolEditPane() {
+    var c = deps.room.findCoolSource(state, ui.selection.csId);
+    if (!c) { ui.selection = { kind: 'none' }; renderRack(); return; }
+    els.rackLabel.style.borderLeft = '';
+    els.rackLabel.style.paddingLeft = '';
+    els.rackLabel.textContent = (c.kind === 'floor' ? 'Floor Tile' : 'Overhead Diffuser');
+    els.rackReadout.textContent = '';
+    els.rackReadout.className = 'hr-readout';
+    els.rackElev.innerHTML =
+      '<div class="hr-edit-pane">' +
+        '<label class="hr-field"><b>Kind</b><select data-edit-cs="kind">' +
+          '<option value="overhead"' + (c.kind === 'overhead' ? ' selected' : '') + '>Overhead diffuser</option>' +
+          '<option value="floor"' + (c.kind === 'floor' ? ' selected' : '') + '>Raised-floor tile</option>' +
+        '</select></label>' +
+        '<label class="hr-field"><b>CFM</b><input type="number" min="0" step="50" data-edit-cs="cfm" value="' + c.cfm + '"></label>' +
+        '<label class="hr-field"><b>Supply °F</b><input type="number" min="32" max="100" data-edit-cs="supplyTempF" value="' + c.supplyTempF + '"></label>' +
+        '<label class="hr-field"><b>Cost $</b><input type="number" min="0" step="100" data-edit-cs="cost" value="' + (c.cost || 0) + '"></label>' +
+        '<label class="hr-field"><b>Watts</b><input type="number" min="0" step="10" data-edit-cs="watts" value="' + (c.watts || 0) + '"></label>' +
+        '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-cs-del="1">Delete</button></div>' +
+      '</div>';
+    els.rackElev.querySelectorAll('[data-edit-cs]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var patch = {};
+        var k = inp.dataset.editCs;
+        if (k === 'kind') patch.kind = inp.value;
+        else patch[k] = +inp.value || 0;
+        deps.room.editCoolSource(state, ui.selection.csId, patch);
+        renderCoolSources(); renderDetails(); renderRack(); mutated();
+      });
+    });
+    var cdel = els.rackElev.querySelector('[data-edit-cs-del]');
+    if (cdel) cdel.addEventListener('click', function () {
+      deps.room.removeCoolSource(state, ui.selection.csId);
+      select({ kind: 'none' });
+      renderCoolSources(); mutated();
+    });
+  }
+
+  // Right-pane editable form for a selected uplink.
+  function renderUplinkEditPane() {
+    var u = deps.room.findUplink(state, ui.selection.upId);
+    if (!u) { ui.selection = { kind: 'none' }; renderRack(); return; }
+    els.rackLabel.style.borderLeft = '';
+    els.rackLabel.style.paddingLeft = '';
+    els.rackLabel.textContent = 'Uplink';
+    els.rackReadout.textContent = '';
+    els.rackReadout.className = 'hr-readout';
+    els.rackElev.innerHTML =
+      '<div class="hr-edit-pane">' +
+        '<label class="hr-field"><b>Max Gbps</b><input type="number" min="0" step="1" data-edit-up="maxGbps" value="' + ((u.maxBps || 0) / 1e9) + '"></label>' +
+        '<label class="hr-field"><b>Intra-rack %</b><input type="number" min="0" max="100" step="5" data-edit-up="intraPct" value="' + Math.round((u.intraRackPct || 0) * 100) + '"></label>' +
+        '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-up-del="1">Delete</button></div>' +
+      '</div>';
+    els.rackElev.querySelectorAll('[data-edit-up]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var k = inp.dataset.editUp;
+        var patch = (k === 'maxGbps')
+          ? { maxBps: (+inp.value || 0) * 1e9 }
+          : { intraRackPct: (+inp.value || 0) / 100 };
+        deps.room.editUplink(state, ui.selection.upId, patch);
+        renderConnections(); renderDetails(); renderRack(); mutated();
+      });
+    });
+    var udel = els.rackElev.querySelector('[data-edit-up-del]');
+    if (udel) udel.addEventListener('click', function () {
+      deps.room.removeUplink(state, ui.selection.upId);
+      select({ kind: 'none' });
+      renderConnections(); mutated();
+    });
   }
 
   // True if a device occupies u via an earlier uStart (span > 1).
@@ -2732,6 +3060,8 @@
     ROOM_OVER_COOLING:  'Room BTU',
     ROOM_OVER_BUDGET:   'Budget',
     ROOM_HOTSPOT:       'Hotspot',
+    UPLINK_OVER:        'Uplink',
+    RACK_NO_UPLINK:     'No uplink',
     SLOT_OVERLAP:       'Overlap',
     MISSING_DEVICE_DEF: 'Missing',
     BW_NEG:             'BW'
@@ -2886,6 +3216,43 @@
                   '<input type="color" data-edit-rack="color" value="' + (r2.color || '#024230') + '" title="Custom color">' +
                   '<button type="button" data-act-det="rack-color-clear" title="Reset to default">Reset</button>' +
                 '</div>';
+      }
+    } else if (ui.selection.kind === 'coolSource') {
+      var cds = deps.room.findCoolSource(state, ui.selection.csId);
+      if (cds) {
+        var cbtu = deps.engine.coolSourceBtu(cds);
+        html += '<h3 class="hr-h">' + (cds.kind === 'floor' ? 'Floor Tile' : 'Overhead Diffuser') + '</h3>';
+        var cp = [
+          ['Tile', '(' + cds.gridCell[0] + ', ' + cds.gridCell[1] + ')'],
+          ['CFM', cds.cfm],
+          ['Supply', cds.supplyTempF + '°F'],
+          ['Cooling', Math.round(cbtu) + ' BTU/hr'],
+          ['Cost', '$' + (cds.cost || 0).toLocaleString()],
+          ['Power', (cds.watts || 0) + ' W']
+        ];
+        html += '<div class="hr-kv-pairs">';
+        for (var cpi = 0; cpi < cp.length; cpi++) html += '<span class="hr-kv-pair"><b>' + cp[cpi][0] + '</b> ' + cp[cpi][1] + '</span>';
+        html += '</div>';
+        html += '<p class="hr-muted">Edit this source in the right pane.</p>';
+      }
+    } else if (ui.selection.kind === 'uplink') {
+      var udu = deps.room.findUplink(state, ui.selection.upId);
+      if (udu) {
+        var uinfo = deps.engine.uplinkInfo(state, state);
+        var mine = null;
+        for (var mi = 0; mi < uinfo.uplinks.length; mi++) if (uinfo.uplinks[mi].id === udu.id) mine = uinfo.uplinks[mi];
+        var over = mine && mine.over;
+        html += '<h3 class="hr-h">Uplink' + (over ? ' <span class="hr-lock-badge" title="Over capacity">over</span>' : '') + '</h3>';
+        var upp = [
+          ['Tile', '(' + udu.gridCell[0] + ', ' + udu.gridCell[1] + ')'],
+          ['Max', prettyBps(udu.maxBps)],
+          ['Intra-rack', Math.round((udu.intraRackPct || 0) * 100) + '%'],
+          ['Load', mine ? prettyBps(mine.load) : '0 bps']
+        ];
+        html += '<div class="hr-kv-pairs">';
+        for (var upi = 0; upi < upp.length; upi++) html += '<span class="hr-kv-pair"><b>' + upp[upi][0] + '</b> ' + upp[upi][1] + '</span>';
+        html += '</div>';
+        html += '<p class="hr-muted">Edit this uplink in the right pane.</p>';
       }
     } else {
       // room overview
@@ -3046,6 +3413,7 @@
   function select(sel) {
     ui.selection = sel || { kind: 'none' };
     renderRacks(); renderRack(); renderDetails();
+    renderCoolSources(); renderConnections();   // refresh selected-symbol highlights
   }
 
   function rotateSelectedRack() {
@@ -3170,7 +3538,8 @@
     var dx = Math.abs(ev.clientX - ui.drag.startX);
     var dy = Math.abs(ev.clientY - ui.drag.startY);
     if (ui.drag.kind === 'rack' || ui.drag.kind === 'device' ||
-        ui.drag.kind === 'door' || ui.drag.kind === 'coolSource') {
+        ui.drag.kind === 'door' || ui.drag.kind === 'coolSource' ||
+        ui.drag.kind === 'link') {
       if (!ui.drag.moved && dx < 4 && dy < 4) return;  // click threshold
       ui.drag.moved = true;
     }
@@ -3232,6 +3601,13 @@
         el.style.left = (ccell.x * px + inset) + 'px';
         el.style.top  = (ccell.y * px + inset) + 'px';
       }
+    } else if (ui.drag.kind === 'link') {
+      // N1: rubber-band the link line to the cursor (room-local coords).
+      var rect = els.room.getBoundingClientRect();
+      ui.drag.toX = ev.clientX - rect.left;
+      ui.drag.toY = ev.clientY - rect.top;
+      ui.drag.moved = true;
+      renderConnections();
     }
   }
 
@@ -3376,6 +3752,30 @@
         } else {
           renderCoolSources();
         }
+      } else {
+        // click (no move) → select the cool source.
+        select({ kind: 'coolSource', csId: d.csId });
+      }
+    } else if (d.kind === 'link') {
+      if (d.moved) {
+        // N1: resolve the endpoint under the cursor and add the link.
+        var under = document.elementFromPoint(ev.clientX, ev.clientY);
+        var endEl = under && under.closest('[data-uplink-id], .hr-rack-tile');
+        var endId = endEl ? (endEl.dataset.uplinkId || endEl.dataset.rackId) : null;
+        if (endId && endId !== d.fromId) {
+          var lr = deps.room.addLink(state, d.fromId, endId);
+          if (lr.ok) { renderConnections(); mutated(); }
+          else {
+            renderConnections();
+            if (lr.reason === 'dup') toast('Those are already linked.');
+          }
+        } else {
+          renderConnections();               // clear the draft line
+        }
+      } else {
+        // click (no move) on an endpoint → select it (rack or uplink).
+        if (deps.room.findUplink(state, d.fromId)) select({ kind: 'uplink', upId: d.fromId });
+        else                                        select({ kind: 'rack', rackId: d.fromId });
       }
     }
     finishDrag();

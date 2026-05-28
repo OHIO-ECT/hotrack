@@ -71,6 +71,30 @@
         };
       });
     }
+    // N1: uplink objects + links. Uplinks keep array order so links can
+    // reference them by index. Link endpoints encode as [type, index]
+    // (type 'r' → state.racks, 'u' → state.uplinks) because rack/uplink
+    // ids are regenerated on rehydrate.
+    if (state.uplinks && state.uplinks.length) {
+      out.up = state.uplinks.map(function (u) {
+        return { g: [u.gridCell[0] | 0, u.gridCell[1] | 0], m: u.maxBps, ir: u.intraRackPct };
+      });
+    }
+    if (state.links && state.links.length) {
+      var rIdx = {}; (state.racks || []).forEach(function (r, i) { rIdx[r.id] = i; });
+      var uIdx = {}; (state.uplinks || []).forEach(function (u, i) { uIdx[u.id] = i; });
+      var encEnd = function (id) {
+        if (rIdx[id] != null) return ['r', rIdx[id]];
+        if (uIdx[id] != null) return ['u', uIdx[id]];
+        return null;
+      };
+      var ln = [];
+      state.links.forEach(function (l) {
+        var a = encEnd(l.a), b = encEnd(l.b);
+        if (a && b) ln.push([a, b]);
+      });
+      if (ln.length) out.ln = ln;
+    }
     if (state.scenario) out.sc = state.scenario;
     // Door: encode only if user has moved it off the default
     // (south wall, centered on current width).
@@ -206,10 +230,38 @@
           cost:  (c.co != null) ? (c.co | 0) : (d.cost  || 0),
           watts: (c.w  != null) ? (c.w  | 0) : (d.watts || 0)
         };
-      }) : []
+      }) : [],
+      uplinks: [],
+      links: []
     };
     if (s.r && s.r.length) {
       for (var i = 0; i < s.r.length; i++) st.racks.push(rehydrateRack(s.r[i]));
+    }
+    // N1: rebuild uplinks (fresh ids, array order preserved) then resolve
+    // link endpoints from their [type, index] pairs to those fresh ids.
+    if (s.up && s.up.length) {
+      for (var u = 0; u < s.up.length; u++) {
+        var uo = s.up[u];
+        st.uplinks.push({
+          id: room.nextId('up'),
+          gridCell: [uo.g[0] | 0, uo.g[1] | 0],
+          maxBps: +uo.m,
+          intraRackPct: +uo.ir
+        });
+      }
+    }
+    if (s.ln && s.ln.length) {
+      var resolveEnd = function (e) {
+        if (!e) return null;
+        var t = e[0], idx = e[1] | 0;
+        if (t === 'r' && st.racks[idx])   return st.racks[idx].id;
+        if (t === 'u' && st.uplinks[idx]) return st.uplinks[idx].id;
+        return null;
+      };
+      for (var k = 0; k < s.ln.length; k++) {
+        var a = resolveEnd(s.ln[k][0]), b = resolveEnd(s.ln[k][1]);
+        if (a && b) st.links.push({ a: a, b: b });
+      }
     }
     return st;
   }

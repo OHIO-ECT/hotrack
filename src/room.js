@@ -51,7 +51,9 @@
       customCatalog: [],
       scenario: null,
       door: opts.door || null,             // null = default (south wall, center)
-      coolSources: []                       // E8: per-tile cool-air sources
+      coolSources: [],                      // E8: per-tile cool-air sources
+      uplinks: [],                          // N1: floor uplink objects
+      links: []                             // N1: edges {a,b} between racks/uplinks
     };
   }
 
@@ -531,6 +533,123 @@
     return { ok: true };
   }
 
+  // ── connections layer (N1) ────────────────────────────────────────────
+  //
+  // Floor "Uplink" objects + undirected links between racks and uplinks.
+  // The engine walks the link graph to aggregate each uplink's
+  // north-south (non-intra-rack) traffic against its capacity.
+
+  var UPLINK_DEFAULTS = { maxBps: 1e11, intraRackPct: 0.5 };   // 100 Gbps, 50% intra-rack
+
+  function createUplink(opts) {
+    opts = opts || {};
+    return {
+      id: opts.id || nextId('up'),
+      gridCell: opts.gridCell ? [opts.gridCell[0] | 0, opts.gridCell[1] | 0] : [0, 0],
+      maxBps:       (opts.maxBps != null)       ? +opts.maxBps       : UPLINK_DEFAULTS.maxBps,
+      intraRackPct: (opts.intraRackPct != null) ? +opts.intraRackPct : UPLINK_DEFAULTS.intraRackPct
+    };
+  }
+
+  function findUplink(room, id) {
+    if (!room.uplinks) return null;
+    for (var i = 0; i < room.uplinks.length; i++) {
+      if (room.uplinks[i].id === id) return room.uplinks[i];
+    }
+    return null;
+  }
+
+  function uplinkCellOccupied(room, x, y) {
+    if (!room.uplinks) return false;
+    for (var i = 0; i < room.uplinks.length; i++) {
+      if (room.uplinks[i].gridCell[0] === x && room.uplinks[i].gridCell[1] === y) return true;
+    }
+    return false;
+  }
+
+  function addUplink(room, gridCell, opts) {
+    var x = gridCell[0] | 0, y = gridCell[1] | 0;
+    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (uplinkCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
+    var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, intraRackPct: opts && opts.intraRackPct });
+    if (!room.uplinks) room.uplinks = [];
+    room.uplinks.push(u);
+    return { ok: true, uplink: u };
+  }
+
+  function removeUplink(room, id) {
+    if (!room.uplinks) return { ok: false };
+    var idx = -1;
+    for (var i = 0; i < room.uplinks.length; i++) {
+      if (room.uplinks[i].id === id) { idx = i; break; }
+    }
+    if (idx < 0) return { ok: false };
+    room.uplinks.splice(idx, 1);
+    pruneLinksTouching(room, id);
+    return { ok: true };
+  }
+
+  function moveUplink(room, id, gridCell) {
+    var u = findUplink(room, id);
+    if (!u) return { ok: false };
+    var x = gridCell[0] | 0, y = gridCell[1] | 0;
+    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    for (var i = 0; i < room.uplinks.length; i++) {
+      var o = room.uplinks[i];
+      if (o.id !== id && o.gridCell[0] === x && o.gridCell[1] === y) return { ok: false, reason: 'occupied' };
+    }
+    u.gridCell = [x, y];
+    return { ok: true };
+  }
+
+  function editUplink(room, id, patch) {
+    var u = findUplink(room, id);
+    if (!u) return { ok: false };
+    if (patch.maxBps != null)       u.maxBps = Math.max(0, +patch.maxBps);
+    if (patch.intraRackPct != null) u.intraRackPct = Math.max(0, Math.min(1, +patch.intraRackPct));
+    return { ok: true };
+  }
+
+  // A link endpoint id is valid if it names a rack or an uplink.
+  function endpointExists(room, id) {
+    return !!(findRack(room, id) || findUplink(room, id));
+  }
+
+  function hasLink(room, a, b) {
+    if (!room.links) return false;
+    for (var i = 0; i < room.links.length; i++) {
+      var l = room.links[i];
+      if ((l.a === a && l.b === b) || (l.a === b && l.b === a)) return true;
+    }
+    return false;
+  }
+
+  function addLink(room, a, b) {
+    if (a === b) return { ok: false, reason: 'self' };
+    if (!endpointExists(room, a) || !endpointExists(room, b)) return { ok: false, reason: 'no-endpoint' };
+    if (hasLink(room, a, b)) return { ok: false, reason: 'dup' };
+    if (!room.links) room.links = [];
+    room.links.push({ a: a, b: b });
+    return { ok: true };
+  }
+
+  function removeLink(room, a, b) {
+    if (!room.links) return { ok: false };
+    for (var i = 0; i < room.links.length; i++) {
+      var l = room.links[i];
+      if ((l.a === a && l.b === b) || (l.a === b && l.b === a)) {
+        room.links.splice(i, 1);
+        return { ok: true };
+      }
+    }
+    return { ok: false };
+  }
+
+  function pruneLinksTouching(room, id) {
+    if (!room.links) return;
+    room.links = room.links.filter(function (l) { return l.a !== id && l.b !== id; });
+  }
+
   // ── custom catalog ────────────────────────────────────────────────────
 
   function addCustomCatalog(room, entry) {
@@ -576,6 +695,22 @@
         return inBounds(room, c.gridCell[0], c.gridCell[1]);
       });
     }
+    // Drop uplinks now out of bounds, plus any links touching dropped
+    // uplinks or dropped racks.
+    if (room.uplinks && room.uplinks.length) {
+      var keptUp = [], droppedUp = [];
+      room.uplinks.forEach(function (u) {
+        if (inBounds(room, u.gridCell[0], u.gridCell[1])) keptUp.push(u);
+        else droppedUp.push(u.id);
+      });
+      room.uplinks = keptUp;
+      droppedUp.forEach(function (id) { pruneLinksTouching(room, id); });
+    }
+    if (room.links && room.links.length) {
+      room.links = room.links.filter(function (l) {
+        return endpointExists(room, l.a) && endpointExists(room, l.b);
+      });
+    }
     // Re-clamp the door so a resize doesn't leave it past the wall end.
     if (room.door) {
       room.door.pos = clampDoorPos(room, room.door.wall, room.door.pos);
@@ -614,6 +749,15 @@
     findCoolSource: findCoolSource,
     coolCellOccupied: coolCellOccupied,
     COOL_DEFAULTS: COOL_DEFAULTS,
+    addUplink: addUplink,
+    removeUplink: removeUplink,
+    moveUplink: moveUplink,
+    editUplink: editUplink,
+    findUplink: findUplink,
+    addLink: addLink,
+    removeLink: removeLink,
+    hasLink: hasLink,
+    UPLINK_DEFAULTS: UPLINK_DEFAULTS,
     editRoom: editRoom,
     inBounds: inBounds,
     cellOccupied: cellOccupied,

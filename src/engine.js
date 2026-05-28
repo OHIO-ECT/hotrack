@@ -177,6 +177,30 @@
         location: { kind: 'room' },
         message: 'Negative bandwidth aggregate (data error).' });
     }
+    // N1: uplink oversubscription. Each uplink's aggregated north-south
+    // traffic vs its cap; plus racks with uplink demand wired to nothing.
+    if (room.uplinks && room.uplinks.length) {
+      var uinfo = uplinkInfo(room, cat);
+      for (var ui = 0; ui < uinfo.uplinks.length; ui++) {
+        var up = uinfo.uplinks[ui];
+        if (up.over) {
+          out.push({ severity: 'error', code: 'UPLINK_OVER',
+            location: { kind: 'room' },
+            message: 'Uplink carries ' + fmtBps(up.load) + ' (cap ' + fmtBps(up.cap) + ').' });
+        }
+      }
+      var orphans = 0;
+      for (var ri = 0; ri < room.racks.length; ri++) {
+        var rk = room.racks[ri];
+        if (!uinfo.connectedRackIds[rk.id] && summarizeRack(rk, cat).bwUpBps > 0) orphans++;
+      }
+      if (orphans > 0) {
+        out.push({ severity: 'warn', code: 'RACK_NO_UPLINK',
+          location: { kind: 'room' },
+          message: orphans + ' rack' + (orphans > 1 ? 's' : '') +
+            ' with uplink traffic not connected to an uplink.' });
+      }
+    }
     // E8: spatial-cooling teaching warning. Even when aggregate cooling
     // (room cooling cap + cool sources) is sufficient, a tile far from
     // any diffuser can still run hot. Flag the highest such tile so the
@@ -210,6 +234,64 @@
       case 'W': return { x: x - 1, y: y };
       default:  return { x: x,     y: y - 1 };
     }
+  }
+
+  function fmtBps(b) {
+    if (!b) return '0 bps';
+    if (b >= 1e12) return (b / 1e12).toFixed(1).replace(/\.0$/, '') + ' Tbps';
+    if (b >= 1e9)  return (b / 1e9).toFixed(1).replace(/\.0$/, '')  + ' Gbps';
+    if (b >= 1e6)  return (b / 1e6).toFixed(0) + ' Mbps';
+    return Math.round(b) + ' bps';
+  }
+
+  // N1: aggregate each uplink's north-south load over the link graph.
+  // For each uplink, BFS its connected component; sum the bwUpBps of all
+  // racks in it; split evenly across the uplinks in the component; apply
+  // (1 - intraRackPct) since intra-rack traffic stays local. Returns
+  // per-uplink { id, load, cap, over } plus the set of rack ids that
+  // reach at least one uplink (for the RACK_NO_UPLINK warning).
+  function uplinkInfo(room, catalog) {
+    var cat = catalog || room;
+    var uplinks = (room && room.uplinks) || [];
+    var links = (room && room.links) || [];
+    var out = { uplinks: [], connectedRackIds: Object.create(null) };
+    if (!uplinks.length) return out;
+    var rackById = Object.create(null);
+    for (var i = 0; i < room.racks.length; i++) rackById[room.racks[i].id] = room.racks[i];
+    var upById = Object.create(null);
+    for (var j = 0; j < uplinks.length; j++) upById[uplinks[j].id] = uplinks[j];
+    var adj = Object.create(null);
+    for (var l = 0; l < links.length; l++) {
+      var a = links[l].a, b = links[l].b;
+      (adj[a] = adj[a] || []).push(b);
+      (adj[b] = adj[b] || []).push(a);
+    }
+    for (var u = 0; u < uplinks.length; u++) {
+      var up = uplinks[u];
+      var seen = Object.create(null), stack = [up.id];
+      seen[up.id] = true;
+      var rackBwSum = 0, uplinkCount = 0;
+      while (stack.length) {
+        var node = stack.pop();
+        if (upById[node]) uplinkCount++;
+        else if (rackById[node]) {
+          rackBwSum += summarizeRack(rackById[node], cat).bwUpBps || 0;
+          out.connectedRackIds[node] = true;
+        }
+        var ns = adj[node] || [];
+        for (var k = 0; k < ns.length; k++) {
+          if (!seen[ns[k]]) { seen[ns[k]] = true; stack.push(ns[k]); }
+        }
+      }
+      if (uplinkCount < 1) uplinkCount = 1;
+      var load = (rackBwSum / uplinkCount) * (1 - (up.intraRackPct || 0));
+      out.uplinks.push({
+        id: up.id, load: load, cap: up.maxBps || 0,
+        over: (up.maxBps > 0 && load > up.maxBps),
+        uplinkCount: uplinkCount
+      });
+    }
+    return out;
   }
 
   function clampCell(c, W, H, fallback) {
@@ -505,6 +587,7 @@
     validateBuild: findings,
     getSourceCells: getSourceCells,
     hotAisleInfo: hotAisleInfo,
+    uplinkInfo: uplinkInfo,
     getCoolSourceCells: getCoolSourceCells,
     coolSourceBtu: coolSourceBtu,
     totalCoolBtu: totalCoolBtu,

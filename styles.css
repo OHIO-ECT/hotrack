@@ -990,6 +990,61 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-cool-mode .hr-rack-tile { pointer-events: none; }
 .hr-cool-mode .hr-door-svg  { pointer-events: none; }
 .hr-cool-mode .hr-rack-elev { pointer-events: none; opacity: 0.55; }
+
+/* N1: Connections layer. Hide the heat overlays, dim the racks to a
+   backdrop, and surface the #hr-room-conn overlay for uplinks + links.
+   Racks stay clickable (they're link endpoints) - the room pointerdown
+   handler routes conn-mode clicks; only the rack-elev pane + door go
+   inert. */
+.hr-room-conn { position: absolute; inset: 0; z-index: 6; pointer-events: none; display: none; }
+.hr-conn-mode .hr-room-conn { display: block; }
+.hr-conn-mode .hr-heat       { display: none; }
+.hr-conn-mode .hr-room-aisle { display: none; }
+.hr-conn-mode .hr-room-racks { opacity: 0.75; }
+.hr-conn-mode .hr-door-svg   { pointer-events: none; }
+.hr-conn-mode .hr-rack-elev  { pointer-events: none; opacity: 0.55; }
+.hr-conn-svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.hr-link {
+  stroke: #3aa6e3;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.hr-link:hover { stroke: var(--hr-accent); }
+.hr-link-sel  { stroke: var(--hr-accent); stroke-width: 3.5; }
+.hr-link-draft { stroke-dasharray: 5 4; opacity: 0.8; pointer-events: none; }
+.hr-uplink { pointer-events: auto; cursor: pointer; }
+.hr-uplink > rect {
+  fill: #1f4f6b;
+  stroke: #3aa6e3;
+  stroke-width: 1.5;
+}
+.hr-uplink:hover > rect { filter: brightness(1.15); }
+.hr-uplink-glyph { stroke: #e7ecc3; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.hr-uplink-over > rect { fill: #6b1f1f; stroke: var(--hr-err-fg, #c0392b); }
+.hr-cool-sel { filter: drop-shadow(0 0 4px var(--hr-accent)); }
+.hr-cool-sel > * { stroke: var(--hr-accent); stroke-width: 1.2; }
+.hr-uplink-sel > rect { stroke: var(--hr-accent); stroke-width: 2.5; }
+/* Right-pane editable form for a selected diffuser / floor tile / uplink. */
+.hr-edit-pane { padding: 10px 12px; }
+.hr-edit-pane .hr-field { margin: 6px 0; }
+.hr-edit-actions { margin-top: 10px; display: flex; justify-content: flex-end; }
+.hr-edit-actions button {
+  font: inherit; font-size: 0.85rem; padding: 4px 12px;
+  border: 1px solid var(--hr-line); border-radius: 4px;
+  background: var(--hr-surface); color: var(--hr-ink); cursor: pointer;
+}
+/* Active-layer instructions panel at the top of the details pane. */
+.hr-layer-panel {
+  border-left: 3px solid var(--hr-accent);
+  background: color-mix(in srgb, var(--hr-accent) 8%, transparent);
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 0 4px 4px 0;
+}
+.hr-layer-panel .hr-h2 { margin-top: 0; }
+.hr-layer-help { font-size: 0.85rem; color: var(--hr-ink-muted); margin: 2px 0 0; line-height: 1.4; }
 /* E8: cool-source symbols. Inline SVG, pointer-events:auto so they
    intercept clicks for drag/context-menu. Overhead = point-up, floor
    = point-down. Tinted using a cyan-tinged blue per the data-center
