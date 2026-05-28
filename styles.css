@@ -1372,6 +1372,14 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-dev-name { flex: 1 1 auto; font-weight: 600; }
 .hr-dev-watts { opacity: 0.85; }
 .hr-dev-hi { outline: 2px solid var(--hr-rack-sel); outline-offset: -2px; }
+/* The currently-selected device in the rack elevation. Gold ring + white
+   inner edge + soft glow so it stands out from its neighbors. */
+.hr-dev-sel {
+  outline: 2.5px solid var(--hr-rack-sel);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,0.9), 0 0 10px 2px var(--hr-rack-sel);
+  z-index: 2;
+}
 .hr-dev-locked {
   cursor: default;
   border-left: 3px solid var(--hr-marigold, #aa8a00);

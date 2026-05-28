@@ -2866,8 +2866,9 @@
           var span = e.u || 1;
           var color = categoryColor(e.category);
           var lockedCls = sl.locked ? ' hr-dev-locked' : '';
+          var selCls = (ui.selection.kind === 'device' && ui.selection.rackId === r.id && ui.selection.uStart === u) ? ' hr-dev-sel' : '';
           var lockedBadge = sl.locked ? '<span class="hr-dev-lock" title="Locked">🔒</span>' : '';
-          html += '<div class="hr-dev' + lockedCls + '" data-rack-id="' + r.id +
+          html += '<div class="hr-dev' + lockedCls + selCls + '" data-rack-id="' + r.id +
                   '" data-u-start="' + u + '" data-u-span="' + span + '"' +
                   ' style="--span:' + span + ';background:' + color + ';' +
                   'grid-row: span ' + span + '"' +
@@ -3604,19 +3605,29 @@
                     '<button data-act-det="remove-device"' + (locked ? ' disabled title="Unlock first"' : '') + '>Remove</button>' +
                   '</div>' +
                 '</div>';
+        // Read-only attributes only (the editable ones live in the Edit
+        // section below - shown once, not duplicated as text). Heat is
+        // derived from Power, so it stays read-only and tracks edits.
         html += '<div class="hr-kv"><b>Category</b> ' + e.category + '</div>';
         html += '<div class="hr-kv"><b>Size</b> ' + e.u + 'U</div>';
-        html += '<div class="hr-kv"><b>Cost</b> $' + (e.cost || 0).toLocaleString() + '</div>';
-        html += '<div class="hr-kv"><b>Power</b> ' + (e.watts || 0) + ' W</div>';
         html += '<div class="hr-kv"><b>Heat</b> ' + Math.round((e.btu != null ? e.btu : (e.watts || 0) * 3.412)) + ' BTU/hr</div>';
-        if (e.bwUpBps)    html += '<div class="hr-kv"><b>Up</b> ' + prettyBps(e.bwUpBps) + '</div>';
-        if (e.bwDownBps)  html += '<div class="hr-kv"><b>Down</b> ' + prettyBps(e.bwDownBps) + '</div>';
-        if (e.vmCapacity) html += '<div class="hr-kv"><b>VMs</b> ' + e.vmCapacity + '</div>';
-        if (e.gpuCount)   html += '<div class="hr-kv"><b>GPUs</b> ' + e.gpuCount + '</div>';
-        if (e.storageTB)  html += '<div class="hr-kv"><b>Storage</b> ' + e.storageTB + ' TB</div>';
         if (e.abilities && e.abilities.length) {
           html += '<div class="hr-kv"><b>Abilities</b> ' + e.abilities.join(', ') + '</div>';
         }
+        // Inline editor for this specific device. Edits fork a builtin
+        // entry into the custom catalog (room.editDeviceProperties); the
+        // full editor (U-height, vendor, abilities) stays on the modal.
+        var dis = locked ? ' disabled' : '';
+        html += '<h4 class="hr-h2">Edit</h4>';
+        html += '<label class="hr-field">Name <input data-edit-dev="name" value="' + esc(e.name) + '"' + dis + '></label>';
+        html += '<label class="hr-field">Cost $ <input type="number" min="0" step="100" data-edit-dev="cost" value="' + (e.cost || 0) + '"' + dis + '></label>';
+        html += '<label class="hr-field">Power W <input type="number" min="0" step="10" data-edit-dev="watts" value="' + (e.watts || 0) + '"' + dis + '></label>';
+        html += '<label class="hr-field">VMs <input type="number" min="0" step="1" data-edit-dev="vmCapacity" value="' + (e.vmCapacity || 0) + '"' + dis + '></label>';
+        html += '<label class="hr-field">GPUs <input type="number" min="0" step="1" data-edit-dev="gpuCount" value="' + (e.gpuCount || 0) + '"' + dis + '></label>';
+        html += '<label class="hr-field">Storage TB <input type="number" min="0" step="1" data-edit-dev="storageTB" value="' + (e.storageTB || 0) + '"' + dis + '></label>';
+        html += '<label class="hr-field">Network Gbps <input type="number" min="0" step="1" data-edit-dev="netGbps" value="' + ((e.bwUpBps || 0) / 1e9) + '"' + dis + '></label>';
+        html += '<p class="hr-muted">' + (locked ? 'Unlock to edit. ' : '') +
+                'Use Edit Properties for U-height, vendor, and abilities.</p>';
       }
     } else if (ui.selection.kind === 'rack') {
       var r2 = selectedRack();
@@ -3777,6 +3788,20 @@
                  : (ui.selection.kind === 'rack')   ? ui.selection.rackId : null;
       if (selfId) wireConnList(els.details, selfId);
     }
+    // Inline device editor: each change forks/edits the device's catalog
+    // entry via room.editDeviceProperties and re-renders.
+    els.details.querySelectorAll('[data-edit-dev]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        if (ui.selection.kind !== 'device') return;
+        var k = inp.dataset.editDev, patch = {};
+        if (k === 'name')         patch.name = inp.value;
+        else if (k === 'netGbps') { var bps = Math.max(0, +inp.value || 0) * 1e9; patch.bwUpBps = bps; patch.bwDownBps = bps; }
+        else                      patch[k] = Math.max(0, +inp.value || 0);
+        var res = deps.room.editDeviceProperties(state, ui.selection.rackId, ui.selection.uStart, patch);
+        if (!res.ok) { if (res.reason === 'locked') toast('Device is locked - unlock first.'); return; }
+        renderRack(); renderDetails(); renderRoom(); mutated();
+      });
+    });
     els.details.querySelectorAll('[data-act-det]').forEach(function (b) {
       b.addEventListener('click', function () {
         var a = b.dataset.actDet;
