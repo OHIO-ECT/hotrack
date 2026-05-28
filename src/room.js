@@ -22,7 +22,8 @@
     coolingBtu: 60000,
     powerWatts: 30000,
     rackUnits: 48,
-    maxWatts: 10000
+    maxWatts: 10000,
+    desiredTempF: 65          // target room temperature; drives baseline cooling cost
   };
 
   // ── id factory (per-document monotonic; not stable across imports) ───
@@ -45,6 +46,7 @@
       tileFeet:    opts.tileFeet    || DEFAULTS.tileFeet,
       coolingBtu:  (opts.coolingBtu != null) ? opts.coolingBtu : DEFAULTS.coolingBtu,
       powerWatts:  (opts.powerWatts != null) ? opts.powerWatts : DEFAULTS.powerWatts,
+      desiredTempF: (opts.desiredTempF != null) ? opts.desiredTempF : DEFAULTS.desiredTempF,
       racks: [],
       customCatalog: [],
       scenario: null,
@@ -562,6 +564,7 @@
     if (patch.tileFeet    != null) room.tileFeet    = +patch.tileFeet || 2;
     if (patch.coolingBtu  != null) room.coolingBtu  = Math.max(0, patch.coolingBtu | 0);
     if (patch.powerWatts  != null) room.powerWatts  = Math.max(0, patch.powerWatts | 0);
+    if (patch.desiredTempF != null) room.desiredTempF = patch.desiredTempF | 0;
 
     // Drop any rack whose cell is now outside the room.
     room.racks = room.racks.filter(function (r) {

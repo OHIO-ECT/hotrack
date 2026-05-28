@@ -82,7 +82,8 @@
     // counts against the room power budget; the BTU they remove is
     // modeled separately in computeHeatField, so it isn't added to
     // `btu` here.
-    var coolCost = 0, coolWatts = 0;
+    var coolCost = baseCoolCost(room);     // baseline cost to cool the empty room to desiredTempF
+    var coolWatts = 0;
     if (room.coolSources) {
       for (var ci = 0; ci < room.coolSources.length; ci++) {
         coolCost  += room.coolSources[ci].cost  || 0;
@@ -271,23 +272,45 @@
     return sum;
   }
 
-  // Teaching estimate of average room temperature. Model: a cold supply
-  // baseline of 65°F, rising 10°F for every 1.0 ratio of equipment heat
-  // to available cooling (room cooling cap + cool sources). At ratio 1
-  // (heat == cooling) the room sits at the 75°F design return temp;
-  // beyond that it climbs. An uncooled room with any load pegs hot.
-  var TEMP_SUPPLY_F = 65;     // ratio 0 → fully cooled
+  // Baseline cost of cooling the (empty) room to its desired temp.
+  // Scales with floor area and how far below the uncooled-ambient
+  // baseline (90°F) the target sits - colder + bigger ⇒ pricier. At
+  // the 65°F reference (ΔT 25) it's COOL_REF_PER_SQFT $/sqft. This is
+  // the "cost of the room before any equipment" and counts toward the
+  // budget's cooling portion.
+  var COOL_AMBIENT_F     = 90;
+  var COOL_REF_DELTA_F   = 25;     // 90 − 65
+  var COOL_REF_PER_SQFT  = 3;      // $/sqft to hold the 65°F reference
+
+  function roomAreaSqFt(room) {
+    var tf = room.tileFeet || 2;
+    return (room.widthTiles || 0) * (room.heightTiles || 0) * tf * tf;
+  }
+
+  function baseCoolCost(room) {
+    var desired = (room.desiredTempF != null) ? room.desiredTempF : 65;
+    var dT = Math.max(0, COOL_AMBIENT_F - desired);
+    return roomAreaSqFt(room) * COOL_REF_PER_SQFT * (dT / COOL_REF_DELTA_F);
+  }
+
+  // Teaching estimate of average room temperature. Baseline is the
+  // room's desired temp (what the baseline cooling is paid to hold);
+  // the room rises 10°F for every 1.0 ratio of equipment heat to
+  // available cooling (room cooling cap + cool sources). At ratio 1
+  // (heat == cooling) it sits one design-span above target; beyond
+  // that it climbs. An uncooled room with any load pegs hot.
   var TEMP_SPAN_F   = 10;     // °F gained per 1.0 heat/cooling ratio
   var TEMP_MAX_F    = 140;    // clamp so the readout stays sane
 
   function estimateRoomTemp(room, catalog) {
     var heat    = summarizeRoom(room, catalog || room).btu;
     var cooling = (room.coolingBtu || 0) + totalCoolBtu(room);
+    var baseF   = (room.desiredTempF != null) ? room.desiredTempF : 65;
     var ratio;
     if (cooling <= 0) ratio = heat > 0 ? 6 : 0;     // no cooling + load → very hot
     else              ratio = heat / cooling;
     if (ratio < 0) ratio = 0;
-    var f = TEMP_SUPPLY_F + ratio * TEMP_SPAN_F;
+    var f = baseF + ratio * TEMP_SPAN_F;
     if (f > TEMP_MAX_F) f = TEMP_MAX_F;
     return { f: f, c: (f - 32) * 5 / 9 };
   }
@@ -422,6 +445,8 @@
     getCoolSourceCells: getCoolSourceCells,
     coolSourceBtu: coolSourceBtu,
     totalCoolBtu: totalCoolBtu,
+    baseCoolCost: baseCoolCost,
+    roomAreaSqFt: roomAreaSqFt,
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,
     computeHeatField: computeHeatField,

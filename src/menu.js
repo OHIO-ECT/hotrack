@@ -1071,6 +1071,11 @@
       '<label class="hr-field"><b>Tile size (ft)</b> <input type="number" min="1" max="6" step="0.5" id="hr-room-tf" value="' + st.tileFeet + '"></label>',
       '<label class="hr-field"><b>Cooling (BTU/hr)</b> <input type="number" min="0" id="hr-room-cb" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '></label>',
       '<label class="hr-field"><b>Power (W)</b>      <input type="number" min="0" id="hr-room-pw" value="' + st.powerWatts + '"' + dis('powerWatts') + '></label>',
+      '<label class="hr-field"><b>Desired temp (&deg;F)</b> <input type="number" min="55" max="90" id="hr-room-dt" value="' +
+        ((st.desiredTempF != null) ? st.desiredTempF : 65) + '"></label>',
+      '<p class="hr-muted">Baseline cooling cost scales with room size and how far below 90&deg;F the desired temp sits. ' +
+        'Current empty-room cooling cost: <b>$' +
+        Math.round(NS.engine.baseCoolCost(st)).toLocaleString() + '</b>.</p>',
       '<div class="hr-modal-actions">',
         '<button data-act="apply-room">Apply</button>',
         '<button data-act="modal-close">Cancel</button>',
@@ -1263,7 +1268,8 @@
       var patch = {
         widthTiles:  +$('hr-room-w').value,
         heightTiles: +$('hr-room-h').value,
-        tileFeet:    +$('hr-room-tf').value
+        tileFeet:    +$('hr-room-tf').value,
+        desiredTempF: +$('hr-room-dt').value
       };
       if (locked.coolingBtu == null) patch.coolingBtu = +$('hr-room-cb').value;
       if (locked.powerWatts == null) patch.powerWatts = +$('hr-room-pw').value;

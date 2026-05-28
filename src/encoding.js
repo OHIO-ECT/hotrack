@@ -51,6 +51,7 @@
     if (state.tileFeet    !== D.tileFeet)    out.tf = state.tileFeet;
     if (state.coolingBtu  !== D.coolingBtu)  out.cb = state.coolingBtu;
     if (state.powerWatts  !== D.powerWatts)  out.pw = state.powerWatts;
+    if (state.desiredTempF != null && state.desiredTempF !== D.desiredTempF) out.dt = state.desiredTempF;
     if (state.racks && state.racks.length) {
       out.r = state.racks.map(stripRack);
     }
@@ -187,6 +188,7 @@
       tileFeet:    (s.tf != null) ? s.tf : D.tileFeet,
       coolingBtu:  (s.cb != null) ? s.cb : D.coolingBtu,
       powerWatts:  (s.pw != null) ? s.pw : D.powerWatts,
+      desiredTempF: (s.dt != null) ? s.dt : D.desiredTempF,
       racks: [],
       customCatalog: s.cc ? s.cc.slice() : [],
       scenario: s.sc || null,
