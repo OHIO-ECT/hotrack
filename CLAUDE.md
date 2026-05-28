@@ -212,8 +212,8 @@ first launch.
 - **Showing the TODO backlog** - when the user asks to "show todos" (or
   any equivalent), render the Remaining list from `TODO.md` as **one
   unified table ranked S → L**, not split into per-tier tables. Columns:
-  #, ID, Feature, Tier. Best-pick-first order across tiers (S rows
-  first, then M, then L).
+  ID, Feature, Tier. Best-pick-first order across tiers (S rows first,
+  then M, then L).
 
 ## Outstanding big-ticket work (also in TODO.md)
 
