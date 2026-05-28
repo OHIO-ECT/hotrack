@@ -439,15 +439,13 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   flex: 1 1 auto;
 }
 .hr-builder-h {
-  margin: 10px 0 4px;
+  margin: 8px 0 4px;
   color: var(--hr-accent);
   font-size: 0.82rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  border-top: 1px solid var(--hr-line-soft);
-  padding-top: 8px;
 }
-.hr-builder-h:first-of-type { border-top: 0; padding-top: 0; margin-top: 4px; }
+.hr-builder-h:first-of-type { margin-top: 4px; }
 .hr-builder-row {
   display: flex; align-items: center; gap: 8px;
   margin-bottom: 6px;
@@ -518,9 +516,7 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 /* Administrative Tools - collapsed-by-default drawer for the dev-only
    CSV/state exports. */
 .hr-builder-admin {
-  margin-top: 12px;
-  border-top: 1px solid var(--hr-line-soft);
-  padding-top: 4px;
+  margin-top: 8px;
 }
 .hr-builder-admin-summary {
   cursor: pointer;
