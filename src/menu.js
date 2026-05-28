@@ -359,6 +359,7 @@
     m.innerHTML = '' +
       '<a href="#" data-act="new">New Build</a>' +
       '<a href="#" data-act="gen-code">Generate URL/Load State</a>' +
+      '<a href="#" data-act="threed-view">3D View</a>' +
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="scenariosgroup">Scenarios ▸</a>' +
         '<div id="hr-scenariosgroup" class="hr-flyout" role="menu">' +
@@ -1329,6 +1330,11 @@
       menuOpen(false);
       NS.encoding.clearHash();
       NS.ui.setState(NS.room.createRoom());
+      return;
+    }
+    if (act === 'threed-view') {
+      menuOpen(false);
+      if (NS.threed) NS.threed.open(NS.ui.getState());
       return;
     }
     if (act === 'gen-code') {

@@ -2167,3 +2167,62 @@ html[data-theme="dark"] .hr-scenlib-title { color: var(--hr-accent); }
 }
 .hr-modal-actions button:hover { filter: brightness(1.06); }
 .hr-modal-logo { float: right; width: 70px; height: auto; }
+
+/* 3D1: full-window 3D view. Fixed overlay that covers the entire window
+   (header + three-pane app), with a top bar carrying the title, controls
+   hint, and Exit. */
+.hr-3d {
+  position: fixed; inset: 0; z-index: 9000;
+  background: #0a0f12;
+  overflow: hidden;
+}
+.hr-3d-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.hr-3d-canvas:active { cursor: grabbing; }
+.hr-3d-bar {
+  position: absolute; top: 0; left: 0; right: 0;
+  display: flex; align-items: center; gap: 14px;
+  padding: 8px 12px;
+  background: linear-gradient(180deg, rgba(0,0,0,0.55), rgba(0,0,0,0));
+  color: #fff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  pointer-events: none;
+}
+.hr-3d-title { font-weight: 700; font-size: 1rem; }
+.hr-3d-hint { flex: 1 1 auto; font-size: 0.82rem; color: rgba(255,255,255,0.78); }
+.hr-3d-exit {
+  pointer-events: auto;
+  font: inherit; font-size: 0.85rem; font-weight: 600;
+  padding: 5px 14px; border-radius: 6px; cursor: pointer;
+  color: #fff; background: var(--hr-accent, #00694e);
+  border: 1px solid rgba(255,255,255,0.35);
+}
+.hr-3d-exit:hover { filter: brightness(1.12); }
+/* Top-bar toggles (e.g. Heat overlay). Pill that lights up when active. */
+.hr-3d-toggle {
+  pointer-events: auto;
+  font: inherit; font-size: 0.82rem; font-weight: 600;
+  padding: 5px 12px; border-radius: 6px; cursor: pointer;
+  color: rgba(255,255,255,0.9); background: rgba(255,255,255,0.10);
+  border: 1px solid rgba(255,255,255,0.30);
+}
+.hr-3d-toggle:hover { background: rgba(255,255,255,0.18); }
+.hr-3d-toggle.on {
+  color: #fff; background: var(--hr-accent, #00694e); border-color: rgba(255,255,255,0.5);
+}
+/* Hide the 2D scrollbars while the overlay owns the window. */
+html.hr-3d-active, html.hr-3d-active body { overflow: hidden; }
+/* No-WebGL fallback screen. */
+.hr-3d-fallback {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center; color: #e8eef0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.hr-3d-fallback h2 { margin: 0; font-size: 1.4rem; }
+.hr-3d-fallback p { margin: 0; max-width: 460px; line-height: 1.5; color: rgba(232,238,240,0.85); }
+.hr-3d-fallback-tip { font-size: 0.9rem; color: rgba(232,238,240,0.6); }
+.hr-3d-fallback-btn {
+  margin-top: 10px; font: inherit; font-weight: 600; font-size: 0.95rem;
+  padding: 8px 18px; border-radius: 6px; cursor: pointer;
+  color: #fff; background: var(--hr-accent, #00694e); border: 1px solid rgba(255,255,255,0.35);
+}
+.hr-3d-fallback-btn:hover { filter: brightness(1.12); }
