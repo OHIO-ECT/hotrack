@@ -237,9 +237,10 @@
           '<div id="hr-room" class="hr-room">' +
             '<canvas id="hr-heat" class="hr-heat"></canvas>' +
             '<div id="hr-room-grid" class="hr-room-grid"></div>' +
-            '<div id="hr-room-walls" class="hr-room-walls" aria-hidden="true"></div>' +
-            '<div id="hr-room-cool" class="hr-room-cool" aria-hidden="true"></div>' +
+            '<div id="hr-room-cool-floor" class="hr-room-cool hr-room-cool-floor" aria-hidden="true"></div>' +
             '<div id="hr-room-racks" class="hr-room-racks"></div>' +
+            '<div id="hr-room-walls" class="hr-room-walls" aria-hidden="true"></div>' +
+            '<div id="hr-room-cool-overhead" class="hr-room-cool hr-room-cool-overhead" aria-hidden="true"></div>' +
           '</div>' +
         '</div>' +
         '<div id="hr-toasts" class="hr-toasts" aria-live="polite"></div>' +
@@ -287,7 +288,8 @@
     els.room          = $('hr-room');
     els.roomGrid      = $('hr-room-grid');
     els.roomWalls     = $('hr-room-walls');
-    els.roomCool      = $('hr-room-cool');
+    els.roomCoolFloor = $('hr-room-cool-floor');
+    els.roomCoolOver  = $('hr-room-cool-overhead');
     els.roomRacks     = $('hr-room-racks');
     els.roomReadout   = $('hr-room-readout');
     els.roomArmed     = $('hr-room-armed');
@@ -382,14 +384,10 @@
           var kind = (ui.armed === 'add-floor') ? 'floor' : 'overhead';
           var cres = deps.room.addCoolSource(state, kind, [ccell.x, ccell.y]);
           if (cres.ok) {
-            ui.armed = null;
-            renderArmed();
             renderCoolSources();
-            mutated();
-          } else if (cres.reason === 'rack-tile') {
-            toast('A rack sits on that tile.');
+            mutated();                                  // armed mode stays on so the user can drop several in a row
           } else if (cres.reason === 'occupied') {
-            toast('Another cool source is on that tile.');
+            toast('A ' + (kind === 'floor' ? 'floor tile' : 'diffuser') + ' is already on that tile.');
           } else {
             toast('Out of bounds.');
           }
@@ -401,7 +399,8 @@
     });
 
     // Cool source right-click → context menu (Delete / Properties).
-    els.roomCool.addEventListener('contextmenu', function (ev) {
+    // Listener sits on the room (covers both layers).
+    els.room.addEventListener('contextmenu', function (ev) {
       var t = ev.target.closest('[data-cool-id]');
       if (!t) return;
       ev.preventDefault();
@@ -1715,8 +1714,10 @@
     els.roomGrid.style.height = (H * px) + 'px';
     els.roomWalls.style.width  = (W * px) + 'px';
     els.roomWalls.style.height = (H * px) + 'px';
-    els.roomCool.style.width   = (W * px) + 'px';
-    els.roomCool.style.height  = (H * px) + 'px';
+    els.roomCoolFloor.style.width  = (W * px) + 'px';
+    els.roomCoolFloor.style.height = (H * px) + 'px';
+    els.roomCoolOver.style.width   = (W * px) + 'px';
+    els.roomCoolOver.style.height  = (H * px) + 'px';
     els.roomRacks.style.width  = (W * px) + 'px';
     els.roomRacks.style.height = (H * px) + 'px';
   }
@@ -1926,44 +1927,59 @@
     els.roomRacks.innerHTML = html;
   }
 
-  // E8: cool source overlay. Inline SVG triangles - overhead points
-  // UP (▲), floor points DOWN (▼) - sized to one tile. Tooltip carries
-  // the CFM × ΔT capacity in BTU/hr so faculty can sanity-check loads
-  // by hovering.
+  // E8: cool sources live on two layers, stacked architecturally.
+  // Floor tiles (under-floor plenum) sit BELOW the racks - z-index 2
+  // means they read as "below the floor," and a rack moved on top
+  // visually covers them. Overhead diffusers (ceiling) sit ABOVE the
+  // walls - z-index 5 means they read as "hanging from the ceiling"
+  // and stay visible over racks. Inline-SVG triangles, sized to one
+  // tile, with a tooltip carrying CFM × ΔT capacity in BTU/hr.
   function renderCoolSources() {
     var px = ui.cellPx;
-    if (!els.roomCool || !state.coolSources) {
-      if (els.roomCool) els.roomCool.innerHTML = '';
+    if (!els.roomCoolFloor || !els.roomCoolOver) return;
+    if (!state.coolSources) {
+      els.roomCoolFloor.innerHTML = '';
+      els.roomCoolOver.innerHTML  = '';
       return;
     }
-    var html = '';
-    var inset = Math.max(2, Math.floor(px * 0.15));
-    var size = px - inset * 2;
+    var floorHtml = '', overHtml = '';
+    // Floor tile is 2×2 ft = one full grid tile. Overhead diffuser is
+    // 2 ft Ø, inscribed in the same one-tile box. Leave a 1 px hairline
+    // gap so the symbol doesn't paint over the grid lines.
+    var inset = 1;
+    var size = Math.max(4, px - inset * 2);
     for (var i = 0; i < state.coolSources.length; i++) {
       var c = state.coolSources[i];
       var x = c.gridCell[0] * px + inset;
       var y = c.gridCell[1] * px + inset;
       var btu = deps.engine.coolSourceBtu(c);
-      var label = (c.kind === 'floor' ? 'Floor tile' : 'Overhead diffuser') +
+      var label = (c.kind === 'floor' ? 'Floor tile (below)' : 'Overhead diffuser (above)') +
                   ' · ' + c.cfm + ' CFM @ ' + c.supplyTempF + '°F · ' +
-                  Math.round(btu) + ' BTU/hr';
-      var path;
+                  Math.round(btu) + ' BTU/hr · $' + (c.cost || 0).toLocaleString() +
+                  ' · ' + (c.watts || 0) + ' W';
+      // Floor tiles render as 2×2 ft squares (one full tile).
+      // Overhead diffusers render as round 2 ft Ø circles (inscribed in
+      // the same tile).
+      var shape;
       if (c.kind === 'floor') {
-        // point-down triangle
-        path = 'M 1 1 L ' + (size - 1) + ' 1 L ' + (size / 2) + ' ' + (size - 1) + ' Z';
+        shape = '<rect x="0.5" y="0.5" width="' + (size - 1) + '" height="' + (size - 1) +
+                '" rx="1.5" ry="1.5"/>';
       } else {
-        // point-up triangle
-        path = 'M ' + (size / 2) + ' 1 L ' + (size - 1) + ' ' + (size - 1) + ' L 1 ' + (size - 1) + ' Z';
+        var r = (size - 1) / 2;
+        shape = '<circle cx="' + (size / 2) + '" cy="' + (size / 2) + '" r="' + r + '"/>';
       }
-      html += '<svg class="hr-cool hr-cool-' + c.kind + '" ' +
-              'data-cool-id="' + esc(c.id) + '" ' +
-              'role="button" tabindex="0" title="' + esc(label) + '" ' +
-              'style="left:' + x + 'px;top:' + y + 'px;width:' + size + 'px;height:' + size + 'px" ' +
-              'viewBox="0 0 ' + size + ' ' + size + '">' +
-                '<path d="' + path + '"/>' +
-              '</svg>';
+      var svg = '<svg class="hr-cool hr-cool-' + c.kind + '" ' +
+                'data-cool-id="' + esc(c.id) + '" ' +
+                'role="button" tabindex="0" title="' + esc(label) + '" ' +
+                'style="left:' + x + 'px;top:' + y + 'px;width:' + size + 'px;height:' + size + 'px" ' +
+                'viewBox="0 0 ' + size + ' ' + size + '">' +
+                  shape +
+                '</svg>';
+      if (c.kind === 'floor') floorHtml += svg;
+      else                    overHtml  += svg;
     }
-    els.roomCool.innerHTML = html;
+    els.roomCoolFloor.innerHTML = floorHtml;
+    els.roomCoolOver.innerHTML  = overHtml;
   }
 
   // Drag a placed cool source to a new tile. Snap-to-grid; reject onto
@@ -2024,13 +2040,16 @@
     var html = [
       '<h2>Cool Source Properties</h2>',
       '<p class="hr-muted">Capacity: <code>BTU/hr = 1.08 × CFM × ΔT</code>, ' +
-        'ΔT = return temp (75°F default) − supply temp.</p>',
+        'ΔT = return temp (75°F default) − supply temp. Cost + watts ' +
+        'count toward the room budget and power draw.</p>',
       '<label class="hr-field"><b>Kind</b><select id="hr-cs-kind">' +
         '<option value="overhead"' + (c.kind === 'overhead' ? ' selected' : '') + '>Overhead diffuser</option>' +
         '<option value="floor"' + (c.kind === 'floor' ? ' selected' : '') + '>Raised-floor tile</option>' +
       '</select></label>',
       '<label class="hr-field"><b>CFM</b><input type="number" min="0" step="50" id="hr-cs-cfm" value="' + c.cfm + '"></label>',
       '<label class="hr-field"><b>Supply (°F)</b><input type="number" min="32" max="100" id="hr-cs-temp" value="' + c.supplyTempF + '"></label>',
+      '<label class="hr-field"><b>Cost ($)</b><input type="number" min="0" step="100" id="hr-cs-cost" value="' + (c.cost || 0) + '"></label>',
+      '<label class="hr-field"><b>Watts</b><input type="number" min="0" step="10" id="hr-cs-watts" value="' + (c.watts || 0) + '"></label>',
       '<div class="hr-modal-actions">',
         '<button data-act-cs="apply">Apply</button>',
         '<button data-act="modal-close">Cancel</button>',
@@ -2043,7 +2062,9 @@
         deps.room.editCoolSource(state, csId, {
           kind:        document.getElementById('hr-cs-kind').value,
           cfm:         +document.getElementById('hr-cs-cfm').value || 0,
-          supplyTempF: +document.getElementById('hr-cs-temp').value || 65
+          supplyTempF: +document.getElementById('hr-cs-temp').value || 65,
+          cost:        +document.getElementById('hr-cs-cost').value || 0,
+          watts:       +document.getElementById('hr-cs-watts').value || 0
         });
         NS.menu.closeModal();
         renderCoolSources(); mutated();
@@ -2055,29 +2076,50 @@
     if (!ui.lastSummary) return;
     var s = ui.lastSummary;
     var budget = state.scenario && state.scenario.locked && state.scenario.locked.budgetUsd;
-    var parts = [];
-    parts.push('Racks: ' + s.rackCount);
-    // Cost chip: when the loaded scenario locks a budget, show
-    // `$cost / $budget` in a green-or-red chip. Otherwise just $cost.
-    if (budget != null) {
-      var over = s.cost > budget;
-      var chipCls = 'hr-budget-chip ' + (over ? 'hr-budget-over' : 'hr-budget-under');
-      parts.push('<span class="' + chipCls + '">$' + Math.round(s.cost).toLocaleString() +
-                 ' / $' + budget.toLocaleString() + '</span>');
-    } else {
-      parts.push('$ ' + Math.round(s.cost).toLocaleString());
-    }
-    parts.push(Math.round(s.watts) + ' / ' + s.powerCap + ' W');
-    parts.push(Math.round(s.btu) + ' / ' + s.coolingCap + ' BTU');
-    if (s.vmCapacity) parts.push(s.vmCapacity + ' VM');
-    if (s.gpuCount)   parts.push(s.gpuCount + ' GPU');
-    if (s.storageTB)  parts.push(s.storageTB + ' TB');
-    if (s.bwUpBps)    parts.push(prettyBps(s.bwUpBps) + ' uplink');
+    // Two-line readout: Racks/Cost/Power on line 1, BTU/VM/GPU/TB/uplink
+    // on line 2. The armed-message span sits on a third line beneath.
+    var line1 = [];
+    line1.push('Racks: ' + s.rackCount);
+    line1.push(costToken(s, budget));
+    line1.push(Math.round(s.watts) + ' / ' + s.powerCap + ' W');
+    var line2 = [];
+    line2.push(Math.round(s.btu) + ' / ' + s.coolingCap + ' BTU');
+    if (s.vmCapacity) line2.push(s.vmCapacity + ' VM');
+    if (s.gpuCount)   line2.push(s.gpuCount + ' GPU');
+    if (s.storageTB)  line2.push(s.storageTB + ' TB');
+    if (s.bwUpBps)    line2.push(prettyBps(s.bwUpBps) + ' uplink');
     var classes = '';
     if (s.powerHeadroom < 0 || s.coolingHeadroom < 0) classes = ' hr-readout-bad';
     els.roomReadout.className = 'hr-readout' + classes;
-    els.roomReadout.innerHTML = parts.join('  ·  ');
+    els.roomReadout.innerHTML = line1.join('  ·  ') + '<br>' + line2.join('  ·  ');
     renderHeadroomBars();
+  }
+
+  // Cost token for the top readout, color-coded by the elements that
+  // make it up: equipment (green) + cooling (cyan). When the scenario
+  // locks a budget the under/over budget chip wraps the total, then the
+  // colored breakdown follows in parens; otherwise the breakdown is the
+  // token. With no cool sources the breakdown collapses to a plain total.
+  function costToken(s, budget) {
+    var equip = Math.round(s.equipCost || 0);
+    var cool  = Math.round(s.coolCost  || 0);
+    var total = Math.round(s.cost || 0);
+    var breakdown = '';
+    if (cool > 0) {
+      breakdown = '<span class="hr-cost-equip" title="Equipment cost">$' +
+                    equip.toLocaleString() + '</span>' +
+                  ' + ' +
+                  '<span class="hr-cost-cool" title="Cooling cost">$' +
+                    cool.toLocaleString() + '</span>';
+    }
+    if (budget != null) {
+      var over = total > budget;
+      var chipCls = 'hr-budget-chip ' + (over ? 'hr-budget-over' : 'hr-budget-under');
+      var chip = '<span class="' + chipCls + '">$' + total.toLocaleString() +
+                 ' / $' + budget.toLocaleString() + '</span>';
+      return cool > 0 ? (chip + ' (' + breakdown + ')') : chip;
+    }
+    return cool > 0 ? breakdown : ('$' + total.toLocaleString());
   }
 
   // Headroom bars (UI3). Power, Cooling, and (when locked by the
@@ -2094,10 +2136,14 @@
     // bar (`$X` only, muted fill) when the loaded state has no
     // scenario-locked budget.
     var budget = state.scenario && state.scenario.locked && state.scenario.locked.budgetUsd;
+    // Power + Budget bars split their fill proportionally: equipment
+    // (green) + cooling (cyan), matching the cost readout's color
+    // scheme. The Cooling/BTU bar isn't split - cool sources remove
+    // heat, they don't add to the BTU load.
     var rows = [
-      barRow('Power',   s.watts, s.powerCap,   'W',   fmtInt),
+      barRow('Power',   s.watts, s.powerCap,   'W',   fmtInt, false, s.coolWatts),
       barRow('Cooling', s.btu,   s.coolingCap, 'BTU', fmtInt),
-      barRow('Budget',  s.cost,  budget != null ? budget : 0, '', fmtDollar, true)
+      barRow('Budget',  s.cost,  budget != null ? budget : 0, '', fmtDollar, true, s.coolCost)
     ];
     els.toolbarBars.innerHTML = rows.join('');
     // The legacy below-toolbar strip is no longer used; clear it so it
@@ -2135,8 +2181,12 @@
 
   // Full-width row for the strip under the toolbar: label, fill track,
   // used / cap text. `pctOnly`=true omits the unit suffix (used for
-  // the budget row which already prefixes "$").
-  function barRow(label, used, cap, unit, fmt, pctOnly) {
+  // the budget row which already prefixes "$"). `coolPart` (optional)
+  // is the portion of `used` contributed by cool sources; when set,
+  // the fill splits into an equipment segment (green) + a cooling
+  // segment (cyan), proportional to each share of the cap - matching
+  // the cost readout's color scheme.
+  function barRow(label, used, cap, unit, fmt, pctOnly, coolPart) {
     var pct = (cap > 0) ? Math.min(100, (used / cap) * 100) : 0;
     var level = headroomLevel(used, cap);
     var rightTxt;
@@ -2146,31 +2196,54 @@
       // No cap set - just show the running value (muted fill).
       rightTxt = fmt(used) + (pctOnly ? '' : (unit ? ' ' + unit : ''));
     }
+    var fillHtml;
+    if (coolPart && coolPart > 0 && cap > 0) {
+      var equipUsed = Math.max(0, used - coolPart);
+      var equipPct = (equipUsed / cap) * 100;
+      var coolPct  = (coolPart  / cap) * 100;
+      // When the total busts the cap, rescale the two segments to fill
+      // the bar (100%) while preserving their ratio, so the cooling
+      // portion stays visible even when equipment alone is over.
+      var sum = equipPct + coolPct;
+      if (sum > 100) { equipPct = equipPct / sum * 100; coolPct = coolPct / sum * 100; }
+      fillHtml = '<div class="hr-headroom-fill-equip" style="width:' + equipPct.toFixed(1) + '%"></div>' +
+                 '<div class="hr-headroom-fill-cool" style="width:' + coolPct.toFixed(1) + '%"></div>';
+    } else {
+      fillHtml = '<div class="hr-headroom-fill" style="width:' + pct.toFixed(1) + '%"></div>';
+    }
     return '<div class="hr-headroom-row hr-headroom-' + level + '">' +
              '<span class="hr-headroom-label">' + label + '</span>' +
-             '<div class="hr-headroom-track">' +
-               '<div class="hr-headroom-fill" style="width:' + pct.toFixed(1) + '%"></div>' +
-             '</div>' +
+             '<div class="hr-headroom-track">' + fillHtml + '</div>' +
              '<span class="hr-headroom-value">' + rightTxt + '</span>' +
            '</div>';
   }
 
   function renderArmed() {
     var msg = '';
-    if (ui.armed === 'add-rack')     msg = 'Click a tile to place a rack…';
-    else if (ui.armed === 'add-diffuser') msg = 'Click a tile to place an overhead diffuser…';
-    else if (ui.armed === 'add-floor')    msg = 'Click a tile to place a raised-floor source…';
+    if (ui.armed === 'add-rack') msg = 'Click a tile to place a rack…';
+    // add-diffuser / add-floor: the header Cooling badge already shows
+    // the active mode, so the toolbar message stays empty.
     els.roomArmed.textContent = msg;
     els.roomView.classList.toggle('hr-room-armed', !!ui.armed);
     // Header Cooling badge: 3-state cycle. Label + 'on' class track armed mode.
+    var coolOn = ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
     var coolBadge = document.getElementById('hr-cool-badge');
     if (coolBadge) {
-      var coolOn = ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
       coolBadge.classList.toggle('on', coolOn);
       coolBadge.setAttribute('aria-pressed', coolOn ? 'true' : 'false');
       if      (ui.armed === 'add-diffuser') coolBadge.textContent = 'Cooling+Overhead Diffuser';
       else if (ui.armed === 'add-floor')    coolBadge.textContent = 'Cooling+Floor Tile';
       else                                  coolBadge.textContent = 'Cooling';
+    }
+    // App-wide cool-mode classes:
+    //   .hr-cool-mode          umbrella - drives the lockout (rack/door/elev pointer-events off).
+    //   .hr-cool-mode-floor    show ONLY the floor layer (z-bumped above racks so under-floor
+    //                           tiles aren't hidden by the rack body).
+    //   .hr-cool-mode-overhead show ONLY the overhead layer (already z above racks).
+    if (els.app) {
+      els.app.classList.toggle('hr-cool-mode',          coolOn);
+      els.app.classList.toggle('hr-cool-mode-floor',    ui.armed === 'add-floor');
+      els.app.classList.toggle('hr-cool-mode-overhead', ui.armed === 'add-diffuser');
     }
   }
 
@@ -3116,10 +3189,13 @@
       ui.drag.target = snap;
       previewDoor(snap);
     } else if (ui.drag.kind === 'coolSource') {
-      // Snap to tile; just preview by repositioning the symbol live.
+      // Snap to tile; preview by repositioning the symbol in whichever
+      // layer (floor / overhead) currently hosts it.
       var ccell = pointToCell(ev.clientX, ev.clientY);
       if (!ccell) return;
-      var el = els.roomCool.querySelector('[data-cool-id="' + ui.drag.csId + '"]');
+      var sel = '[data-cool-id="' + ui.drag.csId + '"]';
+      var el = els.roomCoolFloor.querySelector(sel) ||
+               els.roomCoolOver.querySelector(sel);
       if (el) {
         var px = ui.cellPx;
         var inset = Math.max(2, Math.floor(px * 0.15));
@@ -3265,8 +3341,7 @@
           if (cm.ok) { renderCoolSources(); mutated(); }
           else {
             renderCoolSources();             // snap back
-            if (cm.reason === 'rack-tile') toast('A rack sits there.');
-            else if (cm.reason === 'occupied') toast('Another cool source is there.');
+            if (cm.reason === 'occupied') toast('Another same-kind cool source is there.');
           }
         } else {
           renderCoolSources();

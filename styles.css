@@ -762,11 +762,24 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   margin-left: auto;
   font-size: 0.85rem;
   color: var(--hr-ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  text-align: right;
 }
 .hr-readout-bad { color: var(--hr-err-fg); font-weight: 600; }
+/* Cost line broken out by contributing element: equipment (green) +
+   cooling (cyan). */
+.hr-cost-equip { color: var(--hr-accent); font-weight: 600; }
+.hr-cost-cool  { color: #3aa6e3; font-weight: 600; }
+/* Armed-mode prompt sits on its own line beneath the readout, kept
+   right-aligned so the two readout lines + the armed prompt read as a
+   single right-justified block in the top toolbar. */
+.hr-armed {
+  flex-basis: 100%;
+  text-align: right;
+  font-size: 0.82rem;
+  color: var(--hr-accent);
+}
+.hr-armed:empty { display: none; }
 .hr-hidden { display: none !important; }
 /* Budget chip in the top readout (UI2). Shown only when the loaded
    scenario has lockedConstraints.budgetUsd. Green = under, red = over. */
@@ -851,12 +864,24 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   background: var(--hr-line-soft);
   border-radius: 3px;
   overflow: hidden;
+  display: flex;
 }
 .hr-headroom-fill {
   height: 100%;
+  flex: 0 0 auto;
   background: var(--hr-accent);
   transition: width 0.2s ease, background-color 0.15s ease;
 }
+/* Proportional split segments: equipment (green) + cooling (cyan),
+   matching the .hr-cost-equip / .hr-cost-cool readout colors. */
+.hr-headroom-fill-equip,
+.hr-headroom-fill-cool {
+  height: 100%;
+  flex: 0 0 auto;
+  transition: width 0.2s ease;
+}
+.hr-headroom-fill-equip { background: var(--hr-accent); }
+.hr-headroom-fill-cool  { background: #3aa6e3; }
 .hr-headroom-value {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -908,7 +933,23 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   position: absolute; inset: 0;
 }
 .hr-room-walls { z-index: 4; pointer-events: none; }
-.hr-room-cool { z-index: 3; pointer-events: none; }    /* layer is pass-through; symbols opt in */
+/* Cooling renders on two architecturally-stacked layers. Both layers
+   are hidden by default; cool mode reveals one layer at a time
+   (floor or overhead) based on which mode the Cooling badge is in.
+   The cooling EFFECT on the heat field renders regardless of layer
+   visibility. */
+.hr-room-cool { pointer-events: none; display: none; }
+.hr-room-cool-floor    { z-index: 2; }              /* default: under racks (z 3) */
+.hr-room-cool-overhead { z-index: 5; }              /* default: above walls (z 4) */
+.hr-cool-mode-floor    .hr-room-cool-floor    { display: block; z-index: 6; }
+.hr-cool-mode-overhead .hr-room-cool-overhead { display: block; }
+/* In cool-mode, the cooling system is the only thing the user can
+   interact with - racks, doors, and the rack elevation pane all
+   become inert so clicks fall through to the cool layers and the
+   placement handler. */
+.hr-cool-mode .hr-rack-tile { pointer-events: none; }
+.hr-cool-mode .hr-door-svg  { pointer-events: none; }
+.hr-cool-mode .hr-rack-elev { pointer-events: none; opacity: 0.55; }
 /* E8: cool-source symbols. Inline SVG, pointer-events:auto so they
    intercept clicks for drag/context-menu. Overhead = point-up, floor
    = point-down. Tinted using a cyan-tinged blue per the data-center
@@ -925,7 +966,7 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-cool:active { cursor: grabbing; }
 .hr-cool-overhead { color: #3aa6e3; }
 .hr-cool-floor    { color: #1bcedf; }
-.hr-cool path {
+.hr-cool > * {
   fill: currentColor;
   fill-opacity: 0.85;
   stroke: rgba(0, 0, 0, 0.55);

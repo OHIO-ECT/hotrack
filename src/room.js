@@ -429,8 +429,8 @@
   // negative contributions to the heat field.
 
   var COOL_DEFAULTS = {
-    overhead: { cfm: 600, supplyTempF: 65 },
-    floor:    { cfm: 300, supplyTempF: 65 }
+    overhead: { cfm: 600, supplyTempF: 65, cost: 3000, watts: 300 },
+    floor:    { cfm: 300, supplyTempF: 65, cost: 1500, watts: 150 }
   };
 
   function createCoolSource(opts) {
@@ -442,7 +442,9 @@
       kind:  kind,
       gridCell: opts.gridCell ? [opts.gridCell[0]|0, opts.gridCell[1]|0] : [0, 0],
       cfm:         (opts.cfm != null) ? (opts.cfm | 0) : d.cfm,
-      supplyTempF: (opts.supplyTempF != null) ? (opts.supplyTempF | 0) : d.supplyTempF
+      supplyTempF: (opts.supplyTempF != null) ? (opts.supplyTempF | 0) : d.supplyTempF,
+      cost:        (opts.cost  != null) ? (opts.cost  | 0) : d.cost,
+      watts:       (opts.watts != null) ? (opts.watts | 0) : d.watts
     };
   }
 
@@ -454,11 +456,16 @@
     return null;
   }
 
-  function coolCellOccupied(room, x, y) {
+  // Same-tile collision check. If a `kind` is passed, only return true
+  // when a source of THAT kind already sits on the tile (floor and
+  // overhead may coexist on the same tile because they live on
+  // architecturally separate layers).
+  function coolCellOccupied(room, x, y, kind) {
     if (!room.coolSources) return false;
     for (var i = 0; i < room.coolSources.length; i++) {
       var c = room.coolSources[i];
-      if (c.gridCell[0] === x && c.gridCell[1] === y) return true;
+      if (c.gridCell[0] !== x || c.gridCell[1] !== y) continue;
+      if (!kind || c.kind === kind) return true;
     }
     return false;
   }
@@ -466,8 +473,11 @@
   function addCoolSource(room, kind, gridCell, opts) {
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
-    if (cellOccupied(room, x, y)) return { ok: false, reason: 'rack-tile' };
-    if (coolCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
+    // No rack-tile rejection: cool sources live on physically separate
+    // layers (under-floor / ceiling) and may sit on the same tile as
+    // a rack. Same-kind same-tile is still rejected to prevent silent
+    // duplicate placements.
+    if (coolCellOccupied(room, x, y, kind)) return { ok: false, reason: 'occupied' };
     var cs = createCoolSource({
       kind: kind,
       gridCell: [x, y],
@@ -495,11 +505,12 @@
     if (!c) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
-    if (cellOccupied(room, x, y)) return { ok: false, reason: 'rack-tile' };
-    // moving onto another cool-source tile is also rejected unless it's the same source
+    // Sources may sit on rack tiles (separate layer); reject only a
+    // same-kind collision on the destination.
     for (var i = 0; i < room.coolSources.length; i++) {
       var other = room.coolSources[i];
-      if (other.id !== csId && other.gridCell[0] === x && other.gridCell[1] === y) {
+      if (other.id !== csId && other.kind === c.kind &&
+          other.gridCell[0] === x && other.gridCell[1] === y) {
         return { ok: false, reason: 'occupied' };
       }
     }
@@ -512,6 +523,8 @@
     if (!c) return { ok: false };
     if (patch.cfm != null)         c.cfm = Math.max(0, patch.cfm | 0);
     if (patch.supplyTempF != null) c.supplyTempF = patch.supplyTempF | 0;
+    if (patch.cost != null)        c.cost = Math.max(0, patch.cost | 0);
+    if (patch.watts != null)       c.watts = Math.max(0, patch.watts | 0);
     if (patch.kind === 'overhead' || patch.kind === 'floor') c.kind = patch.kind;
     return { ok: true };
   }

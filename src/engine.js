@@ -78,11 +78,27 @@
         abilities[k] = (abilities[k] || 0) + s.abilities[k];
       }
     }
+    // E8: cool sources carry capex (cost) + opex (watts). Fan power
+    // counts against the room power budget; the BTU they remove is
+    // modeled separately in computeHeatField, so it isn't added to
+    // `btu` here.
+    var coolCost = 0, coolWatts = 0;
+    if (room.coolSources) {
+      for (var ci = 0; ci < room.coolSources.length; ci++) {
+        coolCost  += room.coolSources[ci].cost  || 0;
+        coolWatts += room.coolSources[ci].watts || 0;
+      }
+    }
+    var equipCost = cost;             // racks/devices only, before cooling
+    cost  += coolCost;
+    watts += coolWatts;
     return {
       watts: watts, btu: btu,
       bwUpBps: bwUp, bwDownBps: bwDn,
       vmCapacity: vm, gpuCount: gpu, storageTB: storage,
-      cost: cost, deviceCount: devices,
+      cost: cost, equipCost: equipCost, coolCost: coolCost,
+      coolWatts: coolWatts,
+      deviceCount: devices,
       rackCount: room.racks.length,
       abilities: abilities,
       powerCap: room.powerWatts || 0,

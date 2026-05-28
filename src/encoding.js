@@ -64,7 +64,9 @@
           k: c.kind === 'floor' ? 'f' : 'o',
           g: [c.gridCell[0] | 0, c.gridCell[1] | 0],
           cfm: c.cfm | 0,
-          t: c.supplyTempF | 0
+          t: c.supplyTempF | 0,
+          co: c.cost | 0,
+          w: c.watts | 0
         };
       });
     }
@@ -190,12 +192,17 @@
       scenario: s.sc || null,
       door: s.d ? { wall: s.d.w, pos: s.d.p | 0 } : null,
       coolSources: s.cs ? s.cs.map(function (c) {
+        var kind = c.k === 'f' ? 'floor' : 'overhead';
+        var d = (room.COOL_DEFAULTS && room.COOL_DEFAULTS[kind]) || {};
         return {
           id: room.nextId('cs'),
-          kind: c.k === 'f' ? 'floor' : 'overhead',
+          kind: kind,
           gridCell: [c.g[0] | 0, c.g[1] | 0],
           cfm: c.cfm | 0,
-          supplyTempF: c.t | 0
+          supplyTempF: c.t | 0,
+          // Older codes (pre cost/watts) fall back to the kind default.
+          cost:  (c.co != null) ? (c.co | 0) : (d.cost  || 0),
+          watts: (c.w  != null) ? (c.w  | 0) : (d.watts || 0)
         };
       }) : []
     };
