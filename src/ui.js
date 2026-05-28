@@ -203,6 +203,8 @@
               '</svg>' +
             '</button>' +
             '<span class="hr-palette-title">Equipment</span>' +
+            '<button type="button" class="hr-addcustom-badge" data-act="add-custom" ' +
+                    'title="Add a custom device to the catalog">Add Custom</button>' +
             '<button type="button" class="hr-extcat-badge" data-act="toggle-extended-cat" ' +
                     'title="Show vendor-specific catalog (Dell, HPE, Cisco, NVIDIA, APC, …)" ' +
                     'aria-pressed="false">Extended</button>' +
@@ -690,6 +692,26 @@
       var on = !els.palette.classList.contains('hr-palette-pinned');
       setPalettePinned(on, true);
     });
+
+    // "Add Custom" opens a modal (handled by the menu dispatch). The
+    // pointer then leaves the palette, which would collapse this hover-
+    // flyout - so hold it open for the life of the modal without touching
+    // the user's persisted pin preference.
+    var addCustomBtn = els.palette.querySelector('.hr-addcustom-badge');
+    if (addCustomBtn) {
+      addCustomBtn.addEventListener('click', function () {
+        els.palette.classList.add('hr-palette-keepopen');
+        var modal = document.getElementById('hr-modal');
+        if (!modal || typeof MutationObserver !== 'function') return;
+        var obs = new MutationObserver(function () {
+          if (modal.hidden) {
+            els.palette.classList.remove('hr-palette-keepopen');
+            obs.disconnect();
+          }
+        });
+        obs.observe(modal, { attributes: true, attributeFilter: ['hidden'] });
+      });
+    }
   }
 
   function wirePaletteFilter() {

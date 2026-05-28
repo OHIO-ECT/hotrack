@@ -1,16 +1,13 @@
 /*
  * Hotrack catalog: device categories and the equipment list.
  *
- * Architecture: `files/catalog.csv` is the canonical source. The runtime
- * fetches it at boot (HTTP - the primary deployment is
- * https://www.its.ohio.edu/tools/hotrack). On success the parsed CSV
- * replaces both BUILTIN_CATALOG (default tier) and EXTENDED_CATALOG
- * (vendor tier) in place. Subscribers registered via onCatalogLoad get
- * a callback so they can re-render.
- *
- * If the fetch fails (file:// CORS, offline, missing CSV) the embedded
- * default-tier BUILTIN_CATALOG below stays in effect and EXTENDED_CATALOG
- * remains empty. Default-tier-only is the graceful-degradation mode.
+ * Architecture: `files/catalog.csv` is the SINGLE source of truth. The
+ * runtime fetches it at boot over HTTP (the only supported deployment is
+ * https://www.its.ohio.edu/tools/hotrack). The parsed CSV fills
+ * BUILTIN_CATALOG (default tier) and EXTENDED_CATALOG (vendor tier) in
+ * place before the UI mounts. There is no embedded JS fallback - if the
+ * fetch fails, app.js shows a boot error instead of mounting (a blank
+ * catalog is never a useful state).
  *
  * A catalog entry shape:
  *   { id, name, category, u, cost, watts, btu?, bwUpBps, bwDownBps,
@@ -26,122 +23,11 @@
     'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'cooling', 'uplink', 'other'
   ];
 
-  // Default-tier embedded fallback (also overwritten by CSV at boot).
-  // Numbers are educationally plausible, not vendor-exact.
-  var BUILTIN_CATALOG = [
-    // ── 1U servers ───────────────────────────────────────────────
-    { id:'srv-1u-eco', name:'1U Eco Server', category:'server', u:1,
-      cost:1800, watts:220, bwUpBps:1e10, bwDownBps:1e10,
-      abilities:['compute','vm'], vmCapacity:8 },
-    { id:'srv-1u-std', name:'1U Standard Server', category:'server', u:1,
-      cost:3200, watts:350, bwUpBps:1e10, bwDownBps:1e10,
-      abilities:['compute','vm','db'], vmCapacity:16 },
-    { id:'srv-1u-hi',  name:'1U High-Density Server', category:'server', u:1,
-      cost:5400, watts:550, bwUpBps:2.5e10, bwDownBps:2.5e10,
-      abilities:['compute','vm','db'], vmCapacity:32 },
-
-    // ── 2U servers ───────────────────────────────────────────────
-    { id:'srv-2u-bal', name:'2U Balanced Server', category:'server', u:2,
-      cost:4800, watts:480, bwUpBps:2.5e10, bwDownBps:2.5e10,
-      abilities:['compute','vm','db'], vmCapacity:28 },
-    { id:'srv-2u-db',  name:'2U DB Server', category:'server', u:2,
-      cost:7200, watts:620, bwUpBps:2.5e10, bwDownBps:2.5e10,
-      abilities:['compute','db'], vmCapacity:0 },
-
-    // ── GPU boxes ────────────────────────────────────────────────
-    { id:'gpu-2u-2x', name:'2U GPU Box (2x)', category:'gpu', u:2,
-      cost:14000, watts:1100, bwUpBps:2.5e10, bwDownBps:2.5e10,
-      abilities:['gpu','compute'], gpuCount:2 },
-    { id:'gpu-4u-4x', name:'4U GPU Pod (4x)', category:'gpu', u:4,
-      cost:32000, watts:2400, bwUpBps:1e11, bwDownBps:1e11,
-      abilities:['gpu','compute'], gpuCount:4 },
-    { id:'gpu-4u-8x', name:'4U GPU Pod (8x)', category:'gpu', u:4,
-      cost:62000, watts:4200, bwUpBps:1e11, bwDownBps:1e11,
-      abilities:['gpu','compute'], gpuCount:8 },
-
-    // ── NAS / storage ────────────────────────────────────────────
-    { id:'nas-2u-24t', name:'2U NAS 24 TB', category:'nas', u:2,
-      cost:3600, watts:280, bwUpBps:1e10, bwDownBps:1e10,
-      abilities:['nas'], storageTB:24 },
-    { id:'nas-3u-72t', name:'3U NAS 72 TB', category:'nas', u:3,
-      cost:7800, watts:420, bwUpBps:2.5e10, bwDownBps:2.5e10,
-      abilities:['nas'], storageTB:72 },
-    { id:'nas-4u-144t',name:'4U NAS 144 TB', category:'nas', u:4,
-      cost:14400, watts:620, bwUpBps:2.5e10, bwDownBps:2.5e10,
-      abilities:['nas'], storageTB:144 },
-
-    // ── Switches / network ───────────────────────────────────────
-    { id:'sw-1u-1g-48', name:'1U Switch 48-port 1G', category:'switch', u:1,
-      cost:1600, watts:120, bwUpBps:4.8e10, bwDownBps:4.8e10,
-      abilities:['network','switch'] },
-    { id:'sw-1u-10g-48',name:'1U Switch 48-port 10G', category:'switch', u:1,
-      cost:6400, watts:260, bwUpBps:4.8e11, bwDownBps:4.8e11,
-      abilities:['network','switch'] },
-    { id:'sw-2u-100g-32',name:'2U Spine 32-port 100G', category:'switch', u:2,
-      cost:24000, watts:520, bwUpBps:3.2e12, bwDownBps:3.2e12,
-      abilities:['network','switch'] },
-
-    // ── UPS ──────────────────────────────────────────────────────
-    { id:'ups-2u-3k',  name:'2U UPS 3 kVA', category:'ups', u:2,
-      cost:1800, watts:40, bwUpBps:0, bwDownBps:0,
-      abilities:['ups'], runtimeMinAtLoad:8 },
-    { id:'ups-3u-6k',  name:'3U UPS 6 kVA', category:'ups', u:3,
-      cost:3400, watts:60, bwUpBps:0, bwDownBps:0,
-      abilities:['ups'], runtimeMinAtLoad:10 },
-    { id:'ups-6u-10k', name:'6U UPS 10 kVA', category:'ups', u:6,
-      cost:6200, watts:90, bwUpBps:0, bwDownBps:0,
-      abilities:['ups'], runtimeMinAtLoad:15 },
-
-    // ── PDU ──────────────────────────────────────────────────────
-    { id:'pdu-0u-30a', name:'Zero-U PDU 30A', category:'pdu', u:0,
-      cost:480, watts:10, bwUpBps:0, bwDownBps:0,
-      abilities:[], plugStyle:'NEMA L6-30' },
-    { id:'pdu-1u-mtr', name:'1U Metered PDU', category:'pdu', u:1,
-      cost:720, watts:15, bwUpBps:0, bwDownBps:0,
-      abilities:[], plugStyle:'NEMA L6-30' },
-
-    // ── Floor diffusers (floor layer) ────────────────────────────
-    { id:'cool-floor-perf25', name:'Perforated Floor Tile (25% open)', category:'cooling', u:0,
-      cost:350, watts:0, bwUpBps:0, bwDownBps:0,
-      abilities:['cooling'], cfm:250, supplyTempF:65, layers:['floor'] },
-    { id:'cool-floor-perf56', name:'Perforated Floor Tile (56% open)', category:'cooling', u:0,
-      cost:600, watts:0, bwUpBps:0, bwDownBps:0,
-      abilities:['cooling'], cfm:500, supplyTempF:65, layers:['floor'] },
-    { id:'cool-floor-grate', name:'High-Flow Floor Grate', category:'cooling', u:0,
-      cost:900, watts:0, bwUpBps:0, bwDownBps:0,
-      abilities:['cooling'], cfm:900, supplyTempF:65, layers:['floor'] },
-    { id:'cool-floor-fan', name:'Active Fan Floor Tile', category:'cooling', u:0,
-      cost:2800, watts:180, bwUpBps:0, bwDownBps:0,
-      abilities:['cooling'], cfm:1500, supplyTempF:64, layers:['floor'] },
-
-    // ── Overhead diffusers (overhead layer) ──────────────────────
-    { id:'cool-oh-compact', name:'Compact Ceiling Diffuser', category:'cooling', u:0,
-      cost:1800, watts:200, bwUpBps:0, bwDownBps:0,
-      abilities:['cooling'], cfm:400, supplyTempF:65, layers:['overhead'] },
-    { id:'cool-oh-std', name:'Standard Ceiling Diffuser', category:'cooling', u:0,
-      cost:3000, watts:300, bwUpBps:0, bwDownBps:0,
-      abilities:['cooling'], cfm:600, supplyTempF:65, layers:['overhead'] },
-    { id:'cool-oh-hicap', name:'High-Capacity Ceiling Diffuser', category:'cooling', u:0,
-      cost:4800, watts:450, bwUpBps:0, bwDownBps:0,
-      abilities:['cooling'], cfm:1000, supplyTempF:64, layers:['overhead'] },
-    { id:'cool-oh-inrow', name:'In-Row Overhead Cooler', category:'cooling', u:0,
-      cost:8500, watts:700, bwUpBps:0, bwDownBps:0,
-      abilities:['cooling'], cfm:1600, supplyTempF:62, layers:['overhead'] },
-
-    // ── Uplinks (connections layer) ──────────────────────────────
-    { id:'uplink-10g', name:'10G Uplink', category:'uplink', u:0,
-      cost:1200, watts:30, bwUpBps:1e10, bwDownBps:1e10,
-      abilities:['network','uplink'], layers:['connections'] },
-    { id:'uplink-40g', name:'40G Uplink', category:'uplink', u:0,
-      cost:3500, watts:60, bwUpBps:4e10, bwDownBps:4e10,
-      abilities:['network','uplink'], layers:['connections'] },
-    { id:'uplink-100g', name:'100G Uplink', category:'uplink', u:0,
-      cost:7500, watts:90, bwUpBps:1e11, bwDownBps:1e11,
-      abilities:['network','uplink'], layers:['connections'] },
-    { id:'uplink-400g', name:'400G Uplink', category:'uplink', u:0,
-      cost:22000, watts:160, bwUpBps:4e11, bwDownBps:4e11,
-      abilities:['network','uplink'], layers:['connections'] }
-  ];
+  // The catalog is loaded at boot from files/catalog.csv (the single
+  // source of truth). These arrays start empty and are filled in place by
+  // loadCsvCatalog() before the UI mounts; if the fetch fails, app.js
+  // shows a boot error rather than running with no equipment.
+  var BUILTIN_CATALOG = [];
 
   // Extended tier: populated by the CSV at boot, empty otherwise.
   var EXTENDED_CATALOG = [];
@@ -224,9 +110,10 @@
     }
   }
 
-  // Fetch files/catalog.csv and replace BUILTIN + EXTENDED in place.
+  // Fetch files/catalog.csv and fill BUILTIN + EXTENDED in place.
   // Returns a promise resolving to `{defaults, extended}` counts, or
-  // `null` on failure (the embedded fallback remains in effect).
+  // `null` on failure. app.js treats a null result as fatal (boot error)
+  // since there is no embedded catalog to fall back to.
   function loadCsvCatalog() {
     if (typeof fetch !== 'function') return Promise.resolve(null);
     return fetch('files/catalog.csv', { cache: 'no-cache' })
@@ -254,11 +141,11 @@
         return info;
       })
       .catch(function (err) {
-        // file:// CORS, offline, missing CSV - keep the embedded fallback.
+        // Offline / missing CSV / server error. No fallback - app.js will
+        // render a boot error.
         if (typeof console !== 'undefined' && console.warn) {
           console.warn('[hotrack] catalog.csv load failed (' +
-            (err && err.message ? err.message : 'unknown') +
-            ') - using embedded default-tier fallback.');
+            (err && err.message ? err.message : 'unknown') + ').');
         }
         return null;
       });

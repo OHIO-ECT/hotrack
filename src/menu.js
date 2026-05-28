@@ -1,10 +1,12 @@
 /*
  * Hotrack hamburger menu: theme, hi-vis, hide-header, modals, dispatch.
  *
- * Patterned on subatlas/src/menu.js. Persists only theme + hi-vis to
- * localStorage. On Firefox boot, those two keys are cleared so the app
- * resets to defaults (per the Izzy umbrella requirement); location.hash
- * is never touched.
+ * Patterned on subatlas/src/menu.js. User UI prefs (theme, hi-vis,
+ * hide-notes) persist to localStorage and are sticky across reloads -
+ * including a Firefox ctrl+shift+r - so only "Clear All Local Data"
+ * removes them. resetFFDefaults still clears the transient prefs
+ * (extended-catalog toggle + palette layout) on Firefox boot;
+ * location.hash is never touched.
  */
 (function (NS) {
   'use strict';
@@ -45,8 +47,8 @@
 
   function applyHiVis(on) {
     document.documentElement.classList.toggle('hr-hivis', on);
-    var b = document.querySelector('#hr-menu [data-act="hivis"]');
-    if (b) b.classList.toggle('on', on);
+    var st = document.querySelector('[data-role="hr-hivis-state"]');
+    if (st) { st.textContent = on ? 'On' : 'Off'; st.classList.toggle('is-off', !on); }
   }
   function initHiVis() {
     var v = null;
@@ -57,6 +59,29 @@
     var on = !document.documentElement.classList.contains('hr-hivis');
     applyHiVis(on);
     try { localStorage.setItem(HV_KEY, on ? '1' : '0'); } catch (e) {}
+  }
+
+  // ── Hide Notes (suppress the scenario notes auto-popup) ──────────────
+  // Sticky across ALL reloads, including a Firefox ctrl+shift+r: unlike
+  // theme/hi-vis this key is deliberately NOT cleared by resetFFDefaults,
+  // so only "Clear All Local Data" removes it.
+
+  var HN_KEY = 'hotrack.hideNotes';
+  var hideNotesOn = false;
+  function hideNotesEnabled() { return hideNotesOn; }
+  function applyHideNotes(on) {
+    hideNotesOn = !!on;
+    var st = document.querySelector('[data-role="hr-hidenotes-state"]');
+    if (st) { st.textContent = hideNotesOn ? 'On' : 'Off'; st.classList.toggle('is-off', !hideNotesOn); }
+  }
+  function initHideNotes() {
+    var v = null;
+    try { v = localStorage.getItem(HN_KEY); } catch (e) {}
+    applyHideNotes(v === '1');
+  }
+  function toggleHideNotes() {
+    applyHideNotes(!hideNotesOn);
+    try { localStorage.setItem(HN_KEY, hideNotesOn ? '1' : '0'); } catch (e) {}
   }
 
   // ── Extended Catalog (vendor-specific entries) ───────────────────────
@@ -355,8 +380,14 @@
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="settingsmenu">Settings ▸</a>' +
         '<div id="hr-settingssub" class="hr-flyout" role="menu">' +
-          '<a href="#" data-act="add-custom">Add Custom Device</a>' +
-          '<a href="#" data-act="hivis">High-Visibility Mode</a>' +
+          '<a href="#" data-act="hivis">' +
+            '<span>High-Visibility Mode</span>' +
+            '<span class="hr-menu-state" data-role="hr-hivis-state">Off</span>' +
+          '</a>' +
+          '<a href="#" data-act="hide-notes">' +
+            '<span>Hide Notes</span>' +
+            '<span class="hr-menu-state" data-role="hr-hidenotes-state">Off</span>' +
+          '</a>' +
           '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
         '</div>' +
       '</div>' +
@@ -1015,7 +1046,7 @@
             if (st) {
               NS.encoding.clearHash();
               NS.ui.setState(st);
-              if (primary.notes) {
+              if (primary.notes && !hideNotesOn) {
                 var title = (st.scenario && st.scenario.title) || primary.name;
                 showNotesPopup(title, primary.description || '', primary.notes);
               }
@@ -1428,7 +1459,7 @@
         // state code's display title; description + notes from the
         // CSV row.
         var meta = NS.scenarios.getMeta(name);
-        if (meta && meta.notes) {
+        if (meta && meta.notes && !hideNotesOn) {
           var title = (s.scenario && s.scenario.title) || meta.name;
           showNotesPopup(title, meta.description || '', meta.notes);
         }
@@ -1441,6 +1472,7 @@
     }
     if (act === 'cycle-dark-mode') { cycleTheme(); return; }
     if (act === 'hivis') { toggleHiVis(); return; }
+    if (act === 'hide-notes') { toggleHideNotes(); return; }
     if (act === 'toggle-extended-cat') { toggleExtended(); return; }
     if (act === 'edit-room') {
       editRoomModal();
@@ -1490,10 +1522,12 @@
         localStorage.removeItem(TH_KEY);
         localStorage.removeItem(HV_KEY);
         localStorage.removeItem(XC_KEY);
+        localStorage.removeItem(HN_KEY);
         localStorage.removeItem('hotrack.palettePinned');
         localStorage.removeItem('hotrack.paletteW');
         localStorage.removeItem('hotrack.palFilter');
       } catch (e) {}
+      applyHideNotes(false);   // reflect the cleared toggle in the open menu
       menuOpen(false);
       NS.ui.toast('Cleared local preferences.');
       return;
@@ -1548,13 +1582,15 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  // ── Firefox reset (theme/hi-vis only; never touches location.hash) ───
+  // ── Firefox reset (transient prefs only; never touches location.hash) ─
+  // Theme, hi-vis, and hide-notes are deliberately NOT cleared here - they
+  // are sticky user prefs that survive a Firefox ctrl+shift+r and are only
+  // removed by "Clear All Local Data". Only the extended-catalog toggle and
+  // palette layout reset to defaults on Firefox boot.
 
   function resetFFDefaults() {
     if (!/Firefox\//.test(navigator.userAgent)) return;
     try {
-      localStorage.removeItem(TH_KEY);
-      localStorage.removeItem(HV_KEY);
       localStorage.removeItem(XC_KEY);
       localStorage.removeItem('hotrack.palettePinned');
       localStorage.removeItem('hotrack.paletteW');
@@ -1568,6 +1604,7 @@
     initTheme();
     initHiVis();
     initExtended();
+    initHideNotes();
     // Re-render the scenario flyout when files/scenarios.csv finishes
     // loading (HTTP only; file:// keeps the embedded fallback).
     if (NS.scenarios && NS.scenarios.onScenarioLoad) {

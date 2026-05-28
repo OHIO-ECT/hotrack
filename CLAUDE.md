@@ -12,17 +12,20 @@ See [TODO.md](TODO.md) for the ranked feature backlog (Remaining / Deferred
 
 ## Deployment constraints (these are load-bearing)
 
-- **Must work from `file://`.** Faculty and students double-click
-  `index.html` from a USB stick / network share. This rules out:
-  - `<script type="module">` and any ES-module syntax (CORS blocks them
-    under `file://`). Use IIFEs attaching to `window.Hotrack` - same
-    pattern as hostbound/subatlas.
-  - Any build step. The source files ARE the deployed app.
-  - HTTP fetches between scripts. Everything ships in the directory.
+- **HTTP-only.** The single deployment is
+  <https://www.its.ohio.edu/tools/hotrack>. `file://` (double-click
+  `index.html`) is **no longer a supported target** (user decision,
+  2026-05-28), so `fetch()` is always available - the app fetches
+  `files/catalog.csv` + `files/scenarios.csv` at boot (see the Catalog
+  section). Just copy/ship the whole static directory to the docroot.
+- **Keep the IIFE-on-`window.Hotrack` pattern and no build step** - these
+  are NOT forced by anything anymore (modules/bundlers are possible over
+  HTTP), but they match hostbound/subatlas and keep "the source files ARE
+  the deployed app." Don't introduce ES modules or a bundler without a
+  reason; it's churn for no user-visible gain. The source files ship as-is.
 - **No image data in HTML/JS.** User explicitly asked. All image assets
   live in `images/`. Procedural SVG generated in JS is OK (the door
   symbol does this) because it scales with cell size and isn't an asset.
-- Single static directory; copy/ship the whole folder.
 
 ## Module layout
 
@@ -38,43 +41,43 @@ src/encoding.js    Hotrack.encoding # LZ share-code (encode/decode/rehydrate)
 src/scenarios.js   Hotrack.scenarios# built-in library, lockedConstraints
 src/ui.js          Hotrack.ui       # three-pane DOM, drag/drop, zoom, resize
 src/menu.js        Hotrack.menu     # hamburger, theme cycle, modals
-src/app.js                          # boot wiring (also kicks off CSV fetch)
+src/app.js                          # boot: fetch CSVs, then mount (or boot error)
 ```
 
 Dependency direction is strict: data → engine → room → encoding/scenarios
 → ui/menu → app. Never let a lower module reach up.
 
-## Catalog - dual source (CSV + JS)
+## Catalog - single source of truth (`files/catalog.csv`)
 
-The equipment catalog has two synchronized representations:
+**`files/catalog.csv` is the ONLY catalog source.** There is no embedded
+JS mirror anymore (the old `BUILTIN_CATALOG` array and the
+`src/catalog-extended.js` file are gone). Edit the CSV in
+Excel/Google Sheets and that's it - nothing to hand-sync.
 
-- **`files/catalog.csv`** is the canonical human-editable source. Open it
-  in Excel/Google Sheets/etc. Columns: `tier,id,name,layers,category,u,
-  cost_usd,watts,bw_up_bps,bw_down_bps,abilities,vm_capacity,gpu_count,
-  storage_tb,plug_style,runtime_min_at_load,vendor,model,cfm,
-  supply_temp_f`. The `abilities` and `layers` columns use `|` as the
-  separator (no quoting needed). `layers` lists which palette layers the
-  device appears on (`rack`, `overhead`, `floor`, `connections`);
-  empty/absent defaults to `rack`. `cfm` + `supply_temp_f` are the
-  cooling-diffuser specs (category `cooling`, on the `floor`/`overhead`
-  layers); uplinks (category `uplink`, `connections` layer) carry their
-  rate in `bw_up_bps`/`bw_down_bps`. `parseCsv` is header-keyed, so
-  column ORDER is not load-bearing - `rowToEntry` reads by header name,
-  not index.
-  Two tiers: `default` (~20 generic teaching entries) and `extended`
-  (~30 vendor-specific entries - Dell, HPE, Cisco, Arista, Juniper,
-  NetApp, Pure, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).
-- **`src/data.js`** (`BUILTIN_CATALOG`, default tier) and
-  **`src/catalog-extended.js`** (`ENTRIES`, extended tier) are the
-  runtime sources. They mirror the CSV. The runtime never reads the
-  CSV because `fetch()` of a local file is blocked on `file://` in
-  Chromium browsers - that would defeat the "double-click and run"
-  deployment.
+- Columns: `tier,id,name,layers,category,u,cost_usd,watts,bw_up_bps,
+  bw_down_bps,abilities,vm_capacity,gpu_count,storage_tb,plug_style,
+  runtime_min_at_load,vendor,model,cfm,supply_temp_f`. The `abilities`
+  and `layers` columns use `|` as the separator (no quoting needed).
+  `layers` lists which palette layers the device appears on (`rack`,
+  `overhead`, `floor`, `connections`); empty/absent defaults to `rack`.
+  `cfm` + `supply_temp_f` are the cooling-diffuser specs (category
+  `cooling`, on the `floor`/`overhead` layers); uplinks (category
+  `uplink`, `connections` layer) carry their rate in
+  `bw_up_bps`/`bw_down_bps`. `parseCsv` is header-keyed, so column ORDER
+  is not load-bearing - `rowToEntry` reads by header name, not index.
+- Two tiers: `default` (~20 generic teaching entries + cooling/uplink)
+  and `extended` (~30 vendor-specific entries - Dell, HPE, Cisco, Arista,
+  Juniper, NetApp, Pure, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo,
+  QNAP). The default tier fills `BUILTIN_CATALOG`, extended fills
+  `EXTENDED_CATALOG` (both start empty in `data.js`).
 
-**When you add or edit entries, update BOTH the CSV and the matching JS
-module.** No regen script exists yet; manual sync. The two are tested
-against each other only by eyeball - there's room here for a future
-`tools/csv-check.py` that diffs the two and fails CI if they drift.
+**Boot flow** (`app.js`): `data.loadCsvCatalog()` fetches the CSV, parses
+it, and fills `BUILTIN_CATALOG` + `EXTENDED_CATALOG` in place **before**
+`ui.mount()`. The catalog is **required** - if the fetch fails, app.js
+renders a `.hr-boot-error` instead of mounting (there is no fallback, and
+a blank palette is never useful). `scenarios.csv` loads the same way but
+is **optional** (an empty library is fine; the flyout re-renders via
+`onScenarioLoad`).
 
 `Hotrack.data.getEntry(id, customCatalog)` falls through to the
 extended catalog even when the menu's "Extended Catalog" toggle is OFF,
@@ -93,11 +96,17 @@ R650 still resolves the device. The toggle only gates palette display.
      it; it's how default-elision regressions surface.
    - Locked devices ride as `l: 1` in slot records; omitted when unlocked.
 
-2. **Firefox reset rule.** `menu.resetFFDefaults` clears only
-   `hotrack.theme` and `hotrack.hivis`. **It must never touch
-   `location.hash`** - `encoding.applyHashIfPresent()` runs AFTER the
-   reset so URL-fragment loads survive. Don't add `location.hash = ''`
-   anywhere in boot.
+2. **Firefox reset rule.** `menu.resetFFDefaults` clears only the
+   *transient* prefs on Firefox boot: the extended-catalog toggle
+   (`hotrack.catalogExt`) and palette layout (`hotrack.palettePinned`,
+   `hotrack.paletteW`, `hotrack.palFilter`). The *sticky* user prefs -
+   `hotrack.theme`, `hotrack.hivis`, `hotrack.hideNotes` - are
+   deliberately NOT cleared here; they survive a Firefox ctrl+shift+r and
+   are removed only by "Clear All Local Data" (per explicit user request,
+   reversing the original "all prefs reset on FF" behavior). **It must
+   never touch `location.hash`** - `encoding.applyHashIfPresent()` runs
+   AFTER the reset so URL-fragment loads survive. Don't add
+   `location.hash = ''` anywhere in boot.
 
 3. **Drag/drop uses Pointer Events**, not HTML5 dragstart. Ghosts get
    `pointer-events: none`. Hit-test via `document.elementFromPoint`.
@@ -154,8 +163,10 @@ Don't reverse these without asking:
   (0,2,2) beats `.ect-nav-menu a.hr-menu-danger` (0,2,1). When adding
   themed overrides, spell them out per-theme or you'll get silent
   overrides. The danger rule in `styles.css` is the cautionary tale.
-- localStorage keys: `hotrack.theme`, `hotrack.hivis`. **No others persist
-  across reloads on Firefox** (per the reset rule).
+- Sticky localStorage keys (survive a Firefox ctrl+shift+r; cleared only
+  by "Clear All Local Data"): `hotrack.theme`, `hotrack.hivis`,
+  `hotrack.hideNotes`. Transient keys (reset on Firefox boot via
+  `resetFFDefaults`): `hotrack.catalogExt` + the palette-layout keys.
 
 ## State shapes (canonical)
 
@@ -189,21 +200,30 @@ Share-code payload (pre-compression):
 
 PowerShell + headless Edge via Chrome DevTools Protocol. The helper script
 lives at `$env:TEMP\hotrack-smoke\cdp.ps1` (regenerate if missing - it's
-not in the repo, it's a session-only artifact). Pattern:
+not in the repo, it's a session-only artifact).
+
+**Must serve over HTTP now** - the app fetches `files/catalog.csv` at
+boot, and `fetch()` is blocked under `file://`, so a `file://` load shows
+the `.hr-boot-error` screen (which is itself a valid way to smoke-test the
+error path). For normal-boot testing, run a throwaway static server in the
+repo root and point Edge at it:
 
 ```powershell
-& msedge --headless=new --remote-debugging-port=9229 \
-  --user-data-dir=$env:TEMP\hotrack-edge-cdp \
-  file:///W:/tools/hotrack/index.html
+# serve the repo root (any static server works)
+Start-Process python -ArgumentList '-m','http.server','8848' -WorkingDirectory 'W:\tools\hotrack'
+& msedge --headless=new --remote-debugging-port=9229 `
+  --user-data-dir=$env:TEMP\hotrack-edge-cdp `
+  http://localhost:8848/index.html
 . $env:TEMP\hotrack-smoke\cdp.ps1
 $sock = Connect-Cdp 9229 'hotrack'    # filters tabs by URL substring
 Invoke-CdpEval $sock "JSON.stringify({...})"
 Save-CdpScreenshot $sock "$env:TEMP\hotrack-smoke\shot.png"
 ```
 
-User explicitly asked for headless Edge (not Chrome). Filter by URL
-substring because Edge spawns a `edge://sync-confirmation-dialog` tab on
-first launch.
+The boot is now async (catalog fetch precedes mount), so wait/poll for
+`window.Hotrack.ui` before evaluating. User explicitly asked for headless
+Edge (not Chrome). Filter by URL substring because Edge spawns a
+`edge://sync-confirmation-dialog` tab on first launch.
 
 ## Working style with this user
 
@@ -215,8 +235,8 @@ first launch.
   include a screenshot. They scan images faster than text.
 - `TodoWrite` reminders fire often. Use it for genuinely multi-step
   work; skip it for tightly-scoped single-feature edits.
-- Don't bundle unrequested cleanups into a fix - they pile up and slow
-  review.
+- Bundle unrequested cleanups into a fix. Add them to TODO.md in a separate category of Fixes
+
 - **Showing the TODO backlog** - when the user asks to "show todos" (or
   any equivalent), render the Remaining list from `TODO.md` as **one
   unified table ranked S → L**, not split into per-tier tables. Columns:

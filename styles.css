@@ -210,13 +210,18 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   opacity: 1;
 }
 
-/* Dark-Mode item (label + state pill) - ENE's drawer-toggle layout */
-.ect-nav-menu a[data-act="cycle-dark-mode"] {
+/* Toggle/cycle rows (label + state pill) - ENE's drawer-toggle layout */
+.ect-nav-menu a[data-act="cycle-dark-mode"],
+.ect-nav-menu a[data-act="hivis"],
+.ect-nav-menu a[data-act="hide-notes"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
+/* These rows carry their own On/Off pill, so suppress the ✓ checkmark. */
+.ect-nav-menu a[data-act="hivis"].on::before,
+.ect-nav-menu a[data-act="hide-notes"].on::before { content: ""; }
 .hr-menu-state {
   font-size: 0.78em;
   font-weight: 700;
@@ -225,6 +230,11 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   background: var(--hr-accent);
   color: var(--hr-surface);
   letter-spacing: 0.04em;
+}
+/* "Off" state reads as a muted/neutral pill; "On" keeps the accent. */
+.hr-menu-state.is-off {
+  background: var(--hr-line);
+  color: var(--hr-ink-muted);
 }
 
 /* Flyout / popout submenu - same look as the main menu, anchored to the
@@ -575,6 +585,26 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   width: 18px;
   grid-row: 1 / span 3;
   grid-column: 1;
+}
+
+/* Boot states: shown in #hr-app before the UI mounts (catalog fetch). */
+.hr-boot-loading, .hr-boot-error {
+  grid-row: 1 / span 3;
+  grid-column: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+  padding: 32px;
+  color: var(--hr-ink-muted);
+}
+.hr-boot-error { color: var(--hr-ink); }
+.hr-boot-error h2 { margin: 0 0 6px; color: var(--hr-err-fg, #b00020); }
+.hr-boot-error p { max-width: 460px; margin: 2px 0; }
+.hr-boot-error code {
+  background: var(--hr-line-soft); padding: 1px 5px; border-radius: 3px;
 }
 
 .hr-pane {
@@ -1462,7 +1492,7 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   transition: width 0.18s ease;
   overflow: visible;
 }
-.hr-palette:hover, .hr-palette.hr-palette-pinned {
+.hr-palette:hover, .hr-palette.hr-palette-pinned, .hr-palette.hr-palette-keepopen {
   width: var(--hr-palette-w, 280px);
 }
 /* While the user is dragging the resize handle, skip the width
@@ -1586,6 +1616,24 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-extcat-badge.on:hover {
   filter: brightness(1.08);
 }
+
+/* "Add Custom" action button in the palette header (left of Extended).
+   Same pill shape as the Extended badge; it's an action, not a toggle. */
+.hr-addcustom-badge {
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink-muted);
+  border-radius: 12px;
+  padding: 2px 12px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.hr-addcustom-badge:hover { border-color: var(--hr-accent); color: var(--hr-accent); }
 
 /* Cooling badge + popup in the main header (E8 follow-up). The badge
    mirrors the .hr-extcat-badge pill; the popup mirrors the ENE-themed
