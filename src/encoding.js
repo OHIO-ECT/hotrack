@@ -57,6 +57,17 @@
     if (state.customCatalog && state.customCatalog.length) {
       out.cc = state.customCatalog;
     }
+    if (state.coolSources && state.coolSources.length) {
+      // Compact form: {k:'o'|'f', g:[x,y], cfm, t:supplyTempF}.
+      out.cs = state.coolSources.map(function (c) {
+        return {
+          k: c.kind === 'floor' ? 'f' : 'o',
+          g: [c.gridCell[0] | 0, c.gridCell[1] | 0],
+          cfm: c.cfm | 0,
+          t: c.supplyTempF | 0
+        };
+      });
+    }
     if (state.scenario) out.sc = state.scenario;
     // Door: encode only if user has moved it off the default
     // (south wall, centered on current width).
@@ -177,7 +188,16 @@
       racks: [],
       customCatalog: s.cc ? s.cc.slice() : [],
       scenario: s.sc || null,
-      door: s.d ? { wall: s.d.w, pos: s.d.p | 0 } : null
+      door: s.d ? { wall: s.d.w, pos: s.d.p | 0 } : null,
+      coolSources: s.cs ? s.cs.map(function (c) {
+        return {
+          id: room.nextId('cs'),
+          kind: c.k === 'f' ? 'floor' : 'overhead',
+          gridCell: [c.g[0] | 0, c.g[1] | 0],
+          cfm: c.cfm | 0,
+          supplyTempF: c.t | 0
+        };
+      }) : []
     };
     if (s.r && s.r.length) {
       for (var i = 0; i < s.r.length; i++) st.racks.push(rehydrateRack(s.r[i]));

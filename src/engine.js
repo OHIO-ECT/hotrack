@@ -160,6 +160,23 @@
         location: { kind: 'room' },
         message: 'Negative bandwidth aggregate (data error).' });
     }
+    // E8: spatial-cooling teaching warning. Even when aggregate cooling
+    // (room cooling cap + cool sources) is sufficient, a tile far from
+    // any diffuser can still run hot. Flag the highest such tile so the
+    // student gets pointed at placement, not capacity.
+    if (room.coolSources && room.coolSources.length) {
+      var coolTotal = totalCoolBtu(room) + (room.coolingBtu || 0);
+      if (coolTotal >= rs.btu && rs.btu > 0) {
+        var hf = computeHeatField(room, room);
+        var HOTSPOT_BTU = 1500;          // tile heat over this is "noticeable" after diffusion
+        if (hf.max > HOTSPOT_BTU) {
+          out.push({ severity: 'warn', code: 'ROOM_HOTSPOT',
+            location: { kind: 'room' },
+            message: 'Aggregate cooling sufficient, but a tile peaks at ' +
+              Math.round(hf.max) + ' BTU/hr - place a diffuser closer to the hot zone.' });
+        }
+      }
+    }
     return out;
   }
 
@@ -193,6 +210,51 @@
     return [{ x: hot.x, y: hot.y, btu: btu }];
   }
 
+  // E8: turn cool sources into negative heat deposits.
+  //   BTU/hr removed = 1.08 × CFM × ΔT, ΔT = ROOM_RETURN_F − supplyTempF.
+  // Overhead diffusers deposit on their own tile only. Floor tiles
+  // spread across a 5-cell stencil (own=40 %, each cardinal=15 %) so
+  // the under-floor plenum's broader coupling is visible in the heat
+  // field even before diffusion runs. Out-of-bounds shares are dropped
+  // (less cooling against a wall — physically reasonable).
+  var ROOM_RETURN_F = 75;
+
+  function coolSourceBtu(c) {
+    var dT = Math.max(0, ROOM_RETURN_F - (c.supplyTempF | 0));
+    return 1.08 * (c.cfm | 0) * dT;
+  }
+
+  function getCoolSourceCells(room, W, H) {
+    var out = [];
+    if (!room.coolSources) return out;
+    for (var i = 0; i < room.coolSources.length; i++) {
+      var c = room.coolSources[i];
+      var q = coolSourceBtu(c);
+      if (q <= 0) continue;
+      var x = c.gridCell[0] | 0, y = c.gridCell[1] | 0;
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      if (c.kind === 'floor') {
+        out.push({ x: x, y: y, btu: -q * 0.40 });
+        if (y > 0)     out.push({ x: x,     y: y - 1, btu: -q * 0.15 });
+        if (y < H - 1) out.push({ x: x,     y: y + 1, btu: -q * 0.15 });
+        if (x > 0)     out.push({ x: x - 1, y: y,     btu: -q * 0.15 });
+        if (x < W - 1) out.push({ x: x + 1, y: y,     btu: -q * 0.15 });
+      } else {
+        out.push({ x: x, y: y, btu: -q });
+      }
+    }
+    return out;
+  }
+
+  function totalCoolBtu(room) {
+    if (!room.coolSources) return 0;
+    var sum = 0;
+    for (var i = 0; i < room.coolSources.length; i++) {
+      sum += coolSourceBtu(room.coolSources[i]);
+    }
+    return sum;
+  }
+
   function computeHeatField(room, catalog, opts) {
     var W = room.widthTiles | 0;
     var H = room.heightTiles | 0;
@@ -209,6 +271,12 @@
         var idx = srcs[k].y * W + srcs[k].x;
         S[idx] += srcs[k].btu;
       }
+    }
+    // E8: cool sources subtract from S before diffusion runs.
+    var sinks = getCoolSourceCells(room, W, H);
+    for (var si = 0; si < sinks.length; si++) {
+      var sx = sinks[si].x, sy = sinks[si].y;
+      S[sy * W + sx] += sinks[si].btu;
     }
     var F = new Float32Array(S);
     var Fp = new Float32Array(N);
@@ -314,6 +382,10 @@
     summarizeRoom: summarizeRoom,
     validateBuild: findings,
     getSourceCells: getSourceCells,
+    getCoolSourceCells: getCoolSourceCells,
+    coolSourceBtu: coolSourceBtu,
+    totalCoolBtu: totalCoolBtu,
+    ROOM_RETURN_F: ROOM_RETURN_F,
     computeHeatField: computeHeatField,
     heatColor: heatColor,
     heatColorRGB: heatColorRGB

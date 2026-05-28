@@ -226,6 +226,8 @@
             '<button data-act="add-rack">+ Rack</button>' +
             '<button data-act="rotate-rack" title="R">Rotate</button>' +
             '<button data-act="remove-rack">Remove</button>' +
+            '<button data-act="add-diffuser" title="Place an overhead diffuser (600 CFM @ 65°F by default)">+ Diffuser</button>' +
+            '<button data-act="add-floor" title="Place a raised-floor tile (300 CFM @ 65°F by default)">+ Floor</button>' +
             '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
           '</div>' +
           '<div id="hr-toolbar-bars" class="hr-toolbar-bars" aria-hidden="true"></div>' +
@@ -238,6 +240,7 @@
             '<canvas id="hr-heat" class="hr-heat"></canvas>' +
             '<div id="hr-room-grid" class="hr-room-grid"></div>' +
             '<div id="hr-room-walls" class="hr-room-walls" aria-hidden="true"></div>' +
+            '<div id="hr-room-cool" class="hr-room-cool" aria-hidden="true"></div>' +
             '<div id="hr-room-racks" class="hr-room-racks"></div>' +
           '</div>' +
         '</div>' +
@@ -286,6 +289,7 @@
     els.room          = $('hr-room');
     els.roomGrid      = $('hr-room-grid');
     els.roomWalls     = $('hr-room-walls');
+    els.roomCool      = $('hr-room-cool');
     els.roomRacks     = $('hr-room-racks');
     els.roomReadout   = $('hr-room-readout');
     els.roomArmed     = $('hr-room-armed');
@@ -315,6 +319,8 @@
       if (!b) return;
       var act = b.dataset.act;
       if (act === 'add-rack') { ui.armed = (ui.armed === 'add-rack') ? null : 'add-rack'; renderArmed(); return; }
+      if (act === 'add-diffuser') { ui.armed = (ui.armed === 'add-diffuser') ? null : 'add-diffuser'; renderArmed(); return; }
+      if (act === 'add-floor')    { ui.armed = (ui.armed === 'add-floor')    ? null : 'add-floor';    renderArmed(); return; }
       if (act === 'rotate-rack') { rotateSelectedRack(); return; }
       if (act === 'remove-rack') { removeSelectedRack(); return; }
       if (act === 'zoom-in')   { setZoom(ui.zoom * 1.25); return; }
@@ -351,6 +357,12 @@
         startRackDrag(id, ev);
         return;
       }
+      // E8: click on an existing cool source starts a move-drag.
+      var coolEl = ev.target.closest('[data-cool-id]');
+      if (coolEl) {
+        startCoolSourceDrag(coolEl.dataset.coolId, ev);
+        return;
+      }
       if (ui.armed === 'add-rack') {
         var cell = pointToCell(ev.clientX, ev.clientY);
         if (cell) {
@@ -366,10 +378,36 @@
             toast(res.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.');
           }
         }
+      } else if (ui.armed === 'add-diffuser' || ui.armed === 'add-floor') {
+        var ccell = pointToCell(ev.clientX, ev.clientY);
+        if (ccell) {
+          var kind = (ui.armed === 'add-floor') ? 'floor' : 'overhead';
+          var cres = deps.room.addCoolSource(state, kind, [ccell.x, ccell.y]);
+          if (cres.ok) {
+            ui.armed = null;
+            renderArmed();
+            renderCoolSources();
+            mutated();
+          } else if (cres.reason === 'rack-tile') {
+            toast('A rack sits on that tile.');
+          } else if (cres.reason === 'occupied') {
+            toast('Another cool source is on that tile.');
+          } else {
+            toast('Out of bounds.');
+          }
+        }
       } else {
         // click empty space clears selection
         select({ kind: 'none' });
       }
+    });
+
+    // Cool source right-click → context menu (Delete / Properties).
+    els.roomCool.addEventListener('contextmenu', function (ev) {
+      var t = ev.target.closest('[data-cool-id]');
+      if (!t) return;
+      ev.preventDefault();
+      showCoolSourceContextMenu(ev.clientX, ev.clientY, t.dataset.coolId);
     });
 
     // rack-elev pane: start device drag from a placed device; click empty slot for drop target preview only
@@ -1679,6 +1717,8 @@
     els.roomGrid.style.height = (H * px) + 'px';
     els.roomWalls.style.width  = (W * px) + 'px';
     els.roomWalls.style.height = (H * px) + 'px';
+    els.roomCool.style.width   = (W * px) + 'px';
+    els.roomCool.style.height  = (H * px) + 'px';
     els.roomRacks.style.width  = (W * px) + 'px';
     els.roomRacks.style.height = (H * px) + 'px';
   }
@@ -1792,6 +1832,7 @@
     renderGrid();
     renderHeat();
     renderWalls();
+    renderCoolSources();
     renderRacks();
     renderTopReadout();
   }
@@ -1885,6 +1926,131 @@
               '</div>';
     }
     els.roomRacks.innerHTML = html;
+  }
+
+  // E8: cool source overlay. Inline SVG triangles - overhead points
+  // UP (▲), floor points DOWN (▼) - sized to one tile. Tooltip carries
+  // the CFM × ΔT capacity in BTU/hr so faculty can sanity-check loads
+  // by hovering.
+  function renderCoolSources() {
+    var px = ui.cellPx;
+    if (!els.roomCool || !state.coolSources) {
+      if (els.roomCool) els.roomCool.innerHTML = '';
+      return;
+    }
+    var html = '';
+    var inset = Math.max(2, Math.floor(px * 0.15));
+    var size = px - inset * 2;
+    for (var i = 0; i < state.coolSources.length; i++) {
+      var c = state.coolSources[i];
+      var x = c.gridCell[0] * px + inset;
+      var y = c.gridCell[1] * px + inset;
+      var btu = deps.engine.coolSourceBtu(c);
+      var label = (c.kind === 'floor' ? 'Floor tile' : 'Overhead diffuser') +
+                  ' · ' + c.cfm + ' CFM @ ' + c.supplyTempF + '°F · ' +
+                  Math.round(btu) + ' BTU/hr';
+      var path;
+      if (c.kind === 'floor') {
+        // point-down triangle
+        path = 'M 1 1 L ' + (size - 1) + ' 1 L ' + (size / 2) + ' ' + (size - 1) + ' Z';
+      } else {
+        // point-up triangle
+        path = 'M ' + (size / 2) + ' 1 L ' + (size - 1) + ' ' + (size - 1) + ' L 1 ' + (size - 1) + ' Z';
+      }
+      html += '<svg class="hr-cool hr-cool-' + c.kind + '" ' +
+              'data-cool-id="' + esc(c.id) + '" ' +
+              'role="button" tabindex="0" title="' + esc(label) + '" ' +
+              'style="left:' + x + 'px;top:' + y + 'px;width:' + size + 'px;height:' + size + 'px" ' +
+              'viewBox="0 0 ' + size + ' ' + size + '">' +
+                '<path d="' + path + '"/>' +
+              '</svg>';
+    }
+    els.roomCool.innerHTML = html;
+  }
+
+  // Drag a placed cool source to a new tile. Snap-to-grid; reject onto
+  // a rack tile or another cool source.
+  function startCoolSourceDrag(csId, ev) {
+    var c = deps.room.findCoolSource(state, csId);
+    if (!c) return;
+    ui.drag = {
+      kind: 'coolSource',
+      csId: csId,
+      startX: ev.clientX, startY: ev.clientY,
+      moved: false
+    };
+    document.addEventListener('pointermove', onDragMove);
+    document.addEventListener('pointerup',   onDragEnd, { once: true });
+    document.addEventListener('pointercancel', cancelDrag, { once: true });
+  }
+
+  // Context menu for an existing cool source: Properties, Delete.
+  function showCoolSourceContextMenu(x, y, csId) {
+    closeRackContextMenu();
+    var c = deps.room.findCoolSource(state, csId);
+    if (!c) return;
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML =
+      '<button data-ctx="cool-flip">' + (c.kind === 'floor' ? 'Convert to overhead' : 'Convert to floor') + '</button>' +
+      '<button data-ctx="cool-props">Properties</button>' +
+      '<button data-ctx="cool-delete" class="hr-ctx-danger">Delete</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.left = Math.max(0, Math.min(vw - menu.offsetWidth - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b) return;
+      var act = b.dataset.ctx;
+      if (act === 'cool-delete') {
+        deps.room.removeCoolSource(state, csId);
+        renderCoolSources(); mutated();
+      } else if (act === 'cool-flip') {
+        deps.room.editCoolSource(state, csId, { kind: c.kind === 'floor' ? 'overhead' : 'floor' });
+        renderCoolSources(); mutated();
+      } else if (act === 'cool-props') {
+        showCoolSourcePropertiesModal(csId);
+      }
+      closeRackContextMenu();
+    });
+    wireCtxClose(menu);
+    ctxMenuEl = menu;
+  }
+
+  // Properties modal for a placed cool source (CFM + supplyTempF + kind).
+  function showCoolSourcePropertiesModal(csId) {
+    if (!NS.menu || !NS.menu.showModal) return;
+    var c = deps.room.findCoolSource(state, csId);
+    if (!c) return;
+    var html = [
+      '<h2>Cool Source Properties</h2>',
+      '<p class="hr-muted">Capacity: <code>BTU/hr = 1.08 × CFM × ΔT</code>, ' +
+        'ΔT = return temp (75°F default) − supply temp.</p>',
+      '<label class="hr-field"><b>Kind</b><select id="hr-cs-kind">' +
+        '<option value="overhead"' + (c.kind === 'overhead' ? ' selected' : '') + '>Overhead diffuser</option>' +
+        '<option value="floor"' + (c.kind === 'floor' ? ' selected' : '') + '>Raised-floor tile</option>' +
+      '</select></label>',
+      '<label class="hr-field"><b>CFM</b><input type="number" min="0" step="50" id="hr-cs-cfm" value="' + c.cfm + '"></label>',
+      '<label class="hr-field"><b>Supply (°F)</b><input type="number" min="32" max="100" id="hr-cs-temp" value="' + c.supplyTempF + '"></label>',
+      '<div class="hr-modal-actions">',
+        '<button data-act-cs="apply">Apply</button>',
+        '<button data-act="modal-close">Cancel</button>',
+      '</div>'
+    ].join('');
+    NS.menu.showModal(html);
+    var apply = document.querySelector('#hr-modal [data-act-cs="apply"]');
+    if (apply) {
+      apply.addEventListener('click', function () {
+        deps.room.editCoolSource(state, csId, {
+          kind:        document.getElementById('hr-cs-kind').value,
+          cfm:         +document.getElementById('hr-cs-cfm').value || 0,
+          supplyTempF: +document.getElementById('hr-cs-temp').value || 65
+        });
+        NS.menu.closeModal();
+        renderCoolSources(); mutated();
+      });
+    }
   }
 
   function renderTopReadout() {
@@ -1992,8 +2158,12 @@
   }
 
   function renderArmed() {
-    els.roomArmed.textContent = ui.armed === 'add-rack' ? 'Click a tile to place a rack…' : '';
-    els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack');
+    var msg = '';
+    if (ui.armed === 'add-rack')     msg = 'Click a tile to place a rack…';
+    else if (ui.armed === 'add-diffuser') msg = 'Click a tile to place an overhead diffuser…';
+    else if (ui.armed === 'add-floor')    msg = 'Click a tile to place a raised-floor source…';
+    els.roomArmed.textContent = msg;
+    els.roomView.classList.toggle('hr-room-armed', !!ui.armed);
   }
 
   function pointToCell(clientX, clientY) {
@@ -2043,13 +2213,14 @@
     els.rackReadout.className = 'hr-readout' + ((s.overU || s.overWatts) ? ' hr-readout-bad' : '');
 
     var n = r.rackUnits || 48;
-    // At zoom=1 the strip fits the pane (height-wise) and uses the natural
-    // ~360 px width. Zoom scales BOTH row height AND strip width so the
-    // rack visibly grows/shrinks; the pane scrolls (X and/or Y) past fit.
+    // At zoom=1 the strip fits the pane both vertically (rowH × n) AND
+    // horizontally (uses the full pane width up to a generous 800 px
+    // cap so the rack is "zoomed up" instead of stuck at a narrow
+    // 360 px strip). Zoom scales BOTH row height AND strip width.
     var paneH = Math.max(120, els.rackElev.clientHeight - 16);
     var paneW = Math.max(120, els.rackElev.clientWidth  - 16);
     var fitRowH = Math.max(MIN_ROW_PX, Math.floor(paneH / n));
-    var baseW   = Math.min(360, paneW);                       // natural strip width
+    var baseW   = Math.min(800, paneW);                       // natural strip width
     var z = ui.rackZoom;
     var rowH   = Math.round(fitRowH * z);
     var stripW = Math.round(baseW   * z);
@@ -2436,6 +2607,7 @@
     ROOM_OVER_POWER:    'Room W',
     ROOM_OVER_COOLING:  'Room BTU',
     ROOM_OVER_BUDGET:   'Budget',
+    ROOM_HOTSPOT:       'Hotspot',
     SLOT_OVERLAP:       'Overlap',
     MISSING_DEVICE_DEF: 'Missing',
     BW_NEG:             'BW'
@@ -2564,15 +2736,22 @@
                   '</textarea>' +
                   '<button type="button" class="hr-rack-desc-pencil" data-act-det="rack-desc-edit" title="Edit description" aria-label="Edit description">✎</button>' +
                 '</div>';
-        html += '<div class="hr-kv"><b>Position</b> (' + r2.gridCell[0] + ', ' + r2.gridCell[1] + ')</div>';
-        html += '<div class="hr-kv"><b>Orientation</b> ' + r2.orientation + ' (cold side: ' + oppositeOf(r2.orientation) + ')</div>';
-        html += '<div class="hr-kv"><b>Capacity</b> ' + s.uUsed + '/' + s.uMax + 'U · ' + Math.round(s.watts) + '/' + s.maxWatts + ' W</div>';
-        html += '<div class="hr-kv"><b>Heat</b> ' + Math.round(s.btu) + ' BTU/hr</div>';
-        html += '<div class="hr-kv"><b>Devices</b> ' + s.deviceCount + '</div>';
-        if (s.vmCapacity) html += '<div class="hr-kv"><b>VMs</b> ' + s.vmCapacity + '</div>';
-        if (s.gpuCount)   html += '<div class="hr-kv"><b>GPUs</b> ' + s.gpuCount + '</div>';
-        if (s.storageTB)  html += '<div class="hr-kv"><b>Storage</b> ' + s.storageTB + ' TB</div>';
-        if (s.bwUpBps)    html += '<div class="hr-kv"><b>Up</b> ' + prettyBps(s.bwUpBps) + '</div>';
+        var rackPairs = [];
+        rackPairs.push(['Pos',  '(' + r2.gridCell[0] + ', ' + r2.gridCell[1] + ')']);
+        rackPairs.push(['Face', r2.orientation + ' (cold ' + oppositeOf(r2.orientation) + ')']);
+        rackPairs.push(['U',    s.uUsed + '/' + s.uMax]);
+        rackPairs.push(['Power', Math.round(s.watts) + '/' + s.maxWatts + ' W']);
+        rackPairs.push(['Heat', Math.round(s.btu) + ' BTU/hr']);
+        rackPairs.push(['Devices', s.deviceCount]);
+        if (s.vmCapacity) rackPairs.push(['VMs',     s.vmCapacity]);
+        if (s.gpuCount)   rackPairs.push(['GPUs',    s.gpuCount]);
+        if (s.storageTB)  rackPairs.push(['Storage', s.storageTB + ' TB']);
+        if (s.bwUpBps)    rackPairs.push(['Up',      prettyBps(s.bwUpBps)]);
+        html += '<div class="hr-kv-pairs">';
+        for (var ri = 0; ri < rackPairs.length; ri++) {
+          html += '<span class="hr-kv-pair"><b>' + rackPairs[ri][0] + '</b> ' + rackPairs[ri][1] + '</span>';
+        }
+        html += '</div>';
         html += '<h4 class="hr-h2">Edit</h4>';
         html += '<label class="hr-field">Label <input data-edit-rack="label" value="' + esc(r2.label || label) + '"></label>';
         html += '<label class="hr-field">Rack U <input type="number" min="6" max="60" data-edit-rack="rackUnits" value="' + r2.rackUnits + '"></label>';
@@ -2604,17 +2783,24 @@
                   '<button type="button" class="hr-room-notes-btn" data-act-det="show-notes" ' +
                           'title="Re-open the scenario notes window">Notes</button>' : '') +
               '</div>';
-      html += '<div class="hr-kv"><b>Size</b> ' + state.widthTiles + '×' + state.heightTiles + ' tiles (' + state.tileFeet + ' ft each)</div>';
-      html += '<div class="hr-kv"><b>Power</b> ' + Math.round(rs.watts) + ' / ' + rs.powerCap + ' W' +
-              ' (headroom ' + Math.round(rs.powerHeadroom) + ' W)</div>';
-      html += '<div class="hr-kv"><b>Cooling</b> ' + Math.round(rs.btu) + ' / ' + rs.coolingCap + ' BTU/hr' +
-              ' (headroom ' + Math.round(rs.coolingHeadroom) + ')</div>';
-      html += '<div class="hr-kv"><b>Cost</b> $' + Math.round(rs.cost).toLocaleString() + '</div>';
-      html += '<div class="hr-kv"><b>Racks</b> ' + rs.rackCount + ' (devices: ' + rs.deviceCount + ')</div>';
-      if (rs.vmCapacity) html += '<div class="hr-kv"><b>VMs</b> ' + rs.vmCapacity + '</div>';
-      if (rs.gpuCount)   html += '<div class="hr-kv"><b>GPUs</b> ' + rs.gpuCount + '</div>';
-      if (rs.storageTB)  html += '<div class="hr-kv"><b>Storage</b> ' + rs.storageTB + ' TB</div>';
-      if (rs.bwUpBps)    html += '<div class="hr-kv"><b>Aggregate uplink</b> ' + prettyBps(rs.bwUpBps) + '</div>';
+      // Compact wrap-flow of label/value pairs. Headroom parentheticals
+      // are dropped here because the top-toolbar headroom bars already
+      // surface that info.
+      var pairs = [];
+      pairs.push(['Size',    state.widthTiles + '×' + state.heightTiles + ' tiles (' + state.tileFeet + ' ft)']);
+      pairs.push(['Power',   Math.round(rs.watts) + ' / ' + rs.powerCap + ' W']);
+      pairs.push(['Cooling', Math.round(rs.btu) + ' / ' + rs.coolingCap + ' BTU/hr']);
+      pairs.push(['Cost',    '$' + Math.round(rs.cost).toLocaleString()]);
+      pairs.push(['Racks',   rs.rackCount + ' (' + rs.deviceCount + ' dev)']);
+      if (rs.vmCapacity) pairs.push(['VMs',     rs.vmCapacity]);
+      if (rs.gpuCount)   pairs.push(['GPUs',    rs.gpuCount]);
+      if (rs.storageTB)  pairs.push(['Storage', rs.storageTB + ' TB']);
+      if (rs.bwUpBps)    pairs.push(['Uplink',  prettyBps(rs.bwUpBps)]);
+      html += '<div class="hr-kv-pairs">';
+      for (var pi = 0; pi < pairs.length; pi++) {
+        html += '<span class="hr-kv-pair"><b>' + pairs[pi][0] + '</b> ' + pairs[pi][1] + '</span>';
+      }
+      html += '</div>';
 
       if (state.scenario) {
         var sc = state.scenario;
@@ -2859,7 +3045,8 @@
     if (!ui.drag) return;
     var dx = Math.abs(ev.clientX - ui.drag.startX);
     var dy = Math.abs(ev.clientY - ui.drag.startY);
-    if (ui.drag.kind === 'rack' || ui.drag.kind === 'device' || ui.drag.kind === 'door') {
+    if (ui.drag.kind === 'rack' || ui.drag.kind === 'device' ||
+        ui.drag.kind === 'door' || ui.drag.kind === 'coolSource') {
       if (!ui.drag.moved && dx < 4 && dy < 4) return;  // click threshold
       ui.drag.moved = true;
     }
@@ -2907,6 +3094,17 @@
       var snap = pointToDoorSnap(ev.clientX, ev.clientY);
       ui.drag.target = snap;
       previewDoor(snap);
+    } else if (ui.drag.kind === 'coolSource') {
+      // Snap to tile; just preview by repositioning the symbol live.
+      var ccell = pointToCell(ev.clientX, ev.clientY);
+      if (!ccell) return;
+      var el = els.roomCool.querySelector('[data-cool-id="' + ui.drag.csId + '"]');
+      if (el) {
+        var px = ui.cellPx;
+        var inset = Math.max(2, Math.floor(px * 0.15));
+        el.style.left = (ccell.x * px + inset) + 'px';
+        el.style.top  = (ccell.y * px + inset) + 'px';
+      }
     }
   }
 
@@ -3036,6 +3234,21 @@
           var mr = deps.room.moveRack(state, d.rackId, [cell.x, cell.y]);
           if (mr.ok) { renderRoom(); mutated(); }
           else if (mr.reason === 'occupied') toast('That tile is taken.');
+        }
+      }
+    } else if (d.kind === 'coolSource') {
+      if (d.moved) {
+        var ccell = pointToCell(ev.clientX, ev.clientY);
+        if (ccell) {
+          var cm = deps.room.moveCoolSource(state, d.csId, [ccell.x, ccell.y]);
+          if (cm.ok) { renderCoolSources(); mutated(); }
+          else {
+            renderCoolSources();             // snap back
+            if (cm.reason === 'rack-tile') toast('A rack sits there.');
+            else if (cm.reason === 'occupied') toast('Another cool source is there.');
+          }
+        } else {
+          renderCoolSources();
         }
       }
     }

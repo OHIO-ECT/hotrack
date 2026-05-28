@@ -565,7 +565,7 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-pane-row {
   grid-row: 3; grid-column: 2;
   display: grid;
-  grid-template-columns: var(--hr-split-h, 50%) 6px 1fr;
+  grid-template-columns: var(--hr-split-h, 35%) 6px 1fr;
   margin: 0 4px 4px 4px;
   min-height: 0;
 }
@@ -904,10 +904,34 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 }
 .hr-room-armed, .hr-room-view.hr-room-armed { cursor: crosshair; }
 .hr-room-view.hr-room-panning { cursor: grabbing; }
-.hr-heat, .hr-room-grid, .hr-room-walls, .hr-room-racks {
+.hr-heat, .hr-room-grid, .hr-room-walls, .hr-room-cool, .hr-room-racks {
   position: absolute; inset: 0;
 }
 .hr-room-walls { z-index: 4; pointer-events: none; }
+.hr-room-cool { z-index: 3; pointer-events: none; }    /* layer is pass-through; symbols opt in */
+/* E8: cool-source symbols. Inline SVG, pointer-events:auto so they
+   intercept clicks for drag/context-menu. Overhead = point-up, floor
+   = point-down. Tinted using a cyan-tinged blue per the data-center
+   convention; floor tiles use a slightly cooler cyan-tinged shade. */
+.hr-cool {
+  position: absolute;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  overflow: visible;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.35));
+}
+.hr-cool:hover, .hr-cool:focus { filter: drop-shadow(0 0 4px currentColor); outline: none; }
+.hr-cool:active { cursor: grabbing; }
+.hr-cool-overhead { color: #3aa6e3; }
+.hr-cool-floor    { color: #1bcedf; }
+.hr-cool path {
+  fill: currentColor;
+  fill-opacity: 0.85;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 0.6;
+  stroke-linejoin: round;
+}
 
 /* Walls along the four edges of the room. The south wall is rendered as
    two segments with a door cut between them. Wall thickness scales with
@@ -1129,6 +1153,21 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-h2 { margin: 12px 0 4px; font-size: 0.95rem; color: var(--hr-accent); }
 .hr-kv { font-size: 0.92rem; padding: 1px 0; }
 .hr-kv b { color: var(--hr-ink-muted); font-weight: 600; min-width: 90px; display: inline-block; }
+
+/* Compact wrap-flow for the room-overview stat list. Pairs sit
+   inline and wrap as the pane width allows, replacing the older
+   one-row-per-stat .hr-kv stack so the panel takes less vertical
+   space when several stats are visible. */
+.hr-kv-pairs {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  row-gap: 2px;
+  margin: 4px 0 6px;
+  font-size: 0.9rem;
+}
+.hr-kv-pair { white-space: nowrap; }
+.hr-kv-pair b { color: var(--hr-ink-muted); font-weight: 600; margin-right: 2px; }
 .hr-field { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; margin: 4px 0; }
 .hr-field b { color: var(--hr-ink-muted); font-weight: 600; min-width: 110px; }
 .hr-field-block { flex-direction: column; align-items: stretch; }

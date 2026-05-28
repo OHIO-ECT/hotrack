@@ -48,7 +48,8 @@
       racks: [],
       customCatalog: [],
       scenario: null,
-      door: opts.door || null              // null = default (south wall, center)
+      door: opts.door || null,             // null = default (south wall, center)
+      coolSources: []                       // E8: per-tile cool-air sources
     };
   }
 
@@ -417,6 +418,104 @@
     return { ok: true };
   }
 
+  // ── cool sources (E8) ─────────────────────────────────────────────────
+  //
+  // Cool sources are per-tile sinks in the heat-diffusion field. Two
+  // kinds: `overhead` (ceiling diffuser, deposits on its own tile) and
+  // `floor` (raised-floor tile, deposits across a 5-cell stencil for
+  // higher coupling with neighbors per the under-floor plenum model).
+  // BTU/hr removed = 1.08 × CFM × ΔT(°F), where ΔT = room return temp
+  // (default 75 °F) − source supplyTempF. The engine treats them as
+  // negative contributions to the heat field.
+
+  var COOL_DEFAULTS = {
+    overhead: { cfm: 600, supplyTempF: 65 },
+    floor:    { cfm: 300, supplyTempF: 65 }
+  };
+
+  function createCoolSource(opts) {
+    opts = opts || {};
+    var kind = (opts.kind === 'floor') ? 'floor' : 'overhead';
+    var d = COOL_DEFAULTS[kind];
+    return {
+      id:    opts.id || nextId('cs'),
+      kind:  kind,
+      gridCell: opts.gridCell ? [opts.gridCell[0]|0, opts.gridCell[1]|0] : [0, 0],
+      cfm:         (opts.cfm != null) ? (opts.cfm | 0) : d.cfm,
+      supplyTempF: (opts.supplyTempF != null) ? (opts.supplyTempF | 0) : d.supplyTempF
+    };
+  }
+
+  function findCoolSource(room, csId) {
+    if (!room.coolSources) return null;
+    for (var i = 0; i < room.coolSources.length; i++) {
+      if (room.coolSources[i].id === csId) return room.coolSources[i];
+    }
+    return null;
+  }
+
+  function coolCellOccupied(room, x, y) {
+    if (!room.coolSources) return false;
+    for (var i = 0; i < room.coolSources.length; i++) {
+      var c = room.coolSources[i];
+      if (c.gridCell[0] === x && c.gridCell[1] === y) return true;
+    }
+    return false;
+  }
+
+  function addCoolSource(room, kind, gridCell, opts) {
+    var x = gridCell[0] | 0, y = gridCell[1] | 0;
+    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (cellOccupied(room, x, y)) return { ok: false, reason: 'rack-tile' };
+    if (coolCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
+    var cs = createCoolSource({
+      kind: kind,
+      gridCell: [x, y],
+      cfm: opts && opts.cfm,
+      supplyTempF: opts && opts.supplyTempF
+    });
+    if (!room.coolSources) room.coolSources = [];
+    room.coolSources.push(cs);
+    return { ok: true, source: cs };
+  }
+
+  function removeCoolSource(room, csId) {
+    if (!room.coolSources) return { ok: false };
+    for (var i = 0; i < room.coolSources.length; i++) {
+      if (room.coolSources[i].id === csId) {
+        room.coolSources.splice(i, 1);
+        return { ok: true };
+      }
+    }
+    return { ok: false };
+  }
+
+  function moveCoolSource(room, csId, gridCell) {
+    var c = findCoolSource(room, csId);
+    if (!c) return { ok: false };
+    var x = gridCell[0] | 0, y = gridCell[1] | 0;
+    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (cellOccupied(room, x, y)) return { ok: false, reason: 'rack-tile' };
+    // moving onto another cool-source tile is also rejected unless it's the same source
+    for (var i = 0; i < room.coolSources.length; i++) {
+      var other = room.coolSources[i];
+      if (other.id !== csId && other.gridCell[0] === x && other.gridCell[1] === y) {
+        return { ok: false, reason: 'occupied' };
+      }
+    }
+    c.gridCell = [x, y];
+    return { ok: true };
+  }
+
+  function editCoolSource(room, csId, patch) {
+    var c = findCoolSource(room, csId);
+    if (!c) return { ok: false };
+    if (patch.cfm != null)         c.cfm = Math.max(0, patch.cfm | 0);
+    if (patch.supplyTempF != null) c.supplyTempF = patch.supplyTempF | 0;
+    if (patch.kind === 'overhead' || patch.kind === 'floor') c.kind = patch.kind;
+    return { ok: true };
+  }
+
   // ── custom catalog ────────────────────────────────────────────────────
 
   function addCustomCatalog(room, entry) {
@@ -455,6 +554,12 @@
     room.racks = room.racks.filter(function (r) {
       return inBounds(room, r.gridCell[0], r.gridCell[1]);
     });
+    // Drop any cool source whose tile is now outside the room.
+    if (room.coolSources && room.coolSources.length) {
+      room.coolSources = room.coolSources.filter(function (c) {
+        return inBounds(room, c.gridCell[0], c.gridCell[1]);
+      });
+    }
     // Re-clamp the door so a resize doesn't leave it past the wall end.
     if (room.door) {
       room.door.pos = clampDoorPos(room, room.door.wall, room.door.pos);
@@ -486,6 +591,13 @@
     slotsFree: slotsFree,
     addCustomCatalog: addCustomCatalog,
     removeCustomCatalog: removeCustomCatalog,
+    addCoolSource: addCoolSource,
+    removeCoolSource: removeCoolSource,
+    moveCoolSource: moveCoolSource,
+    editCoolSource: editCoolSource,
+    findCoolSource: findCoolSource,
+    coolCellOccupied: coolCellOccupied,
+    COOL_DEFAULTS: COOL_DEFAULTS,
     editRoom: editRoom,
     inBounds: inBounds,
     cellOccupied: cellOccupied,
