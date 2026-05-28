@@ -486,7 +486,9 @@
       kind: kind,
       gridCell: [x, y],
       cfm: opts && opts.cfm,
-      supplyTempF: opts && opts.supplyTempF
+      supplyTempF: opts && opts.supplyTempF,
+      cost: opts && opts.cost,
+      watts: opts && opts.watts
     });
     if (!room.coolSources) room.coolSources = [];
     room.coolSources.push(cs);
@@ -539,7 +541,7 @@
   // The engine walks the link graph to aggregate each uplink's
   // north-south (non-intra-rack) traffic against its capacity.
 
-  var UPLINK_DEFAULTS = { maxBps: 1e11, intraRackPct: 0.5 };   // 100 Gbps, 50% intra-rack
+  var UPLINK_DEFAULTS = { maxBps: 1e11, intraRackPct: 0.5, cost: 0, watts: 0 };   // 100 Gbps, 50% intra-rack
 
   function createUplink(opts) {
     opts = opts || {};
@@ -547,7 +549,9 @@
       id: opts.id || nextId('up'),
       gridCell: opts.gridCell ? [opts.gridCell[0] | 0, opts.gridCell[1] | 0] : [0, 0],
       maxBps:       (opts.maxBps != null)       ? +opts.maxBps       : UPLINK_DEFAULTS.maxBps,
-      intraRackPct: (opts.intraRackPct != null) ? +opts.intraRackPct : UPLINK_DEFAULTS.intraRackPct
+      intraRackPct: (opts.intraRackPct != null) ? +opts.intraRackPct : UPLINK_DEFAULTS.intraRackPct,
+      cost:         (opts.cost  != null)        ? (opts.cost  | 0)   : UPLINK_DEFAULTS.cost,
+      watts:        (opts.watts != null)        ? (opts.watts | 0)   : UPLINK_DEFAULTS.watts
     };
   }
 
@@ -571,7 +575,7 @@
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     if (uplinkCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
-    var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, intraRackPct: opts && opts.intraRackPct });
+    var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, intraRackPct: opts && opts.intraRackPct, cost: opts && opts.cost, watts: opts && opts.watts });
     if (!room.uplinks) room.uplinks = [];
     room.uplinks.push(u);
     return { ok: true, uplink: u };
@@ -607,6 +611,8 @@
     if (!u) return { ok: false };
     if (patch.maxBps != null)       u.maxBps = Math.max(0, +patch.maxBps);
     if (patch.intraRackPct != null) u.intraRackPct = Math.max(0, Math.min(1, +patch.intraRackPct));
+    if (patch.cost != null)         u.cost = Math.max(0, patch.cost | 0);
+    if (patch.watts != null)        u.watts = Math.max(0, patch.watts | 0);
     return { ok: true };
   }
 

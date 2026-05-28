@@ -77,7 +77,10 @@
     // ids are regenerated on rehydrate.
     if (state.uplinks && state.uplinks.length) {
       out.up = state.uplinks.map(function (u) {
-        return { g: [u.gridCell[0] | 0, u.gridCell[1] | 0], m: u.maxBps, ir: u.intraRackPct };
+        var o = { g: [u.gridCell[0] | 0, u.gridCell[1] | 0], m: u.maxBps, ir: u.intraRackPct };
+        if (u.cost)  o.co = u.cost | 0;     // omit free (default-tool) uplinks
+        if (u.watts) o.w  = u.watts | 0;
+        return o;
       });
     }
     if (state.links && state.links.length) {
@@ -246,7 +249,9 @@
           id: room.nextId('up'),
           gridCell: [uo.g[0] | 0, uo.g[1] | 0],
           maxBps: +uo.m,
-          intraRackPct: +uo.ir
+          intraRackPct: +uo.ir,
+          cost:  uo.co | 0,
+          watts: uo.w  | 0
         });
       }
     }

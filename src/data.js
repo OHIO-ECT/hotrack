@@ -23,7 +23,7 @@
   'use strict';
 
   var CATEGORIES = [
-    'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'other'
+    'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'cooling', 'uplink', 'other'
   ];
 
   // Default-tier embedded fallback (also overwritten by CSV at boot).
@@ -98,7 +98,49 @@
       abilities:[], plugStyle:'NEMA L6-30' },
     { id:'pdu-1u-mtr', name:'1U Metered PDU', category:'pdu', u:1,
       cost:720, watts:15, bwUpBps:0, bwDownBps:0,
-      abilities:[], plugStyle:'NEMA L6-30' }
+      abilities:[], plugStyle:'NEMA L6-30' },
+
+    // ── Floor diffusers (floor layer) ────────────────────────────
+    { id:'cool-floor-perf25', name:'Perforated Floor Tile (25% open)', category:'cooling', u:0,
+      cost:350, watts:0, bwUpBps:0, bwDownBps:0,
+      abilities:['cooling'], cfm:250, supplyTempF:65, layers:['floor'] },
+    { id:'cool-floor-perf56', name:'Perforated Floor Tile (56% open)', category:'cooling', u:0,
+      cost:600, watts:0, bwUpBps:0, bwDownBps:0,
+      abilities:['cooling'], cfm:500, supplyTempF:65, layers:['floor'] },
+    { id:'cool-floor-grate', name:'High-Flow Floor Grate', category:'cooling', u:0,
+      cost:900, watts:0, bwUpBps:0, bwDownBps:0,
+      abilities:['cooling'], cfm:900, supplyTempF:65, layers:['floor'] },
+    { id:'cool-floor-fan', name:'Active Fan Floor Tile', category:'cooling', u:0,
+      cost:2800, watts:180, bwUpBps:0, bwDownBps:0,
+      abilities:['cooling'], cfm:1500, supplyTempF:64, layers:['floor'] },
+
+    // ── Overhead diffusers (overhead layer) ──────────────────────
+    { id:'cool-oh-compact', name:'Compact Ceiling Diffuser', category:'cooling', u:0,
+      cost:1800, watts:200, bwUpBps:0, bwDownBps:0,
+      abilities:['cooling'], cfm:400, supplyTempF:65, layers:['overhead'] },
+    { id:'cool-oh-std', name:'Standard Ceiling Diffuser', category:'cooling', u:0,
+      cost:3000, watts:300, bwUpBps:0, bwDownBps:0,
+      abilities:['cooling'], cfm:600, supplyTempF:65, layers:['overhead'] },
+    { id:'cool-oh-hicap', name:'High-Capacity Ceiling Diffuser', category:'cooling', u:0,
+      cost:4800, watts:450, bwUpBps:0, bwDownBps:0,
+      abilities:['cooling'], cfm:1000, supplyTempF:64, layers:['overhead'] },
+    { id:'cool-oh-inrow', name:'In-Row Overhead Cooler', category:'cooling', u:0,
+      cost:8500, watts:700, bwUpBps:0, bwDownBps:0,
+      abilities:['cooling'], cfm:1600, supplyTempF:62, layers:['overhead'] },
+
+    // ── Uplinks (connections layer) ──────────────────────────────
+    { id:'uplink-10g', name:'10G Uplink', category:'uplink', u:0,
+      cost:1200, watts:30, bwUpBps:1e10, bwDownBps:1e10,
+      abilities:['network','uplink'], layers:['connections'] },
+    { id:'uplink-40g', name:'40G Uplink', category:'uplink', u:0,
+      cost:3500, watts:60, bwUpBps:4e10, bwDownBps:4e10,
+      abilities:['network','uplink'], layers:['connections'] },
+    { id:'uplink-100g', name:'100G Uplink', category:'uplink', u:0,
+      cost:7500, watts:90, bwUpBps:1e11, bwDownBps:1e11,
+      abilities:['network','uplink'], layers:['connections'] },
+    { id:'uplink-400g', name:'400G Uplink', category:'uplink', u:0,
+      cost:22000, watts:160, bwUpBps:4e11, bwDownBps:4e11,
+      abilities:['network','uplink'], layers:['connections'] }
   ];
 
   // Extended tier: populated by the CSV at boot, empty otherwise.
@@ -164,6 +206,8 @@
     if (row.runtime_min_at_load) entry.runtimeMinAtLoad = num(row.runtime_min_at_load);
     if (row.vendor)              entry.vendor           = row.vendor;
     if (row.model)               entry.model            = row.model;
+    if (row.cfm)                 entry.cfm              = num(row.cfm);
+    if (row.supply_temp_f)       entry.supplyTempF      = num(row.supply_temp_f);
     return entry;
   }
 

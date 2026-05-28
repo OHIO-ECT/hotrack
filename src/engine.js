@@ -90,7 +90,15 @@
         coolWatts += room.coolSources[ci].watts || 0;
       }
     }
-    var equipCost = cost;             // racks/devices only, before cooling
+    // N1: uplinks are network gear - their capex/opex join the equipment
+    // bucket (a default-tool uplink is free; catalog uplinks carry a price).
+    if (room.uplinks) {
+      for (var ui = 0; ui < room.uplinks.length; ui++) {
+        cost  += room.uplinks[ui].cost  || 0;
+        watts += room.uplinks[ui].watts || 0;
+      }
+    }
+    var equipCost = cost;             // racks/devices/uplinks, before cooling
     cost  += coolCost;
     watts += coolWatts;
     return {

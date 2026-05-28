@@ -51,12 +51,16 @@ The equipment catalog has two synchronized representations:
 - **`files/catalog.csv`** is the canonical human-editable source. Open it
   in Excel/Google Sheets/etc. Columns: `tier,id,name,layers,category,u,
   cost_usd,watts,bw_up_bps,bw_down_bps,abilities,vm_capacity,gpu_count,
-  storage_tb,plug_style,runtime_min_at_load,vendor,model`. The
-  `abilities` and `layers` columns use `|` as the separator (no quoting
-  needed). `layers` lists which palette layers the device appears on
-  (`rack`, `overhead`, `floor`, `connections`); empty/absent defaults to
-  `rack`. `parseCsv` is header-keyed, so column ORDER is not load-bearing
-  - `rowToEntry` reads by header name, not index.
+  storage_tb,plug_style,runtime_min_at_load,vendor,model,cfm,
+  supply_temp_f`. The `abilities` and `layers` columns use `|` as the
+  separator (no quoting needed). `layers` lists which palette layers the
+  device appears on (`rack`, `overhead`, `floor`, `connections`);
+  empty/absent defaults to `rack`. `cfm` + `supply_temp_f` are the
+  cooling-diffuser specs (category `cooling`, on the `floor`/`overhead`
+  layers); uplinks (category `uplink`, `connections` layer) carry their
+  rate in `bw_up_bps`/`bw_down_bps`. `parseCsv` is header-keyed, so
+  column ORDER is not load-bearing - `rowToEntry` reads by header name,
+  not index.
   Two tiers: `default` (~20 generic teaching entries) and `extended`
   (~30 vendor-specific entries - Dell, HPE, Cisco, Arista, Juniper,
   NetApp, Pure, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).
