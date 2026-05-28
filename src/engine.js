@@ -227,6 +227,63 @@
     return [{ x: hot.x, y: hot.y, btu: btu }];
   }
 
+  // UI7: hot-aisle / cold-aisle helper. Two racks placed back-to-back
+  // (hot faces pointing toward each other across a narrow aisle) model
+  // containment - their exhaust is managed, so each rack's hot-side
+  // heat contribution is halved. Returns the set of "contained" rack
+  // ids (heat deposit ×0.5) plus the aisle cells (for the UI highlight).
+  function hotDirVec(o) {
+    switch (o) {
+      case 'N': return [0, -1];
+      case 'S': return [0,  1];
+      case 'E': return [1,  0];
+      case 'W': return [-1, 0];
+      default:  return [0, -1];
+    }
+  }
+  function sgn(n) { return n > 0 ? 1 : (n < 0 ? -1 : 0); }
+
+  function hotAisleInfo(room) {
+    var contained = Object.create(null);
+    var aisles = [];
+    var racks = (room && room.racks) || [];
+    for (var i = 0; i < racks.length; i++) {
+      for (var j = i + 1; j < racks.length; j++) {
+        var A = racks[i], B = racks[j];
+        var da = hotDirVec(A.orientation), db = hotDirVec(B.orientation);
+        // Opposing orientations (N↔S or E↔W).
+        if (da[0] !== -db[0] || da[1] !== -db[1]) continue;
+        var dx = B.gridCell[0] - A.gridCell[0];
+        var dy = B.gridCell[1] - A.gridCell[1];
+        var ha = hotNeighbor(A), hb = hotNeighbor(B);
+        var cells;
+        if (da[1] !== 0) {                       // vertical facing (N/S)
+          if (dx !== 0) continue;                // same column
+          if (sgn(dy) !== da[1]) continue;       // B sits on A's HOT side (hot-aisle, not cold)
+          var sepV = Math.abs(dy);
+          if (sepV < 3 || sepV > 6) continue;    // back-to-back (3) .. ~2-tile aisle (6)
+          cells = [];
+          for (var yy = Math.min(ha.y, hb.y); yy <= Math.max(ha.y, hb.y); yy++) {
+            cells.push({ x: A.gridCell[0], y: yy });
+          }
+        } else {                                  // horizontal facing (E/W)
+          if (dy !== 0) continue;                // same row
+          if (sgn(dx) !== da[0]) continue;
+          var sepH = Math.abs(dx);
+          if (sepH < 3 || sepH > 6) continue;
+          cells = [];
+          for (var xx = Math.min(ha.x, hb.x); xx <= Math.max(ha.x, hb.x); xx++) {
+            cells.push({ x: xx, y: A.gridCell[1] });
+          }
+        }
+        contained[A.id] = true;
+        contained[B.id] = true;
+        aisles.push({ aId: A.id, bId: B.id, cells: cells });
+      }
+    }
+    return { contained: contained, aisles: aisles };
+  }
+
   // E8: turn cool sources into negative heat deposits.
   //   BTU/hr removed = 1.08 × CFM × ΔT, ΔT = ROOM_RETURN_F − supplyTempF.
   // Overhead diffusers deposit on their own tile only. Floor tiles
@@ -325,11 +382,16 @@
 
     var N = W * H;
     var S = new Float32Array(N);
+    // UI7: racks in a back-to-back hot aisle get a containment discount -
+    // their hot-side deposit is halved.
+    var contained = hotAisleInfo(room).contained;
     for (var i = 0; i < room.racks.length; i++) {
-      var srcs = getSourceCells(room.racks[i], W, H, catalog);
+      var rk = room.racks[i];
+      var factor = contained[rk.id] ? 0.5 : 1;
+      var srcs = getSourceCells(rk, W, H, catalog);
       for (var k = 0; k < srcs.length; k++) {
         var idx = srcs[k].y * W + srcs[k].x;
-        S[idx] += srcs[k].btu;
+        S[idx] += srcs[k].btu * factor;
       }
     }
     // E8: cool sources subtract from S before diffusion runs.
@@ -442,6 +504,7 @@
     summarizeRoom: summarizeRoom,
     validateBuild: findings,
     getSourceCells: getSourceCells,
+    hotAisleInfo: hotAisleInfo,
     getCoolSourceCells: getCoolSourceCells,
     coolSourceBtu: coolSourceBtu,
     totalCoolBtu: totalCoolBtu,

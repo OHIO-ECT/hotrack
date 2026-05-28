@@ -275,10 +275,11 @@
     refreshScenLibPopup();
   }
 
-  // Header "Scenario Library" dropdown: a flat list grouped by category,
-  // each row loading its scenario via the same scenario-<name> action
-  // the main menu uses. Rebuilt whenever the library changes (e.g. a
-  // CSV finishes loading).
+  // Header "Scenario Library" dropdown: one row per (non-empty) category;
+  // hovering a category opens a flyout (to the left, since the button
+  // hugs the header's right edge) listing that category's scenarios.
+  // Each scenario loads via the same scenario-<name> action the main
+  // menu uses. Rebuilt whenever the library changes (e.g. a CSV loads).
   function buildScenLibPopupHtml() {
     var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
     var order = (NS.scenarios && NS.scenarios.CATEGORY_ORDER) ||
@@ -297,7 +298,9 @@
       var cat = cats[j];
       var list = groups[cat] || [];
       if (!list.length) continue;
-      html += '<div class="hr-scenlib-cat">' + esc(cat) + '</div>';
+      html += '<div class="hr-scenlib-cat-host">' +
+                '<a href="#" class="hr-scenlib-cat-row" aria-haspopup="true">' + esc(cat) + '</a>' +
+                '<div class="hr-scenlib-flyout" role="menu">';
       for (var n = 0; n < list.length; n++) {
         var meta = list[n];
         html += '<a href="#" class="hr-scenlib-item" data-act="scenario-' + meta.name + '" ' +
@@ -306,6 +309,7 @@
                   '<div class="hr-scenlib-desc">' + esc(meta.description || '') + '</div>' +
                 '</a>';
       }
+      html += '</div></div>';
     }
     if (!html) html = '<div class="hr-scenlib-empty">No scenarios yet.</div>';
     return html;
@@ -1184,18 +1188,17 @@
     return [
       '<img class="hr-modal-logo" src="images/ducky-small-canvas-clear-rack.png" alt="">',
       '<h2>About Hotrack</h2>',
-      '<p><b>Hotrack</b> - a data-center build sandbox for teaching ',
-      'opportunity cost in rack and room design.</p>',
-      '<h3>Author</h3>',
+      '<p>A data center sandbox for teaching ',
+      'opportunity cost in rack and room design</p>',
+      '<h3>Authors</h3>',
       '<p>Dr. Douglas R. Bowie<br>',
+      'Professor Brandon A. Saunders<br>',
       'J. Warren McClure School of Emerging Communication Technologies<br>',
       '<a href="https://www.ohio.edu/scripps-college/mcclure" ',
       'target="_blank" rel="noopener noreferrer">',
       'ohio.edu/scripps-college/mcclure</a></p>',
       '<p class="hr-muted">&copy; ' + year +
       ' Douglas R. Bowie. All rights reserved.</p>',
-      '<p class="hr-muted">Custom-device id collisions on import are ',
-      'resolved by overwrite (most-recent wins).</p>',
       '<div class="hr-modal-actions">',
         '<button data-act="modal-close">Close</button>',
       '</div>'

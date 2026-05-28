@@ -240,6 +240,7 @@
           '<div id="hr-room" class="hr-room">' +
             '<canvas id="hr-heat" class="hr-heat"></canvas>' +
             '<div id="hr-room-grid" class="hr-room-grid"></div>' +
+            '<div id="hr-room-aisle" class="hr-room-aisle" aria-hidden="true"></div>' +
             '<div id="hr-room-cool-floor" class="hr-room-cool hr-room-cool-floor" aria-hidden="true"></div>' +
             '<div id="hr-room-racks" class="hr-room-racks"></div>' +
             '<div id="hr-room-walls" class="hr-room-walls" aria-hidden="true"></div>' +
@@ -291,6 +292,7 @@
     els.room          = $('hr-room');
     els.roomGrid      = $('hr-room-grid');
     els.roomWalls     = $('hr-room-walls');
+    els.roomAisle     = $('hr-room-aisle');
     els.roomCoolFloor = $('hr-room-cool-floor');
     els.roomCoolOver  = $('hr-room-cool-overhead');
     els.roomRacks     = $('hr-room-racks');
@@ -1717,6 +1719,8 @@
     els.roomGrid.style.height = (H * px) + 'px';
     els.roomWalls.style.width  = (W * px) + 'px';
     els.roomWalls.style.height = (H * px) + 'px';
+    els.roomAisle.style.width  = (W * px) + 'px';
+    els.roomAisle.style.height = (H * px) + 'px';
     els.roomCoolFloor.style.width  = (W * px) + 'px';
     els.roomCoolFloor.style.height = (H * px) + 'px';
     els.roomCoolOver.style.width   = (W * px) + 'px';
@@ -1833,10 +1837,29 @@
     sizeHeatCanvas();
     renderGrid();
     renderHeat();
+    renderAisles();
     renderWalls();
     renderCoolSources();
     renderRacks();
     renderTopReadout();
+  }
+
+  // UI7: paint a translucent highlight over the tiles of each detected
+  // hot aisle (racks placed back-to-back across a narrow aisle), as a
+  // hint that the pairing earned the containment heat discount.
+  function renderAisles() {
+    if (!els.roomAisle) return;
+    var info = deps.engine.hotAisleInfo ? deps.engine.hotAisleInfo(state) : { aisles: [] };
+    var px = ui.cellPx;
+    var html = '';
+    for (var i = 0; i < info.aisles.length; i++) {
+      var cells = info.aisles[i].cells || [];
+      for (var c = 0; c < cells.length; c++) {
+        html += '<div class="hr-aisle-cell" style="left:' + (cells[c].x * px) +
+                'px;top:' + (cells[c].y * px) + 'px;width:' + px + 'px;height:' + px + 'px"></div>';
+      }
+    }
+    els.roomAisle.innerHTML = html;
   }
 
   function renderGrid() {
