@@ -328,8 +328,8 @@
       if (!b) return;
       var act = b.dataset.act;
       if (act === 'add-rack') { ui.armed = (ui.armed === 'add-rack') ? null : 'add-rack'; ui.connTool = null; renderArmed(); return; }
-      if (act === 'add-diffuser') { ui.armed = (ui.armed === 'add-diffuser') ? null : 'add-diffuser'; renderArmed(); return; }
-      if (act === 'add-floor')    { ui.armed = (ui.armed === 'add-floor')    ? null : 'add-floor';    renderArmed(); return; }
+      if (act === 'add-diffuser') { ui.armed = (ui.armed === 'add-diffuser') ? null : 'add-diffuser'; renderArmed(); renderPalette(); return; }
+      if (act === 'add-floor')    { ui.armed = (ui.armed === 'add-floor')    ? null : 'add-floor';    renderArmed(); renderPalette(); return; }
       if (act === 'add-uplink-tool') { ui.connTool = (ui.connTool === 'uplink') ? null : 'uplink'; renderArmed(); return; }
       if (act === 'rotate-rack') { rotateSelectedRack(); return; }
       if (act === 'remove-rack') { removeSelectedRack(); return; }
@@ -1382,6 +1382,16 @@
 
   // ── palette ───────────────────────────────────────────────────────────
 
+  // The layer the palette should filter against, derived from the armed
+  // placement mode. Devices carry a `layers` tag list (default ['rack']);
+  // the palette shows only gear tagged for the active layer.
+  function currentLayer() {
+    if (ui.armed === 'add-diffuser') return 'overhead';
+    if (ui.armed === 'add-floor')    return 'floor';
+    if (ui.armed === 'connections')  return 'connections';
+    return 'rack';
+  }
+
   function renderPalette() {
     var includeExtended = !!(NS.menu && NS.menu.extendedEnabled && NS.menu.extendedEnabled());
     var cat = deps.data.mergeCatalog(
@@ -1391,11 +1401,14 @@
     );
     var locked = state.scenario && state.scenario.locked &&
                  state.scenario.locked.allowedCategories;
-    // Pre-flatten with scenario-allowed-category filter applied.
+    // Pre-flatten with scenario-allowed-category + active-layer filters.
+    var layer = currentLayer();
     var pool = [];
     for (var i = 0; i < cat.length; i++) {
       var e = cat[i];
       if (locked && locked.indexOf(e.category) < 0) continue;
+      var eLayers = (e.layers && e.layers.length) ? e.layers : ['rack'];
+      if (eLayers.indexOf(layer) < 0) continue;
       pool.push(e);
     }
     // mark custom group separately so users see them
@@ -1447,10 +1460,11 @@
       }
     }
     if (!html) {
-      html = '<div class="hr-palette-empty">' +
-             (filtersActive ? 'No items match the current filter.'
-                            : 'No items match this scenario filter.') +
-             '</div>';
+      var emptyMsg;
+      if (filtersActive)        emptyMsg = 'No items match the current filter.';
+      else if (layer !== 'rack') emptyMsg = 'No equipment is tagged for the ' + layer + ' layer yet.';
+      else                       emptyMsg = 'No items match this scenario filter.';
+      html = '<div class="hr-palette-empty">' + emptyMsg + '</div>';
     }
     els.paletteGroups.innerHTML = html;
   }
@@ -2517,6 +2531,7 @@
     renderArmed();                        // badge + rack pane + connections
     renderRacks();                        // clear any overhead selection ring
     renderDetails();                      // reset the left pane
+    renderPalette();                      // re-filter equipment to the new layer
   }
 
   function pointToCell(clientX, clientY) {
@@ -3845,6 +3860,7 @@
   function armPlace(mode) {
     ui.armed = (ui.armed === mode) ? null : mode;
     renderArmed();
+    renderPalette();
   }
 
   NS.ui = {

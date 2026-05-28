@@ -154,7 +154,8 @@
       watts: num(row.watts),
       bwUpBps: num(row.bw_up_bps),
       bwDownBps: num(row.bw_down_bps),
-      abilities: row.abilities ? row.abilities.split('|').filter(Boolean) : []
+      abilities: row.abilities ? row.abilities.split('|').filter(Boolean) : [],
+      layers: row.layers ? row.layers.split('|').filter(Boolean) : ['rack']
     };
     if (row.vm_capacity)         entry.vmCapacity       = num(row.vm_capacity);
     if (row.gpu_count)           entry.gpuCount         = num(row.gpu_count);
