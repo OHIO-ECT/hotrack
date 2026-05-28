@@ -153,61 +153,50 @@
     }
   }
 
+  // A hollow square outline (four thin bars) in the X/Z plane between
+  // [x0,z0]..[x1,z1], spanning y0..y1, bar thickness t - used for the
+  // concentric louver vanes of a ceiling diffuser.
+  function pushSquareRing(P, N, C, x0, z0, x1, z1, y0, y1, t, col) {
+    pushBox(P,N,C, x0,y0,z0,    x1,y1,z0+t, col);   // near edge
+    pushBox(P,N,C, x0,y0,z1-t,  x1,y1,z1,   col);   // far edge
+    pushBox(P,N,C, x0,y0,z0,    x0+t,y1,z1, col);   // left edge
+    pushBox(P,N,C, x1-t,y0,z0,  x1,y1,z1,   col);   // right edge
+  }
+
   // Hot-side direction for a rack orientation, in (dx,dz) tile units.
   function hotDir(o) {
     switch (o) { case 'S': return [0,1]; case 'E': return [1,0]; case 'W': return [-1,0]; default: return [0,-1]; }
   }
 
-  // Build the merged scene geometry from room state. `heat` (optional) is
-  // an engine.computeHeatField result; when present the floor is tinted
-  // per tile so hot zones read spatially (mirrors the 2D overlay).
-  function buildScene(st, opts) {
-    opts = opts || {};
-    var heat = opts.heat;
-    var P = [], N = [], C = [];
-    var W = st.widthTiles, H = st.heightTiles;
-    // Ceiling sits above the tallest rack so the room encloses the racks and
-    // overhead diffusers hang from a real ceiling height (not buried in the
-    // racks). 48U rack = 2.4 tall -> ceiling ~3.0.
-    var maxRackTop = 0, racks0 = st.racks || [];
-    for (var rr = 0; rr < racks0.length; rr++) maxRackTop = Math.max(maxRackTop, (racks0[rr].rackUnits || 48) * UNIT_H);
-    var ceilH = Math.max(1.0, maxRackTop + 0.6);
-    var heatV0 = -1, heatV1 = -1;   // vertex range of the (translucent) heat layer
+  // Ceiling sits above the tallest rack so the room encloses the racks and
+  // overhead diffusers hang from a real ceiling height (not buried in the
+  // racks). 48U rack = 2.4 tall -> ceiling ~3.0.
+  function roomCeilH(st) {
+    var m = 0, rk = st.racks || [];
+    for (var i = 0; i < rk.length; i++) m = Math.max(m, (rk[i].rackUnits || 48) * UNIT_H);
+    return Math.max(1.0, m + 0.6);
+  }
 
-    // floor (dark base) + tile grid + optional smooth heat tint on top
-    var FB = [0.10, 0.12, 0.13];
-    pushBox(P,N,C, 0,-0.06,0, W,0,H, FB);
-    // tile grid lines (match the 2D overhead grid)
+  // Pack pushed arrays into a mesh-arrays object with one uniform alpha.
+  function meshArrays(P, N, C, alphaVal) {
+    var count = P.length / 3, A = new Float32Array(count);
+    for (var i = 0; i < count; i++) A[i] = alphaVal;
+    return { pos: new Float32Array(P), nrm: new Float32Array(N), col: new Float32Array(C), alpha: A, count: count };
+  }
+
+  // STATIC geometry, built once per open: floor + grid, walls + door, and
+  // every rack (frame + device front plates + faces). Layer overlays
+  // (heat/cooling/connections) are separate lazily-built meshes so toggling
+  // a layer never rebuilds this.
+  function buildStatic(st) {
+    var P = [], N = [], C = [];
+    var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
+
+    // floor (dark base) + tile grid (match the 2D overhead grid)
+    pushBox(P,N,C, 0,-0.06,0, W,0,H, [0.10, 0.12, 0.13]);
     var GL = [0.22, 0.26, 0.29], gt = 0.012, gyy = 0.003;
     for (var gx2 = 0; gx2 <= W; gx2++) pushFlatRect(P,N,C, gx2-gt, 0, gx2+gt, H, gyy, GL);
     for (var gz2 = 0; gz2 <= H; gz2++) pushFlatRect(P,N,C, 0, gz2-gt, W, gz2+gt, gyy, GL);
-    if (heat && heat.max > 0 && NS.engine && NS.engine.heatColorRGB) {
-      // Per-CORNER colours (averaged from the up-to-4 adjacent cells, with
-      // out-of-room treated as 0). Interpolating these across each cell
-      // quad gives a smooth gradient + a soft fade to the dark floor at the
-      // plume edge, matching the 2D overlay's bilinear look.
-      function tAt(x, z) { return (x < 0 || z < 0 || x >= W || z >= H) ? 0 : heat.field[z*W+x] / heat.max; }
-      var CW = W + 1, cc = new Array(CW * (H + 1)), chot = new Array(CW * (H + 1));
-      for (var cz = 0; cz <= H; cz++) {
-        for (var cx = 0; cx <= W; cx++) {
-          var t = (tAt(cx-1,cz-1) + tAt(cx,cz-1) + tAt(cx-1,cz) + tAt(cx,cz)) / 4;
-          var idx = cz*CW + cx;
-          chot[idx] = t >= 0.012;
-          var w = (t < 0.02) ? 0 : Math.min(1, 0.12 + 0.88*t);
-          var rgb = NS.engine.heatColorRGB(t);
-          cc[idx] = [ FB[0] + (rgb.r/255 - FB[0])*w, FB[1] + (rgb.g/255 - FB[1])*w, FB[2] + (rgb.b/255 - FB[2])*w ];
-        }
-      }
-      heatV0 = P.length / 3;
-      for (var z = 0; z < H; z++) {
-        for (var x = 0; x < W; x++) {
-          var i0 = z*CW+x, i1 = z*CW+(x+1), i2 = (z+1)*CW+(x+1), i3 = (z+1)*CW+x;
-          if (!(chot[i0] || chot[i1] || chot[i2] || chot[i3])) continue;   // fully-cold cell -> bare floor
-          pushHeatQuad(P,N,C, x, z, 0.006, cc[i0], cc[i1], cc[i2], cc[i3]);   // above the grid
-        }
-      }
-      heatV1 = P.length / 3;
-    }
 
     // walls with a door gap
     var door = (NS.room.effectiveDoor ? NS.room.effectiveDoor(st) : (st.door || { wall:'s', pos:Math.floor(W/2) }));
@@ -260,6 +249,9 @@
       var rg = 0.06; x0 += rg; x1 -= rg; z0 += rg; z1 -= rg;
       var ru = r.rackUnits || 48, rh = ru * UNIT_H;
       var frame = hexRgb(r.color) || [0.11,0.17,0.15];
+      // soft contact shadow: a dark plate fringing the rack base so it reads
+      // as grounded rather than floating on the grid.
+      pushFlatRect(P,N,C, x0-0.07, z0-0.07, x1+0.07, z1+0.07, 0.0018, [0.05,0.06,0.06]);
       pushBox(P,N,C, x0,0,z0, x1,rh,z1, frame);
       // Device front plates: inset from the rack sides (so the frame's side
       // panels cover the gear) and protruding through the open front (cold)
@@ -280,69 +272,157 @@
         pushBox(P,N,C, band.x0,by0,band.z0, band.x1,by1,band.z1, catRgb(ent.category));
         pushDeviceFace(P,N,C, o, band, by0, by1, ent);
       }
-    }
-
-    // cooling layer: floor diffusers as cyan floor pads, overhead diffusers
-    // as cyan blocks under the ceiling.
-    if (opts.cooling) {
-      var cs = st.coolSources || [];
-      for (var ci = 0; ci < cs.length; ci++) {
-        var cgx = cs[ci].gridCell[0], cgy = cs[ci].gridCell[1];
-        if (cs[ci].kind === 'floor') pushBox(P,N,C, cgx+0.12,0,cgy+0.12, cgx+0.88,0.07,cgy+0.88, [0.11,0.81,0.87]);
-        else pushCylinder(P,N,C, cgx+0.5, cgy+0.5, ceilH-0.14, ceilH-0.02, 0.3, 16, [0.23,0.65,0.89]);
+      // Front bezel: metallic mounting rails framing the open (cold) face,
+      // so devices sit recessed inside a rack frame like real gear. Posts at
+      // the two side edges + a top and bottom rail, straddling the front
+      // plane; devices (inset 0.06, protruding 0.04) clear the side posts.
+      var bw = 0.05, bzc = [0.17, 0.19, 0.21], dd = 0.024;
+      if (o === 'N' || o === 'S') {
+        var zf = (o === 'N') ? z1 : z0, zl = zf - dd, zh = zf + dd;
+        pushBox(P,N,C, x0,0,zl,      x0+bw,rh,zh, bzc);   // left post
+        pushBox(P,N,C, x1-bw,0,zl,   x1,rh,zh,    bzc);   // right post
+        pushBox(P,N,C, x0,rh-bw,zl,  x1,rh,zh,    bzc);   // top rail
+        pushBox(P,N,C, x0,0,zl,      x1,bw,zh,    bzc);   // bottom rail
+      } else {
+        var xf = (o === 'E') ? x0 : x1, xl = xf - dd, xh = xf + dd;
+        pushBox(P,N,C, xl,0,z0,      xh,rh,z0+bw, bzc);
+        pushBox(P,N,C, xl,0,z1-bw,   xh,rh,z1,    bzc);
+        pushBox(P,N,C, xl,rh-bw,z0,  xh,rh,z1,    bzc);
+        pushBox(P,N,C, xl,0,z0,      xh,bw,z1,    bzc);
       }
     }
 
-    // connections layer: ISP uplink blocks + orthogonal cable runs along an
-    // overhead tray. Over-cap links (from engine.connInfo) turn red.
-    if (opts.conn) {
-      var ups = st.uplinks || [];
-      for (var ui = 0; ui < ups.length; ui++) {
-        var ux = ups[ui].gridCell[0], uz = ups[ui].gridCell[1];
-        pushBox(P,N,C, ux+0.2,0,uz+0.2, ux+0.8,0.5,uz+0.8, [0.12,0.31,0.42]);
+    // Overhead structure: thin cable-tray / ceiling-grid beams running the
+    // length of the room near ceiling height - reads as data-hall structure
+    // without occluding the orbit-from-above view (no solid ceiling plane).
+    var beamCol = [0.19, 0.21, 0.23], byy = ceilH - 0.05, bt = 0.02;
+    for (var bx = 3; bx <= W - 2; bx += 5) pushBox(P,N,C, bx-bt, byy, 0.3, bx+bt, byy+bt, H-0.3, beamCol);
+    return meshArrays(P,N,C, 1);
+  }
+
+  // HEAT overlay: a translucent smooth floor tint, built lazily on first
+  // toggle. Per-CORNER colours (averaged from the up-to-4 adjacent cells,
+  // with out-of-room treated as 0) interpolate across each cell quad for a
+  // smooth gradient + a soft fade to the dark floor at the plume edge,
+  // matching the 2D overlay's bilinear look.
+  function buildHeat(st, heat) {
+    var P = [], N = [], C = [];
+    if (heat && heat.max > 0 && NS.engine && NS.engine.heatColorRGB) {
+      var W = st.widthTiles, H = st.heightTiles, FB = [0.10, 0.12, 0.13];
+      function tAt(x, z) { return (x < 0 || z < 0 || x >= W || z >= H) ? 0 : heat.field[z*W+x] / heat.max; }
+      var CW = W + 1, cc = new Array(CW * (H + 1)), chot = new Array(CW * (H + 1));
+      for (var cz = 0; cz <= H; cz++) {
+        for (var cx = 0; cx <= W; cx++) {
+          var t = (tAt(cx-1,cz-1) + tAt(cx,cz-1) + tAt(cx-1,cz) + tAt(cx,cz)) / 4;
+          var idx = cz*CW + cx;
+          chot[idx] = t >= 0.012;
+          var w = (t < 0.02) ? 0 : Math.min(1, 0.12 + 0.88*t);
+          var rgb = NS.engine.heatColorRGB(t);
+          cc[idx] = [ FB[0] + (rgb.r/255 - FB[0])*w, FB[1] + (rgb.g/255 - FB[1])*w, FB[2] + (rgb.b/255 - FB[2])*w ];
+        }
       }
-      var links = st.links || [];
-      if (links.length) {
-        var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st, st) : { links: [] };
-        var over = {};
-        for (var k = 0; k < ci2.links.length; k++) over[ci2.links[k].from + '>' + ci2.links[k].to] = ci2.links[k].over;
-        var maxTop = 0;
-        for (var ri = 0; ri < (st.racks||[]).length; ri++) maxTop = Math.max(maxTop, (st.racks[ri].rackUnits||48) * UNIT_H);
-        var yT = maxTop + 0.5, cT = 0.05;
-        var ep = function (id) {
-          var r2 = NS.room.findRack(st, id);
-          if (r2) return { x: r2.gridCell[0]+0.5, z: r2.gridCell[1]+0.5, y: (r2.rackUnits||48)*UNIT_H };
-          var u2 = NS.room.findUplink(st, id);
-          if (u2) return { x: u2.gridCell[0]+0.5, z: u2.gridCell[1]+0.5, y: 0.5 };
-          return null;
-        };
-        for (var li = 0; li < links.length; li++) {
-          var a = ep(links[li].from), b = ep(links[li].to);
-          if (!a || !b) continue;
-          var col = over[links[li].from + '>' + links[li].to] ? [0.78,0.24,0.18] : [0.23,0.65,0.89];
-          // riser at a, X-run at a.z, Z-run at b.x, drop at b
-          pushBox(P,N,C, a.x-cT,Math.min(a.y,yT),a.z-cT, a.x+cT,Math.max(a.y,yT),a.z+cT, col);
-          pushBox(P,N,C, Math.min(a.x,b.x)-cT,yT-cT,a.z-cT, Math.max(a.x,b.x)+cT,yT+cT,a.z+cT, col);
-          pushBox(P,N,C, b.x-cT,yT-cT,Math.min(a.z,b.z)-cT, b.x+cT,yT+cT,Math.max(a.z,b.z)+cT, col);
-          pushBox(P,N,C, b.x-cT,Math.min(b.y,yT),b.z-cT, b.x+cT,Math.max(b.y,yT),b.z+cT, col);
+      for (var z = 0; z < H; z++) {
+        for (var x = 0; x < W; x++) {
+          var i0 = z*CW+x, i1 = z*CW+(x+1), i2 = (z+1)*CW+(x+1), i3 = (z+1)*CW+x;
+          if (!(chot[i0] || chot[i1] || chot[i2] || chot[i3])) continue;   // fully-cold cell -> bare floor
+          pushHeatQuad(P,N,C, x, z, 0.006, cc[i0], cc[i1], cc[i2], cc[i3]);   // above the grid
         }
       }
     }
+    return meshArrays(P,N,C, 0.6);
+  }
 
-    // Per-vertex alpha: opaque everywhere except the heat layer, which is
-    // translucent so the floor grid reads through it.
-    var count = P.length / 3, A = new Float32Array(count);
-    for (var ai = 0; ai < count; ai++) A[ai] = 1;
-    if (heatV0 >= 0) for (var aj = heatV0; aj < heatV1; aj++) A[aj] = 0.6;
-    return { pos: new Float32Array(P), nrm: new Float32Array(N), col: new Float32Array(C), alpha: A, count: count, W: W, H: H };
+  // COOLING overlay (3D8): floor sources render as a perforated raised-floor
+  // grate (dark metal tile with a 4x4 grid of cyan airflow holes, set flush
+  // in the floor); overhead sources render as a square louvered ceiling
+  // diffuser (light-metal backing plate + three concentric cyan throw vanes
+  // stepping down) hung from the ceiling. All procedural, cyan-tinted.
+  function buildCooling(st) {
+    var P = [], N = [], C = [], ceilH = roomCeilH(st), cs = st.coolSources || [];
+    for (var ci = 0; ci < cs.length; ci++) {
+      var cgx = cs[ci].gridCell[0], cgy = cs[ci].gridCell[1];
+      if (cs[ci].kind === 'floor') {
+        pushBox(P,N,C, cgx+0.08,0,cgy+0.08, cgx+0.92,0.05,cgy+0.92, [0.20,0.22,0.24]);   // grate body
+        for (var hx = 0; hx < 4; hx++) for (var hz = 0; hz < 4; hz++) {
+          var ox = cgx + 0.16 + hx * 0.18, oz = cgy + 0.16 + hz * 0.18;
+          pushBox(P,N,C, ox,0.045,oz, ox+0.1,0.058,oz+0.1, [0.12,0.74,0.82]);            // airflow hole
+        }
+      } else {
+        var top = ceilH - 0.02;
+        pushBox(P,N,C, cgx+0.10,top-0.03,cgy+0.10, cgx+0.90,top,cgy+0.90, [0.50,0.56,0.60]);   // backing plate
+        for (var rr = 0; rr < 3; rr++) {
+          var ins = 0.14 + rr * 0.11, yy = top - 0.05 - rr * 0.03;
+          pushSquareRing(P,N,C, cgx+ins,cgy+ins, cgx+1-ins,cgy+1-ins, yy-0.02,yy, 0.03, [0.28,0.62,0.74]);
+        }
+      }
+    }
+    return meshArrays(P,N,C, 1);
+  }
+
+  // CONNECTIONS overlay: ISP uplink blocks + orthogonal cable runs along an
+  // overhead tray. Over-cap links (from engine.connInfo) turn red.
+  function buildConn(st) {
+    var P = [], N = [], C = [];
+    var ups = st.uplinks || [];
+    for (var ui = 0; ui < ups.length; ui++) {
+      var ux = ups[ui].gridCell[0], uz = ups[ui].gridCell[1];
+      pushBox(P,N,C, ux+0.2,0,uz+0.2, ux+0.8,0.5,uz+0.8, [0.12,0.31,0.42]);
+    }
+    var links = st.links || [];
+    if (links.length) {
+      var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st, st) : { links: [] };
+      var over = {};
+      for (var k = 0; k < ci2.links.length; k++) over[ci2.links[k].from + '>' + ci2.links[k].to] = ci2.links[k].over;
+      var maxTop = 0;
+      for (var ri = 0; ri < (st.racks||[]).length; ri++) maxTop = Math.max(maxTop, (st.racks[ri].rackUnits||48) * UNIT_H);
+      var yT = maxTop + 0.5, cT = 0.05;
+      var ep = function (id) {
+        var r2 = NS.room.findRack(st, id);
+        if (r2) return { x: r2.gridCell[0]+0.5, z: r2.gridCell[1]+0.5, y: (r2.rackUnits||48)*UNIT_H };
+        var u2 = NS.room.findUplink(st, id);
+        if (u2) return { x: u2.gridCell[0]+0.5, z: u2.gridCell[1]+0.5, y: 0.5 };
+        return null;
+      };
+      for (var li = 0; li < links.length; li++) {
+        var a = ep(links[li].from), b = ep(links[li].to);
+        if (!a || !b) continue;
+        var col = over[links[li].from + '>' + links[li].to] ? [0.78,0.24,0.18] : [0.23,0.65,0.89];
+        // riser at a, X-run at a.z, Z-run at b.x, drop at b
+        pushBox(P,N,C, a.x-cT,Math.min(a.y,yT),a.z-cT, a.x+cT,Math.max(a.y,yT),a.z+cT, col);
+        pushBox(P,N,C, Math.min(a.x,b.x)-cT,yT-cT,a.z-cT, Math.max(a.x,b.x)+cT,yT+cT,a.z+cT, col);
+        pushBox(P,N,C, b.x-cT,yT-cT,Math.min(a.z,b.z)-cT, b.x+cT,yT+cT,Math.max(a.z,b.z)+cT, col);
+        pushBox(P,N,C, b.x-cT,Math.min(b.y,yT),b.z-cT, b.x+cT,Math.max(b.y,yT),b.z+cT, col);
+      }
+    }
+    return meshArrays(P,N,C, 1);
   }
 
   // ── GL plumbing ───────────────────────────────────────────────────────
+  // World position rides through to the fragment shader so we can compute a
+  // view-dependent specular sheen (uEye) for the data-hall lighting model.
   var VS = 'attribute vec3 aPos;attribute vec3 aNormal;attribute vec3 aColor;attribute float aAlpha;' +
-    'uniform mat4 uMVP;varying vec3 vN;varying vec3 vC;varying float vA;' +
-    'void main(){gl_Position=uMVP*vec4(aPos,1.0);vN=aNormal;vC=aColor;vA=aAlpha;}';
-  var FS = 'precision mediump float;varying vec3 vN;varying vec3 vC;varying float vA;uniform vec3 uLight;' +
-    'void main(){float d=max(dot(normalize(vN),uLight),0.0);float l=0.38+0.62*d;gl_FragColor=vec4(vC*l,vA);}';
+    'uniform mat4 uMVP;varying vec3 vN;varying vec3 vC;varying float vA;varying vec3 vW;' +
+    'void main(){gl_Position=uMVP*vec4(aPos,1.0);vN=aNormal;vC=aColor;vA=aAlpha;vW=aPos;}';
+  // Key directional + dimmer fill + a hemisphere ambient (cool sky from
+  // above, warm-dark floor bounce from below), plus a Blinn-Phong sheen
+  // applied only to up-facing surfaces - so the floor / device tops read as
+  // a subtly reflective hard floor while the rack sides stay matte.
+  var FS = 'precision mediump float;' +
+    'varying vec3 vN;varying vec3 vC;varying float vA;varying vec3 vW;' +
+    'uniform vec3 uLight;uniform vec3 uFill;uniform vec3 uEye;' +
+    'void main(){' +
+      'vec3 N=normalize(vN);' +
+      'float key=max(dot(N,uLight),0.0);' +
+      'float fil=max(dot(N,uFill),0.0);' +
+      'vec3 sky=vec3(0.52,0.57,0.63);vec3 grd=vec3(0.16,0.15,0.14);' +
+      'vec3 amb=mix(grd,sky,N.y*0.5+0.5);' +
+      'vec3 col=vC*(amb*0.62+0.60*key+0.20*fil);' +
+      'vec3 V=normalize(uEye-vW);vec3 Hh=normalize(uLight+V);' +
+      'float up=smoothstep(0.55,0.95,N.y);' +
+      'float spec=pow(max(dot(N,Hh),0.0),48.0)*up*0.30;' +
+      'col+=vec3(spec);' +
+      'gl_FragColor=vec4(col,vA);' +
+    '}';
 
   function compile(gl, type, src) {
     var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -351,9 +431,12 @@
   }
 
   // ── module state ──────────────────────────────────────────────────────
-  var overlay = null, gl = null, prog = null, scene = null, raf = 0;
-  var listeners = [], buffers = [];
+  var overlay = null, gl = null, prog = null, raf = 0;
+  var listeners = [], buffers = [], loc = null;   // loc: cached attrib locations
   var cam = null;   // { az, el, dist, target:[x,y,z], eye:[], mode }
+  // Static mesh built once; overlay meshes built lazily on first toggle and
+  // cached, so toggling a layer just draws/hides a mesh (no full rebuild).
+  var staticMesh = null, heatMesh = null, coolMesh = null, connMesh = null;
   var curState = null, heatField = null, showHeat = false, showCooling = false, showConn = false;
 
   function on(el, ev, fn, opts) { el.addEventListener(ev, fn, opts); listeners.push([el, ev, fn, opts]); }
@@ -391,31 +474,41 @@
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0.04, 0.06, 0.07, 1);
+    loc = { pos: gl.getAttribLocation(prog, 'aPos'), nrm: gl.getAttribLocation(prog, 'aNormal'),
+            col: gl.getAttribLocation(prog, 'aColor'), alpha: gl.getAttribLocation(prog, 'aAlpha') };
 
     curState = st;
     showHeat = showCooling = showConn = false;
-    heatField = (NS.engine && NS.engine.computeHeatField) ? NS.engine.computeHeatField(st, st) : null;
+    heatField = null;   // computed lazily when the heat layer is first shown
+    heatMesh = coolMesh = connMesh = null;
 
-    scene = buildScene(st, {});
-    uploadScene();
+    staticMesh = makeMesh(buildStatic(st));   // built once
 
     // camera framed on the room
-    var span = Math.max(scene.W, scene.H);
-    cam = { az: -0.9, el: 0.75, dist: span * 1.25,
-            target: [scene.W/2, 0.8, scene.H/2] };
+    var W = st.widthTiles, H = st.heightTiles, span = Math.max(W, H);
+    cam = { az: -0.9, el: 0.75, dist: span * 1.25, target: [W/2, 0.8, H/2] };
 
     wireInput(canvas);
     var toggles = overlay.querySelectorAll('.hr-3d-toggle');
     for (var ti = 0; ti < toggles.length; ti++) {
       on(toggles[ti], 'click', function () {
-        var k = this.getAttribute('data-3d');
-        if (k === 'heat') showHeat = !showHeat;
-        else if (k === 'cooling') showCooling = !showCooling;
-        else if (k === 'conn') showConn = !showConn;
-        var nowOn = (k === 'heat') ? showHeat : (k === 'cooling') ? showCooling : showConn;
+        var k = this.getAttribute('data-3d'), nowOn;
+        if (k === 'heat') {
+          showHeat = !showHeat; nowOn = showHeat;
+          if (showHeat && !heatMesh) {
+            if (!heatField) heatField = (NS.engine && NS.engine.computeHeatField) ? NS.engine.computeHeatField(curState, curState) : null;
+            heatMesh = makeMesh(buildHeat(curState, heatField));
+          }
+        } else if (k === 'cooling') {
+          showCooling = !showCooling; nowOn = showCooling;
+          if (showCooling && !coolMesh) coolMesh = makeMesh(buildCooling(curState));
+        } else {
+          showConn = !showConn; nowOn = showConn;
+          if (showConn && !connMesh) connMesh = makeMesh(buildConn(curState));
+        }
         this.classList.toggle('on', nowOn);
         this.setAttribute('aria-pressed', nowOn ? 'true' : 'false');
-        rebuild();
+        render();   // just draw/hide the cached overlay - no rebuild
       });
     }
     resize();
@@ -423,30 +516,25 @@
     render();
   }
 
-  function bindBuffer(attr, data, size) {
-    var b = gl.createBuffer();
-    buffers.push(b);
-    gl.bindBuffer(gl.ARRAY_BUFFER, b);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    var loc = gl.getAttribLocation(prog, attr);
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  // Upload one mesh's four attribute arrays into GL buffers. Buffers are
+  // tracked in `buffers` and freed wholesale by close().
+  function makeMesh(a) {
+    function buf(data) {
+      var b = gl.createBuffer(); buffers.push(b);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      return b;
+    }
+    return { count: a.count, pos: buf(a.pos), nrm: buf(a.nrm), col: buf(a.col), alpha: buf(a.alpha) };
   }
 
-  function uploadScene() {
-    for (var i = 0; i < buffers.length; i++) gl.deleteBuffer(buffers[i]);
-    buffers = [];
-    bindBuffer('aPos', scene.pos, 3);
-    bindBuffer('aNormal', scene.nrm, 3);
-    bindBuffer('aColor', scene.col, 3);
-    bindBuffer('aAlpha', scene.alpha, 1);
-  }
-
-  function rebuild() {
-    if (!gl || !curState) return;
-    scene = buildScene(curState, { heat: showHeat ? heatField : null, cooling: showCooling, conn: showConn });
-    uploadScene();
-    render();
+  function drawMesh(m) {
+    if (!m || !m.count) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.pos);   gl.enableVertexAttribArray(loc.pos);   gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.nrm);   gl.enableVertexAttribArray(loc.nrm);   gl.vertexAttribPointer(loc.nrm, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.col);   gl.enableVertexAttribArray(loc.col);   gl.vertexAttribPointer(loc.col, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.alpha); gl.enableVertexAttribArray(loc.alpha); gl.vertexAttribPointer(loc.alpha, 1, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, m.count);
   }
 
   function eyePos() {
@@ -468,7 +556,7 @@
   }
 
   function render() {
-    if (!gl || !scene) return;
+    if (!gl || !staticMesh) return;
     var canvas = overlay.querySelector('.hr-3d-canvas');
     var aspect = canvas.width / Math.max(1, canvas.height);
     var proj = perspective(Math.PI / 3.4, aspect, 0.05, 500);
@@ -477,8 +565,15 @@
     gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMVP'), false, new Float32Array(mvp));
     var L = [0.45, 0.92, 0.35], ll = 1 / Math.hypot(L[0],L[1],L[2]);
     gl.uniform3f(gl.getUniformLocation(prog, 'uLight'), L[0]*ll, L[1]*ll, L[2]*ll);
+    var F = [-0.5, 0.35, -0.6], lf = 1 / Math.hypot(F[0],F[1],F[2]);
+    gl.uniform3f(gl.getUniformLocation(prog, 'uFill'), F[0]*lf, F[1]*lf, F[2]*lf);
+    var e = eyePos();
+    gl.uniform3f(gl.getUniformLocation(prog, 'uEye'), e[0], e[1], e[2]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.drawArrays(gl.TRIANGLES, 0, scene.count);
+    drawMesh(staticMesh);
+    if (showCooling) drawMesh(coolMesh);
+    if (showConn) drawMesh(connMesh);
+    if (showHeat) drawMesh(heatMesh);   // translucent - draw last
   }
 
   function wireInput(canvas) {
@@ -548,8 +643,10 @@
       try { L[0].removeEventListener(L[1], L[2], L[3]); } catch (e) {}
     }
     listeners = [];
+    if (gl) for (var b = 0; b < buffers.length; b++) gl.deleteBuffer(buffers[b]);
     if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
-    overlay = null; gl = null; prog = null; scene = null; cam = null;
+    overlay = null; gl = null; prog = null; cam = null; loc = null;
+    staticMesh = heatMesh = coolMesh = connMesh = null;
     buffers = []; curState = null; heatField = null; showHeat = showCooling = showConn = false;
     document.documentElement.classList.remove('hr-3d-active');
   }
