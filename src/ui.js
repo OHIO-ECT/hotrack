@@ -226,8 +226,6 @@
             '<button data-act="add-rack">+ Rack</button>' +
             '<button data-act="rotate-rack" title="R">Rotate</button>' +
             '<button data-act="remove-rack">Remove</button>' +
-            '<button data-act="add-diffuser" title="Place an overhead diffuser (600 CFM @ 65°F by default)">+ Diffuser</button>' +
-            '<button data-act="add-floor" title="Place a raised-floor tile (300 CFM @ 65°F by default)">+ Floor</button>' +
             '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
           '</div>' +
           '<div id="hr-toolbar-bars" class="hr-toolbar-bars" aria-hidden="true"></div>' +
@@ -2164,6 +2162,29 @@
     else if (ui.armed === 'add-floor')    msg = 'Click a tile to place a raised-floor source…';
     els.roomArmed.textContent = msg;
     els.roomView.classList.toggle('hr-room-armed', !!ui.armed);
+    // Header Cooling badge: 3-state cycle. Label + 'on' class track armed mode.
+    var coolBadge = document.getElementById('hr-cool-badge');
+    if (coolBadge) {
+      var coolOn = ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
+      coolBadge.classList.toggle('on', coolOn);
+      coolBadge.setAttribute('aria-pressed', coolOn ? 'true' : 'false');
+      if      (ui.armed === 'add-diffuser') coolBadge.textContent = 'Cooling+Overhead Diffuser';
+      else if (ui.armed === 'add-floor')    coolBadge.textContent = 'Cooling+Floor Tile';
+      else                                  coolBadge.textContent = 'Cooling';
+    }
+  }
+
+  // 3-state cycle for the header Cooling badge:
+  //   (nothing)   → add-diffuser
+  //   add-diffuser → add-floor
+  //   add-floor   → (nothing)
+  // Anything else (e.g. add-rack armed) resets to add-diffuser so the
+  // badge doesn't fight an unrelated armed mode.
+  function cycleCoolMode() {
+    if (ui.armed === 'add-diffuser')      ui.armed = 'add-floor';
+    else if (ui.armed === 'add-floor')    ui.armed = null;
+    else                                  ui.armed = 'add-diffuser';
+    renderArmed();
   }
 
   function pointToCell(clientX, clientY) {
@@ -3313,12 +3334,22 @@
     return out;
   }
 
+  // External entry point for the header Cooling dropdown. Pass 'add-diffuser'
+  // or 'add-floor' to arm the placement mode; toggle off when re-armed
+  // with the same mode.
+  function armPlace(mode) {
+    ui.armed = (ui.armed === mode) ? null : mode;
+    renderArmed();
+  }
+
   NS.ui = {
     mount: mount,
     setState: setState,
     getState: getState,
     onChange: onChange,
     scheduleRecompute: scheduleRecompute,
-    toast: toast
+    toast: toast,
+    armPlace: armPlace,
+    cycleCoolMode: cycleCoolMode
   };
 })(window.Hotrack = window.Hotrack || {});

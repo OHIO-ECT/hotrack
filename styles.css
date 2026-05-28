@@ -1450,6 +1450,37 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-extcat-badge.on:hover {
   filter: brightness(1.08);
 }
+
+/* Cooling badge + popup in the main header (E8 follow-up). The badge
+   mirrors the .hr-extcat-badge pill; the popup mirrors the ENE-themed
+   .ect-nav-menu surface so it reads as the same menu family. */
+.hr-cool-ctl {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-left: 12px;
+}
+.hr-cool-badge {
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink-muted);
+  border-radius: 12px;
+  padding: 3px 12px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.hr-cool-badge:hover { border-color: var(--hr-accent); color: var(--hr-accent); }
+.hr-cool-badge.on {
+  background: var(--hr-accent);
+  color: var(--hr-surface);
+  border-color: var(--hr-accent-dk, var(--hr-accent));
+}
+.hr-cool-badge.on:hover { filter: brightness(1.08); }
 /* Search + sort/filter row under the palette header (UI12). Sticky so
    it stays visible as the catalog scrolls underneath. */
 .hr-palette-filter {

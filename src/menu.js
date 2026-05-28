@@ -1310,6 +1310,11 @@
     }
     if (act === 'about')      { menuOpen(false); showModal(aboutHtml()); return; }
     if (act === 'modal-close'){ closeModal(); return; }
+    // Cooling badge in the header: 3-state cycle (nothing → overhead → floor → nothing).
+    if (act === 'cool-cycle') {
+      if (NS.ui && NS.ui.cycleCoolMode) NS.ui.cycleCoolMode();
+      return;
+    }
   }
 
   function copyTextarea(id) {
