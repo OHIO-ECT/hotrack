@@ -453,7 +453,10 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   margin-bottom: 6px;
 }
 .hr-builder-row-block { flex-direction: column; align-items: stretch; }
-.hr-builder-row-block .hr-builder-label { margin-bottom: 2px; }
+/* In the column (textarea) variant the main axis is vertical, so the
+   label's `flex: 0 0 110px` would make it 110px TALL - the source of
+   the big gap above Notes / Goal. Reset it to size to content. */
+.hr-builder-row-block .hr-builder-label { margin-bottom: 2px; flex: 0 0 auto; }
 .hr-builder-label {
   flex: 0 0 110px;
   font-size: 0.82rem;
@@ -491,6 +494,7 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   display: flex; gap: 6px;
   margin-top: 10px;
   flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .hr-builder-action {
   padding: 5px 10px;
@@ -510,6 +514,38 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   font-weight: 600;
 }
 .hr-builder-primary:hover { filter: brightness(1.08); color: var(--hr-surface); border-color: var(--hr-accent-dk); }
+
+/* Administrative Tools - collapsed-by-default drawer for the dev-only
+   CSV/state exports. */
+.hr-builder-admin {
+  margin-top: 12px;
+  border-top: 1px solid var(--hr-line-soft);
+  padding-top: 4px;
+}
+.hr-builder-admin-summary {
+  cursor: pointer;
+  color: var(--hr-accent);
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  padding: 4px 0;
+  user-select: none;
+  list-style: none;
+}
+.hr-builder-admin-summary::-webkit-details-marker { display: none; }
+.hr-builder-admin-summary::before {
+  content: "\25B8\00a0";          /* ▸ collapsed */
+}
+.hr-builder-admin[open] .hr-builder-admin-summary::before {
+  content: "\25BE\00a0";          /* ▾ expanded */
+}
+.hr-builder-subh {
+  margin: 8px 0 4px;
+  color: var(--hr-ink-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
 .ect-nav-menu .hr-submenu {
   display: none;
   background: rgba(0,0,0,0.25);
@@ -1495,11 +1531,19 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 /* Cooling badge + popup in the main header (E8 follow-up). The badge
    mirrors the .hr-extcat-badge pill; the popup mirrors the ENE-themed
    .ect-nav-menu surface so it reads as the same menu family. */
+/* Cooling badge now lives inside .ect-header-title, just after the
+   "ECT Hotrack" text. Make the title a flex row so the two sit side by
+   side on the left; the title still grows (flex:1 from iz.css) to push
+   the app-title + hamburger to the right. */
+.ect-header-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .hr-cool-ctl {
   position: relative;
   display: flex;
   align-items: center;
-  margin-left: 12px;
 }
 .hr-cool-badge {
   border: 1px solid var(--hr-line);
@@ -1522,6 +1566,66 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   border-color: var(--hr-accent-dk, var(--hr-accent));
 }
 .hr-cool-badge.on:hover { filter: brightness(1.08); }
+
+/* Header "Scenario Library" dropdown button (right of the hamburger).
+   The button mirrors the hamburger's outlined-green look; the popup
+   mirrors the ENE-themed light menu surface and right-aligns so it
+   stays on-screen at the header's right edge. */
+.hr-scenlib-ctl { position: relative; flex-shrink: 0; }
+.hr-scenlib-btn {
+  background: none;
+  border: 2px solid var(--hr-accent, #00694e);
+  color: var(--hr-accent, #00694e);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 12px;
+  border-radius: 4px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.hr-scenlib-btn:hover { background: var(--hr-accent, #00694e); color: var(--hr-surface, #fff); }
+.hr-scenlib-popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 280px;
+  max-width: 360px;
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--hr-surface);
+  color: var(--hr-ink);
+  border: 2px solid var(--hr-accent);
+  border-radius: 8px;
+  box-shadow: var(--hr-shadow);
+  padding: 4px 0;
+  z-index: 1000;
+}
+.hr-scenlib-popup[hidden] { display: none; }
+.hr-scenlib-cat {
+  padding: 6px 14px 2px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--hr-ink-muted);
+}
+.hr-scenlib-item {
+  display: block;
+  padding: 6px 14px;
+  text-decoration: none;
+  color: var(--hr-ink);
+}
+.hr-scenlib-item:hover { background: var(--hr-line-soft); }
+.hr-scenlib-title { font-weight: 600; color: var(--hr-accent-dk, var(--hr-accent)); font-size: 0.9rem; }
+html[data-theme="dark"] .hr-scenlib-title { color: var(--hr-accent); }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .hr-scenlib-title { color: var(--hr-accent); }
+}
+.hr-scenlib-desc { font-size: 0.78rem; color: var(--hr-ink-muted); }
+.hr-scenlib-empty { padding: 10px 14px; color: var(--hr-ink-muted); font-style: italic; }
+
 /* Search + sort/filter row under the palette header (UI12). Sticky so
    it stays visible as the catalog scrolls underneath. */
 .hr-palette-filter {

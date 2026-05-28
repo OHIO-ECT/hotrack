@@ -99,6 +99,7 @@
     var m = $('hr-menu');
     var b = $('hr-menu-btn');
     if (!m) return;
+    if (on) closeScenLibPopup();          // mutually exclusive with the header Scenario Library dropdown
     m.classList.toggle('open', on);
     b.setAttribute('aria-expanded', on ? 'true' : 'false');
     if (!on) {
@@ -271,6 +272,55 @@
     if (el) el.innerHTML = buildScenarioFlyoutHtml();
     var ext = $('hr-scenariossub-external');
     if (ext) ext.innerHTML = buildExternalFlyoutHtml();
+    refreshScenLibPopup();
+  }
+
+  // Header "Scenario Library" dropdown: a flat list grouped by category,
+  // each row loading its scenario via the same scenario-<name> action
+  // the main menu uses. Rebuilt whenever the library changes (e.g. a
+  // CSV finishes loading).
+  function buildScenLibPopupHtml() {
+    var lib = NS.scenarios && NS.scenarios.LIBRARY ? NS.scenarios.LIBRARY : [];
+    var order = (NS.scenarios && NS.scenarios.CATEGORY_ORDER) ||
+                ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex'];
+    var groups = {};
+    for (var i = 0; i < lib.length; i++) {
+      var c = lib[i].category || 'Other';
+      (groups[c] = groups[c] || []).push(lib[i]);
+    }
+    var cats = order.slice();
+    for (var k in groups) {
+      if (Object.prototype.hasOwnProperty.call(groups, k) && cats.indexOf(k) < 0) cats.push(k);
+    }
+    var html = '';
+    for (var j = 0; j < cats.length; j++) {
+      var cat = cats[j];
+      var list = groups[cat] || [];
+      if (!list.length) continue;
+      html += '<div class="hr-scenlib-cat">' + esc(cat) + '</div>';
+      for (var n = 0; n < list.length; n++) {
+        var meta = list[n];
+        html += '<a href="#" class="hr-scenlib-item" data-act="scenario-' + meta.name + '" ' +
+                'title="' + esc(meta.notes || '') + '">' +
+                  '<div class="hr-scenlib-title">' + esc(NS.scenarios.titleFor(meta)) + '</div>' +
+                  '<div class="hr-scenlib-desc">' + esc(meta.description || '') + '</div>' +
+                '</a>';
+      }
+    }
+    if (!html) html = '<div class="hr-scenlib-empty">No scenarios yet.</div>';
+    return html;
+  }
+
+  function refreshScenLibPopup() {
+    var pop = $('hr-scenlib-popup');
+    if (pop) pop.innerHTML = buildScenLibPopupHtml();
+  }
+
+  function closeScenLibPopup() {
+    var pop = $('hr-scenlib-popup');
+    var btn = $('hr-scenlib-btn');
+    if (pop) pop.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
   function buildMenu() {
@@ -283,6 +333,8 @@
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="scenariosgroup">Scenarios ▸</a>' +
         '<div id="hr-scenariosgroup" class="hr-flyout" role="menu">' +
+          '<a href="#" data-act="load-scenario">Load Scenario</a>' +
+          '<a href="#" data-act="scenario-builder">Scenario Builder</a>' +
           '<div class="hr-menu-flyout-host">' +
             '<a href="#" data-act="scenariosmenu">Scenario Library ▸</a>' +
             '<div id="hr-scenariossub" class="hr-flyout" role="menu">' + scenarioItems + '</div>' +
@@ -290,8 +342,6 @@
               buildExternalFlyoutHtml() +
             '</div>' +
           '</div>' +
-          '<a href="#" data-act="load-scenario">Load Scenario</a>' +
-          '<a href="#" data-act="scenario-builder">Scenario Builder</a>' +
         '</div>' +
       '</div>' +
       '<a href="#" data-act="cycle-dark-mode" title="Light / Dark / Auto (follow OS)">' +
@@ -585,44 +635,67 @@
     srcRow.appendChild(srcSel);
     body.appendChild(srcRow);
 
-    // CSV metadata fields
-    body.appendChild(el('h3', 'hr-builder-h', 'CSV metadata'));
+    // Scenario metadata fields
+    body.appendChild(el('h3', 'hr-builder-h', 'Scenario metadata'));
     var fields = {};
     fields.category = builderSelect(body, 'Category', 'hr-build-cat',
       NS.scenarios.CATEGORY_ORDER || ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex']);
-    fields.name        = builderInput(body, 'Name (slug)',  'hr-build-name', 'e.g. my-lab');
+    fields.title       = builderInput(body, 'Title',       'hr-build-title', 'Bold name shown in the flyout card');
     fields.description = builderInput(body, 'Description',  'hr-build-desc', 'Short tagline shown in the scenario flyout');
     fields.notes       = builderTextarea(body, 'Notes',     'hr-build-notes', 'Long-form student-facing instructions (the auto-popup body)', 4);
+    // Name (slug) lives in Administrative Tools (CSV identifier; a dev
+    // concern). It auto-derives from Title - see the drawer below.
 
-    // State-code metadata (rides inside the encoded state)
-    body.appendChild(el('h3', 'hr-builder-h', 'Display + goal'));
-    fields.title    = builderInput(body, 'Title',     'hr-build-title', 'Bold name shown in the flyout card');
-    fields.goalText = builderTextarea(body, 'Goal',   'hr-build-goal',  'What the student is trying to achieve', 2);
+    // Goal (rides inside the encoded state) - directly below Notes.
+    // The section header is the only label; the field-level label is
+    // omitted to avoid the duplicate "Goal" text.
+    body.appendChild(el('h3', 'hr-builder-h', 'Goal Text'));
+    fields.goalText = builderTextarea(body, '',   'hr-build-goal',  'What the student is trying to achieve', 2);
 
-    // Locked constraints
+    // Locked constraints.
     body.appendChild(el('h3', 'hr-builder-h', 'Locked constraints'));
     fields.budget  = builderNumber(body, 'Budget ($)',       'hr-build-budget',  '');
     fields.cooling = builderNumber(body, 'Cooling (BTU/hr)', 'hr-build-cooling', '');
     fields.power   = builderNumber(body, 'Power (W)',        'hr-build-power',   '');
 
-    // Live preview
-    body.appendChild(el('h3', 'hr-builder-h', 'Output preview'));
+    // Administrative Tools - collapsed drawer holding the dev-only
+    // exports (Output preview + Copy CSV row / Copy state code). Only a
+    // dev building rows for files/scenarios.csv needs these; faculty
+    // use the bottom action row (Save Scenario / Cancel / OK).
+    var admin = document.createElement('details');
+    admin.className = 'hr-builder-admin';
+    var adminSummary = document.createElement('summary');
+    adminSummary.className = 'hr-builder-admin-summary';
+    adminSummary.textContent = 'Administrative Tools';
+    admin.appendChild(adminSummary);
+
+    // CSV Name (the scenario slug / library key). Auto-derived from
+    // Title; a dev can override it here.
+    fields.name = builderInput(admin, 'CSV Name', 'hr-build-name', 'auto-filled from Title; edit to override');
+
+    admin.appendChild(el('h4', 'hr-builder-subh', 'Output preview'));
     var preview = document.createElement('textarea');
     preview.className = 'hr-builder-preview';
     preview.id = 'hr-build-preview';
     preview.readOnly = true;
     preview.rows = 4;
-    body.appendChild(preview);
+    admin.appendChild(preview);
 
-    // Actions
-    var actions = el('div', 'hr-builder-actions');
+    var adminActions = el('div', 'hr-builder-actions');
     var copyRowBtn  = elBtn('hr-builder-action', 'Copy CSV row', 'Copy a properly-quoted line ready to paste into files/scenarios.csv');
     var copyCodeBtn = elBtn('hr-builder-action', 'Copy state code', 'Copy just the LZ-compressed state code');
-    var saveBtn     = elBtn('hr-builder-action', 'Save Scenario', 'Download a CSV file containing this scenario so it can be emailed / shared');
-    var okBtn       = elBtn('hr-builder-action hr-builder-primary', 'OK', 'Apply these changes to the loaded scenario (updates the in-memory library entry and the live room)');
-    actions.appendChild(copyRowBtn);
-    actions.appendChild(copyCodeBtn);
+    adminActions.appendChild(copyRowBtn);
+    adminActions.appendChild(copyCodeBtn);
+    admin.appendChild(adminActions);
+    body.appendChild(admin);
+
+    // Main action row (right-justified): Save Scenario · Cancel · OK.
+    var actions = el('div', 'hr-builder-actions');
+    var saveBtn   = elBtn('hr-builder-action', 'Save Scenario', 'Download a CSV file containing this scenario so it can be emailed / shared');
+    var cancelBtn = elBtn('hr-builder-action', 'Cancel', 'Close without applying changes');
+    var okBtn     = elBtn('hr-builder-action hr-builder-primary', 'OK', 'Apply these changes to the loaded scenario (updates the in-memory library entry and the live room)');
     actions.appendChild(saveBtn);
+    actions.appendChild(cancelBtn);
     actions.appendChild(okBtn);
     body.appendChild(actions);
 
@@ -642,7 +715,9 @@
       fields: fields,
       preview: preview,
       currentName: null,
-      onChange: null
+      onChange: null,
+      nameEdited: false,        // becomes true once the user types the slug directly
+      titleEdited: false        // ditto for the display title
     };
 
     // Wire field listeners
@@ -653,6 +728,24 @@
         fields[fk].addEventListener('input', refresh);
       }
     }
+    // Auto-derive Name ↔ Title: typing one fills the other until the
+    // user manually edits the target field. Programmatic `.value` sets
+    // (here + on prefill) don't fire 'input', so they don't trip the
+    // edited flags.
+    fields.name.addEventListener('input', function () {
+      builderState.nameEdited = true;
+      if (!builderState.titleEdited) {
+        fields.title.value = titleizeSlug(fields.name.value);
+        refreshBuilderPreview();
+      }
+    });
+    fields.title.addEventListener('input', function () {
+      builderState.titleEdited = true;
+      if (!builderState.nameEdited) {
+        fields.name.value = slugifyName(fields.title.value);
+        refreshBuilderPreview();
+      }
+    });
     // Live state edits also trigger a re-encode.
     builderState.onChange = function () { refreshBuilderPreview(); };
     if (NS.ui && NS.ui.onChange) NS.ui.onChange(builderState.onChange);
@@ -666,6 +759,9 @@
     });
     saveBtn.addEventListener('click', function () {
       saveScenarioFile(saveBtn);
+    });
+    cancelBtn.addEventListener('click', function () {
+      closeScenarioBuilder();
     });
     okBtn.addEventListener('click', function () {
       applyScenarioChanges();
@@ -752,7 +848,11 @@
     if (!builderState) return;
     var name = ev.target.value;
     if (!name) {
+      // "(new scenario)" - blank slate, so re-enable Name ↔ Title
+      // auto-derive for the fresh entry.
       builderState.currentName = null;
+      builderState.nameEdited = false;
+      builderState.titleEdited = false;
       return;
     }
     var meta = NS.scenarios.getMeta(name);
@@ -802,6 +902,10 @@
     f.budget.value      = lk.budgetUsd  != null ? lk.budgetUsd  : '';
     f.cooling.value     = lk.coolingBtu != null ? lk.coolingBtu : '';
     f.power.value       = lk.powerWatts != null ? lk.powerWatts : '';
+    // Loaded values are deliberate - treat both as already-edited so
+    // the auto-derive doesn't overwrite them on the next keystroke.
+    builderState.nameEdited = true;
+    builderState.titleEdited = true;
   }
 
   // Encode the current live state with the builder's `state.scenario`
@@ -956,6 +1060,20 @@
     return t || 'scenario';
   }
 
+  // Slug ⇄ Title helpers for the builder's auto-derive (Name ↔ Title).
+  function slugifyName(s) {
+    return String(s || '').trim().toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+  function titleizeSlug(s) {
+    return String(s || '').trim()
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/\b\w/g, function (m) { return m.toUpperCase(); })
+      .trim();
+  }
+
 
   // ── Builder DOM helpers ──────────────────────────────────────────────
 
@@ -993,7 +1111,7 @@
   }
   function builderTextarea(parent, label, id, placeholder, rows) {
     var row = el('div', 'hr-builder-row hr-builder-row-block');
-    row.appendChild(el('label', 'hr-builder-label', label));
+    if (label) row.appendChild(el('label', 'hr-builder-label', label));
     var ta = document.createElement('textarea');
     ta.className = 'hr-builder-input';
     ta.id = id;
@@ -1297,6 +1415,7 @@
     if (/^scenario-/.test(act)) {
       var name = act.slice('scenario-'.length);
       menuOpen(false);
+      closeScenLibPopup();                 // also close the header dropdown if that's where the pick came from
       var s = NS.scenarios.loadScenario(name);
       if (s) {
         NS.encoding.clearHash();
@@ -1383,6 +1502,17 @@
       if (NS.ui && NS.ui.cycleCoolMode) NS.ui.cycleCoolMode();
       return;
     }
+    // Header "Scenario Library" dropdown: toggle (rebuild content fresh).
+    if (act === 'scenlib-menu') {
+      var pop = $('hr-scenlib-popup');
+      var btn = $('hr-scenlib-btn');
+      if (!pop) return;
+      var open = pop.hidden;
+      if (open) { menuOpen(false); refreshScenLibPopup(); }   // close the hamburger menu first
+      pop.hidden = !open;
+      if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      return;
+    }
   }
 
   function copyTextarea(id) {
@@ -1466,6 +1596,12 @@
             !menu.contains(ev.target) && ev.target !== mbtn) {
           menuOpen(false);
         }
+        // Close the header Scenario Library dropdown on an outside click.
+        var pop = $('hr-scenlib-popup');
+        var sbtn = $('hr-scenlib-btn');
+        if (pop && !pop.hidden && !pop.contains(ev.target) && ev.target !== sbtn) {
+          closeScenLibPopup();
+        }
       }
     });
 
@@ -1478,6 +1614,7 @@
       if (ev.key === 'Escape') {
         menuOpen(false);
         closeModal();
+        closeScenLibPopup();
       }
     });
   }
