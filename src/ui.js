@@ -27,7 +27,8 @@
     zoom: 1,             // overhead room zoom (1 = fit-to-pane)
     cellPx: 36,          // updated by sizeHeatCanvas
     rackZoom: 1,         // rack elevation zoom (1 = fit-to-pane height)
-    paletteQueue: []     // UI6: shift-click queue [{cid, entry}, …]
+    paletteQueue: [],    // UI6: shift-click queue [{cid, entry}, …]
+    findingFilters: {}   // A1: { code: true } means "hide this code in the Issues list"
   };
 
   var MIN_CELL_PX = 12;
@@ -2426,6 +2427,84 @@
 
   // ── details pane ──────────────────────────────────────────────────────
 
+  // A1: short label for each finding code shown on the filter chips.
+  // Anything not listed here falls back to the raw code so a future
+  // engine code shows up legibly until it gets a proper label.
+  var FINDING_LABELS = {
+    RACK_OVER_U:        'Rack U',
+    RACK_OVER_WATTS:    'Rack W',
+    ROOM_OVER_POWER:    'Room W',
+    ROOM_OVER_COOLING:  'Room BTU',
+    ROOM_OVER_BUDGET:   'Budget',
+    SLOT_OVERLAP:       'Overlap',
+    MISSING_DEVICE_DEF: 'Missing',
+    BW_NEG:             'BW'
+  };
+
+  function renderFindingsBlock(findings) {
+    if (!findings.length) {
+      // No findings at all — clean slate; drop any stale filters so a
+      // future occurrence of a previously-hidden code reappears.
+      ui.findingFilters = {};
+      return '';
+    }
+    // Histogram by code, in first-occurrence order.
+    var order = [];
+    var counts = {};
+    for (var i = 0; i < findings.length; i++) {
+      var c = findings[i].code || 'UNKNOWN';
+      if (counts[c] == null) { counts[c] = 0; order.push(c); }
+      counts[c]++;
+    }
+    // Garbage-collect filter entries whose code no longer fires, so
+    // dismissed-then-resolved-then-recurring problems don't stay hidden.
+    for (var fk in ui.findingFilters) {
+      if (Object.prototype.hasOwnProperty.call(ui.findingFilters, fk) &&
+          counts[fk] == null) {
+        delete ui.findingFilters[fk];
+      }
+    }
+    var html = '<h4 class="hr-h2">Issues</h4>';
+    html += '<div class="hr-findings-chips" role="group" aria-label="Filter findings by code">';
+    for (var k = 0; k < order.length; k++) {
+      var code = order[k];
+      var hidden = !!ui.findingFilters[code];
+      var label = FINDING_LABELS[code] || code;
+      html += '<button type="button" class="hr-findings-chip' +
+              (hidden ? ' hr-findings-chip-off' : '') +
+              '" data-act-det="filter-code:' + esc(code) +
+              '" aria-pressed="' + (hidden ? 'false' : 'true') +
+              '" title="' + (hidden ? 'Show ' : 'Hide ') + esc(code) + '">' +
+                esc(label) + ' ×' + counts[code] +
+              '</button>';
+    }
+    // "Clear" chip — visible only when at least one filter is active.
+    var anyHidden = false;
+    for (var fc in ui.findingFilters) {
+      if (ui.findingFilters[fc]) { anyHidden = true; break; }
+    }
+    if (anyHidden) {
+      html += '<button type="button" class="hr-findings-chip hr-findings-chip-clear" ' +
+              'data-act-det="filter-clear" title="Show all">×</button>';
+    }
+    html += '</div>';
+    // Filtered list.
+    html += '<ul class="hr-findings">';
+    var shown = 0;
+    for (var fi = 0; fi < findings.length; fi++) {
+      var fcode = findings[fi].code || 'UNKNOWN';
+      if (ui.findingFilters[fcode]) continue;
+      html += '<li class="hr-f-' + findings[fi].severity + '">' +
+              esc(findings[fi].message) + '</li>';
+      shown++;
+    }
+    if (!shown) {
+      html += '<li class="hr-findings-empty">All findings hidden by filter.</li>';
+    }
+    html += '</ul>';
+    return html;
+  }
+
   function renderDetails() {
     var html = '';
     if (ui.selection.kind === 'device') {
@@ -2553,15 +2632,7 @@
         // icon (rendered above); no separate button needed here.
       }
 
-      var f = ui.lastFindings || [];
-      if (f.length) {
-        html += '<h4 class="hr-h2">Issues</h4>';
-        html += '<ul class="hr-findings">';
-        for (var fi = 0; fi < f.length; fi++) {
-          html += '<li class="hr-f-' + f[fi].severity + '">' + esc(f[fi].message) + '</li>';
-        }
-        html += '</ul>';
-      }
+      html += renderFindingsBlock(ui.lastFindings || []);
     }
     els.details.innerHTML = html;
     wireDetailsEvents();
@@ -2613,6 +2684,16 @@
           var hex = a.slice('rack-color-swatch:'.length);
           deps.room.editRack(state, ui.selection.rackId, { color: hex || null });
           renderRacks(); renderRack(); renderDetails(); mutated();
+        }
+        if (a && a.indexOf('filter-code:') === 0) {
+          var code = a.slice('filter-code:'.length);
+          ui.findingFilters[code] = !ui.findingFilters[code];
+          if (!ui.findingFilters[code]) delete ui.findingFilters[code];
+          renderDetails();
+        }
+        if (a === 'filter-clear') {
+          ui.findingFilters = {};
+          renderDetails();
         }
       });
     });
