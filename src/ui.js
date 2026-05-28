@@ -1592,9 +1592,12 @@
     var qBadge = qCount ? '<span class="hr-pal-qbadge" title="Queued ×' + qCount +
                           '">×' + qCount + '</span>' : '';
     var activeCls = (ui.placeEntry === ee.id) ? ' hr-palette-item-active' : '';
+    // U-height only applies to rack-mounted gear; cooling/uplink items
+    // (non-rack layers) have no U, so drop the "0U" badge for them.
+    var uSpan = (entryLayers(ee).indexOf('rack') >= 0) ? '<span class="hr-pal-u">' + ee.u + 'U</span>' : '';
     return '<div class="hr-palette-item' + (qCount ? ' hr-palette-item-queued' : '') + activeCls +
            '" data-cid="' + esc(ee.id) + '" title="' + esc(describeEntry(ee)) + '">' +
-             '<span class="hr-pal-u">' + ee.u + 'U</span>' +
+             uSpan +
              '<span class="hr-pal-name">' + esc(ee.name) + tag + '</span>' +
              '<span class="hr-pal-watts">' + (ee.watts || 0) + 'W / $' +
                (ee.cost || 0).toLocaleString() + '</span>' +
