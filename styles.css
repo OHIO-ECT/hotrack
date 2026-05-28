@@ -1515,6 +1515,76 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   padding: 0 3px;
   margin-left: 4px;
 }
+
+/* UI6: shift-click queue. Banner sits between the filter row and the
+   items list; per-item ×N badge marks queued entries. The whole
+   palette gets a subtle accent border while a queue is staged so the
+   user knows the next rack-slot click will be intercepted. */
+.hr-pal-queue {
+  border-top: 1px solid var(--hr-accent);
+  border-bottom: 1px solid var(--hr-line-soft);
+  background: color-mix(in srgb, var(--hr-accent) 10%, var(--hr-surface));
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+.hr-pal-queue[hidden] { display: none; }
+.hr-pal-queue-hd {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.hr-pal-queue-title { font-weight: 700; color: var(--hr-accent); }
+.hr-pal-queue-clear {
+  background: transparent;
+  color: var(--hr-ink-muted);
+  border: 1px solid var(--hr-line);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 0.74rem;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.hr-pal-queue-clear:hover { color: var(--hr-err-fg, #c0392b); border-color: var(--hr-err-fg, #c0392b); }
+.hr-pal-queue-hint {
+  font-size: 0.74rem;
+  color: var(--hr-ink-muted);
+  margin-bottom: 4px;
+}
+.hr-pal-queue-list {
+  list-style: none;
+  margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.hr-pal-queue-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 1px 0;
+}
+.hr-pal-queue-name { flex: 1 1 auto; }
+.hr-pal-queue-remove {
+  background: transparent;
+  color: var(--hr-ink-muted);
+  border: 1px solid var(--hr-line);
+  border-radius: 3px;
+  width: 18px; height: 18px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.hr-pal-queue-remove:hover { color: var(--hr-ink); }
+.hr-palette-queued .hr-palette { /* fall-through to next; box-shadow set on root aside below */ }
+.hr-palette.hr-palette-queued { box-shadow: inset 0 0 0 2px var(--hr-accent); }
+.hr-palette-item-queued { background: color-mix(in srgb, var(--hr-accent) 12%, transparent); }
+.hr-pal-qbadge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--hr-surface);
+  background: var(--hr-accent);
+  border-radius: 8px;
+  padding: 0 5px;
+  margin-left: 4px;
+}
 .hr-palette-empty {
   padding: 16px 12px;
   color: var(--hr-ink-muted);

@@ -26,7 +26,8 @@
     lastSummary: null,
     zoom: 1,             // overhead room zoom (1 = fit-to-pane)
     cellPx: 36,          // updated by sizeHeatCanvas
-    rackZoom: 1          // rack elevation zoom (1 = fit-to-pane height)
+    rackZoom: 1,         // rack elevation zoom (1 = fit-to-pane height)
+    paletteQueue: []     // UI6: shift-click queue [{cid, entry}, …]
   };
 
   var MIN_CELL_PX = 12;
@@ -212,6 +213,7 @@
               '<button type="button" class="hr-pal-clear" data-act="palfilter-clear" title="Clear filters">×</button>' +
             '</div>' +
           '</div>' +
+          '<div id="hr-pal-queue" class="hr-pal-queue" hidden></div>' +
           '<div class="hr-palette-groups"></div>' +
         '</div>' +
         '<div class="hr-palette-resize" role="separator" aria-orientation="vertical" ' +
@@ -268,6 +270,7 @@
     els.palChips      = els.palette.querySelectorAll('.hr-pal-chip');
     els.palVendor     = els.palette.querySelector('.hr-pal-vendor');
     els.palClear      = els.palette.querySelector('.hr-pal-clear');
+    els.palQueue      = els.palette.querySelector('#hr-pal-queue');
     // The Extended badge lives in the palette but its persisted state is
     // applied by menu.init() before ui.mount() builds this DOM. Sync the
     // class now so a previously-on toggle isn't stuck rendering grey.
@@ -381,6 +384,13 @@
       }
       var slot = ev.target.closest('.hr-slot');
       if (slot) {
+        // UI6: if a multi-select queue is staged, the next click in an
+        // empty slot drops the whole queue starting at this U.
+        if (ui.paletteQueue.length) {
+          ev.preventDefault();
+          dropPaletteQueueAt(slot.dataset.rackId, +slot.dataset.u);
+          return;
+        }
         select({ kind: 'rack', rackId: ui.selection.rackId || slot.dataset.rackId });
       }
     });
@@ -403,12 +413,30 @@
       }
     });
 
-    // palette drag-start
+    // palette drag-start (or Shift-click → queue, UI6)
     els.paletteInner.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 0) return;
       var item = ev.target.closest('.hr-palette-item');
       if (!item) return;
+      if (ev.shiftKey) {
+        ev.preventDefault();
+        queuePaletteItem(item.dataset.cid);
+        return;
+      }
       startPaletteDrag(item.dataset.cid, ev);
+    });
+
+    // Palette banner: Clear button + per-item removal
+    els.palQueue.addEventListener('click', function (ev) {
+      var t = ev.target.closest('[data-act]');
+      if (!t) return;
+      ev.preventDefault();
+      var act = t.dataset.act;
+      if (act === 'palqueue-clear') clearPaletteQueue();
+      else if (act === 'palqueue-remove') {
+        var cid = t.dataset.cid;
+        removeOneFromQueue(cid);
+      }
     });
 
     // key handlers
@@ -418,7 +446,13 @@
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
       if (ev.key === 'r' || ev.key === 'R') { rotateSelectedRack(); return; }
       if (ev.key === 'Delete' || ev.key === 'Backspace') { removeSelected(); ev.preventDefault(); return; }
-      if (ev.key === 'Escape') { cancelDrag(); ui.armed = null; renderArmed(); return; }
+      if (ev.key === 'Escape') {
+        cancelDrag();
+        ui.armed = null;
+        renderArmed();
+        if (ui.paletteQueue.length) clearPaletteQueue();
+        return;
+      }
       // Ctrl/Cmd+Z = undo; Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z = redo.
       var mod = ev.ctrlKey || ev.metaKey;
       if (mod && (ev.key === 'z' || ev.key === 'Z')) {
@@ -1364,13 +1398,156 @@
     var tag = '';
     if (customIds[ee.id]) tag = ' <span class="hr-pal-cust">custom</span>';
     else if (ee.vendor)   tag = ' <span class="hr-pal-vendor">' + esc(ee.vendor) + '</span>';
-    return '<div class="hr-palette-item" data-cid="' + esc(ee.id) + '" title="' +
-           esc(describeEntry(ee)) + '">' +
+    var qCount = paletteQueueCounts()[ee.id] || 0;
+    var qBadge = qCount ? '<span class="hr-pal-qbadge" title="Queued ×' + qCount +
+                          '">×' + qCount + '</span>' : '';
+    return '<div class="hr-palette-item' + (qCount ? ' hr-palette-item-queued' : '') +
+           '" data-cid="' + esc(ee.id) + '" title="' + esc(describeEntry(ee)) + '">' +
              '<span class="hr-pal-u">' + ee.u + 'U</span>' +
              '<span class="hr-pal-name">' + esc(ee.name) + tag + '</span>' +
              '<span class="hr-pal-watts">' + (ee.watts || 0) + 'W / $' +
                (ee.cost || 0).toLocaleString() + '</span>' +
+             qBadge +
            '</div>';
+  }
+
+  // ── UI6: shift-click palette queue ──────────────────────────────────
+  //
+  // Shift-click on a palette item appends to `ui.paletteQueue`. Repeated
+  // shift-clicks (same or different items) keep growing the queue. The
+  // next plain click on an empty rack slot drops the queue starting at
+  // that U, stacking upward (each device occupies the next contiguous
+  // U range). Partial fits drain only what landed; the rest stays
+  // queued for a subsequent drop. Escape clears the queue.
+
+  function paletteQueueCounts() {
+    var out = {};
+    if (!ui.paletteQueue) return out;
+    for (var i = 0; i < ui.paletteQueue.length; i++) {
+      var c = ui.paletteQueue[i].cid;
+      out[c] = (out[c] || 0) + 1;
+    }
+    return out;
+  }
+
+  function queuePaletteItem(cid) {
+    var entry = deps.data.getEntry(cid, state.customCatalog);
+    if (!entry) return;
+    ui.paletteQueue.push({ cid: cid, entry: entry });
+    renderPaletteQueue();
+    refreshQueueBadges();
+    toast('Queued ' + entry.name + ' (' + ui.paletteQueue.length +
+          ' in queue). Click a rack slot to drop.');
+  }
+
+  function clearPaletteQueue() {
+    if (!ui.paletteQueue.length) return;
+    ui.paletteQueue = [];
+    renderPaletteQueue();
+    refreshQueueBadges();
+  }
+
+  function removeOneFromQueue(cid) {
+    for (var i = ui.paletteQueue.length - 1; i >= 0; i--) {
+      if (ui.paletteQueue[i].cid === cid) {
+        ui.paletteQueue.splice(i, 1);
+        break;
+      }
+    }
+    renderPaletteQueue();
+    refreshQueueBadges();
+  }
+
+  function dropPaletteQueueAt(rackId, uStart) {
+    if (!ui.paletteQueue.length) return false;
+    var u = uStart;
+    var placed = 0;
+    var lastU = uStart;
+    while (placed < ui.paletteQueue.length) {
+      var q = ui.paletteQueue[placed];
+      var span = q.entry.u || 1;
+      var res = deps.room.placeDevice(state, rackId, u, q.entry);
+      if (!res.ok) break;
+      lastU = u;
+      u += span;
+      placed++;
+    }
+    var remaining = ui.paletteQueue.length - placed;
+    ui.paletteQueue = ui.paletteQueue.slice(placed);
+    if (placed > 0) {
+      select({ kind: 'device', rackId: rackId, uStart: lastU });
+      renderRack(); renderDetails(); mutated();
+    }
+    renderPaletteQueue();
+    refreshQueueBadges();
+    if (remaining > 0) {
+      toast('Placed ' + placed + '; ' + remaining + ' did not fit.');
+    } else {
+      toast('Placed ' + placed + ' from queue.');
+    }
+    return true;
+  }
+
+  function renderPaletteQueue() {
+    if (!els.palQueue) return;
+    var q = ui.paletteQueue;
+    if (!q.length) {
+      els.palQueue.hidden = true;
+      els.palQueue.innerHTML = '';
+      els.palette.classList.remove('hr-palette-queued');
+      return;
+    }
+    els.palQueue.hidden = false;
+    els.palette.classList.add('hr-palette-queued');
+    var counts = paletteQueueCounts();
+    var rows = '';
+    for (var cid in counts) {
+      if (!Object.prototype.hasOwnProperty.call(counts, cid)) continue;
+      var entry = deps.data.getEntry(cid, state.customCatalog);
+      var name = entry ? entry.name : cid;
+      var n = counts[cid];
+      rows += '<li class="hr-pal-queue-row">' +
+                '<span class="hr-pal-queue-name">' + esc(name) +
+                  (n > 1 ? ' ×' + n : '') + '</span>' +
+                '<button type="button" class="hr-pal-queue-remove" ' +
+                  'data-act="palqueue-remove" data-cid="' + esc(cid) +
+                  '" title="Remove one">−</button>' +
+              '</li>';
+    }
+    els.palQueue.innerHTML =
+      '<div class="hr-pal-queue-hd">' +
+        '<span class="hr-pal-queue-title">Queued ×' + q.length + '</span>' +
+        '<button type="button" class="hr-pal-queue-clear" ' +
+          'data-act="palqueue-clear" title="Clear queue (Esc)">Clear</button>' +
+      '</div>' +
+      '<div class="hr-pal-queue-hint">Click an empty rack slot to drop.</div>' +
+      '<ul class="hr-pal-queue-list">' + rows + '</ul>';
+  }
+
+  // Refresh just the per-item ×N badges without re-rendering the entire
+  // palette grid (preserves scroll position when queueing rapidly).
+  function refreshQueueBadges() {
+    if (!els.paletteGroups) return;
+    var counts = paletteQueueCounts();
+    var items = els.paletteGroups.querySelectorAll('.hr-palette-item');
+    for (var i = 0; i < items.length; i++) {
+      var cid = items[i].dataset.cid;
+      var n = counts[cid] || 0;
+      items[i].classList.toggle('hr-palette-item-queued', n > 0);
+      var badge = items[i].querySelector('.hr-pal-qbadge');
+      if (n > 0) {
+        if (badge) badge.textContent = '×' + n;
+        else {
+          badge = document.createElement('span');
+          badge.className = 'hr-pal-qbadge';
+          badge.title = 'Queued ×' + n;
+          badge.textContent = '×' + n;
+          items[i].appendChild(badge);
+        }
+      } else if (badge) {
+        badge.parentNode.removeChild(badge);
+      }
+    }
   }
 
   function sortPool(arr, key, dir) {
