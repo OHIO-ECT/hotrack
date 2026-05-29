@@ -2086,6 +2086,14 @@
     ctx.globalAlpha = 1;
   }
 
+  // N6: a rack is in error when its non-switch gear needs more switching
+  // than its switches supply (Σ demand > Σ switch capacity) - surfaced the
+  // same way as over-U / over-watts so the rack itself reads red.
+  function rackSwitchOver(r) {
+    var nb = deps.engine.rackNetBw(r, state);
+    return nb.demandRaw > nb.cap;
+  }
+
   function renderRacks() {
     var W = state.widthTiles, H = state.heightTiles, px = ui.cellPx;
     var html = '';
@@ -2094,7 +2102,7 @@
     for (var i = 0; i < state.racks.length; i++) {
       var r = state.racks[i];
       var s = deps.engine.summarizeRack(r, state);
-      var hasErr = s.overU || s.overWatts;
+      var hasErr = s.overU || s.overWatts || rackSwitchOver(r);
       var label = deps.room.labelFor(state, r);
       var coldSide = oppositeOf(r.orientation);
       var cls = 'hr-rack-tile' +
@@ -2862,7 +2870,7 @@
       s.uUsed + '/' + s.uMax + 'U  ·  ' +
       Math.round(s.watts) + '/' + s.maxWatts + ' W  ·  ' +
       Math.round(s.btu) + ' BTU  ·  $' + Math.round(s.cost).toLocaleString();
-    els.rackReadout.className = 'hr-readout' + ((s.overU || s.overWatts) ? ' hr-readout-bad' : '');
+    els.rackReadout.className = 'hr-readout' + ((s.overU || s.overWatts || rackSwitchOver(r)) ? ' hr-readout-bad' : '');
 
     var n = r.rackUnits || 48;
     // At zoom=1 the strip fits the pane width so it never scrolls side
