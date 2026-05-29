@@ -1379,6 +1379,17 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   pointer-events: none;
   z-index: 0;
 }
+/* UI9b: real vendor front art (images/faces/<id>-front.png) for allow-listed
+   devices. Shares the .hr-dev-face box, so the U/name/watts overlay (z-index:1)
+   stays on top. object-fit:fill mirrors the procedural SVG's
+   preserveAspectRatio="none" - it stretches to the rack-row box and scales with
+   ui.cellPx on zoom with no JS. The faint backdrop lets the category color show
+   through transparent corners so art + procedural devices read as one system. */
+.hr-dev-art {
+  object-fit: fill;
+  image-rendering: auto;
+  background: rgba(0, 0, 0, 0.12);
+}
 .hr-dev-u,
 .hr-dev-name,
 .hr-dev-watts,

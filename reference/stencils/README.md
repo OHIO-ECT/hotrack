@@ -1,10 +1,22 @@
 # Vendor Visio stencils (UI15 collection)
 
-Reference material for drawing the procedural device faces - see
-[../device-faces.md](../device-faces.md). Open the `.vss`/`.vssx` shapes in
-Visio (or a free viewer such as the Visio web app / LibreOffice Draw import)
-to read the real port / drive-bay / LED / outlet geometry, then encode it
-procedurally. **Do not** trace the bitmaps into the app.
+Source material for the device faces - see [../device-faces.md](../device-faces.md).
+As of 2026-05-29 the faces are **hybrid**: the maintainer-side tool
+[../../tools/extract-faces/](../../tools/extract-faces/) distills front-panel
+art from these stencils into `images/faces/<id>-front.png` (which DO ship),
+and devices with no usable stencil keep the procedural SVG faces.
+
+**Format reality (drives how each stencil is processed):**
+
+- **`.vssx` + embedded EMF (vector)** - Dell PowerEdge, NetApp, Lenovo,
+  Cisco Nexus, Juniper, Dell-EMC. Scriptable: the tool walks the OOXML rel
+  chain and LibreOffice rasterizes the EMF to PNG.
+- **`.vssx` + embedded PNG** - QNAP. Used directly.
+- **legacy binary `.vss` (OLE)** - HPE ProLiant + Scalable, Cisco Catalyst,
+  Pure, Eaton UPS + PowerDist. No XML to walk; hand-export the shape from
+  LibreOffice Draw, then run the tool's `-NormalizeOnly` mode.
+- **Dell-EMC.zip is a legacy CX4 / Data-Domain / NX4 stencil** - it has NO
+  PowerStore shape, so `dell-powerstore-500t` has no source and stays procedural.
 
 > **Why the binaries are gitignored.** The repo deploys WHOLESALE to a
 > public URL (see [../../CLAUDE.md](../../CLAUDE.md)), and these are vendor-
@@ -51,8 +63,14 @@ a generic EIA-310 19-inch rack-unit template is enough; the measurements in
 
 ## How this maps back to the code
 
-The distilled numbers (not these binaries) live in
-[../device-faces.md](../device-faces.md) §5 (catalog -> face-spec). That doc
-is what [src/ui.js](../../src/ui.js) `renderDeviceFace`,
-[src/threed.js](../../src/threed.js) `pushDeviceFace`, and the queued UI13 /
-UI14 build to.
+Two outputs come from these stencils:
+
+1. **Real front art** for allow-listed ids -> `images/faces/<id>-front.png`,
+   produced by [../../tools/extract-faces/](../../tools/extract-faces/) and
+   drawn by [src/ui.js](../../src/ui.js) `renderDeviceFace` (via the
+   `Hotrack.faces` allow-list).
+2. **Distilled numbers** (not these binaries) in
+   [../device-faces.md](../device-faces.md) §5 (catalog -> face-spec), which
+   [src/data.js](../../src/data.js) `faceSpec`, the procedural
+   `renderDeviceFace` fallback, [src/threed.js](../../src/threed.js)
+   `pushDeviceFace`, and the queued UI13 / UI14 build to.

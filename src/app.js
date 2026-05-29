@@ -31,7 +31,8 @@
       engine: NS.engine,
       encoding: NS.encoding,
       scenarios: NS.scenarios,
-      data: NS.data
+      data: NS.data,
+      faces: NS.faces
     });
 
     // roundtrip self-check (dev aid; warns in console on mismatch)

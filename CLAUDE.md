@@ -26,6 +26,17 @@ See [TODO.md](TODO.md) for the ranked feature backlog (Remaining / Deferred
 - **No image data in HTML/JS.** User explicitly asked. All image assets
   live in `images/`. Procedural SVG generated in JS is OK (the door
   symbol does this) because it scales with cell size and isn't an asset.
+- **Device faces are now HYBRID, not procedural-only** (user decision,
+  2026-05-29, reversing "faces stay procedural / no Visio bitmaps ship").
+  Catalog ids allow-listed in `src/faces.js` (`FRONT_ART`) render real vendor
+  front art `images/faces/<id>-front.png` in the 2D rack view; every other
+  device keeps its procedural SVG face. The PNGs are distilled from the
+  (committed) vendor Visio stencils by the maintainer-side tool
+  `tools/extract-faces/` (LibreOffice rasterizes the EMF/`.vssx` shapes) - they
+  are referenced via `<img src>`, so the "no image *data* in JS" rule still
+  holds. See [images/faces/ATTRIBUTION.md](images/faces/ATTRIBUTION.md) and
+  [tools/extract-faces/README.md](tools/extract-faces/README.md). 3D faces stay
+  procedural (deferred - texturing needs a UV/sampler path threed.js lacks).
 
 ## Module layout
 
@@ -35,6 +46,7 @@ Load order at end of `<body>` (each module IIFE attaches its slice to
 ```text
 lz-string.min.js                    # vendored from w:\ene
 src/data.js        Hotrack.data     # catalog + CSV loader + getEntry/mergeCatalog
+src/faces.js       Hotrack.faces    # FRONT_ART allow-list: ids that ship real art
 src/engine.js      Hotrack.engine   # pure: summarize, validate, heat field
 src/room.js        Hotrack.room     # state model + mutators
 src/encoding.js    Hotrack.encoding # LZ share-code (encode/decode/rehydrate)
@@ -262,8 +274,11 @@ Edge (not Chrome). Filter by URL substring because Edge spawns a
   `pushDeviceFace`/`faceSpec`, or the queued UI13 rear / UI14 cabling), read
   [reference/device-faces.md](reference/device-faces.md). It maps every
   catalog entry to its real front/rear layout (port counts, drive bays, PDU
-  receptacle strips, PSU inlets) so the faces stop guessing
-  (`guessPortCount`, `storageTB/6`). Reference only - no Visio bitmaps ship.
+  receptacle strips, PSU inlets) so the procedural faces stop guessing
+  (`guessPortCount`, `storageTB/6`). NOTE: faces are now hybrid - allow-listed
+  ids in `src/faces.js` ship real stencil art `images/faces/<id>-front.png`
+  (built by `tools/extract-faces/`); the doc + procedural faces remain the
+  fallback for everything else.
 
 ## Outstanding big-ticket work (also in TODO.md)
 

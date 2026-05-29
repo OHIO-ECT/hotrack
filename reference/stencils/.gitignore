@@ -1,10 +1,10 @@
-# Vendor Visio stencils (.vss/.vssx/.zip) collected per UI15 are REFERENCE
-# ONLY - distill the geometry into the procedural faces, never ship the art.
-# The repo deploys WHOLESALE to a public URL (see CLAUDE.md), so these vendor
-# binaries must NOT be committed/redistributed. This folder stays local;
-# only the markdown docs (this .gitignore, README.md, gated-unpublished.md)
-# are meant to be tracked.
-#*
+# Vendor Visio stencils (.vss/.vssx/.zip) collected per UI15 are reference for
+# the maintainer-side tool tools/extract-faces/, which distills front-panel art
+# from them into images/faces/<id>-front.png (those derived PNGs DO ship; see
+# images/faces/ATTRIBUTION.md). This pattern keeps NEW binaries from being added
+# by accident. The 13 already committed are kept on purpose (user decision,
+# 2026-05-29) - they are not part of the deployed static set.
+*
 !.gitignore
 !README.md
 !gated-unpublished.md

@@ -9,12 +9,17 @@ It distills the real port / drive-bay / LED / outlet layouts of the device
 classes in [files/catalog.csv](../files/catalog.csv) into numbers a
 renderer can lay out. It is **not** a place to ship vendor art.
 
-> **Asset rule (load-bearing).** Per [w:\tools\CLAUDE.md](../../CLAUDE.md)
-> and this project's [CLAUDE.md](../CLAUDE.md): no image data in HTML/JS,
-> image files only under `images/`. The Visio stencils in section 6 are
-> **reference for procedural geometry only** - read them, copy the layout,
-> never embed the bitmaps. Every face stays inline procedural SVG (2D) /
-> generated boxes (3D).
+> **Asset rule (UPDATED 2026-05-29 - faces are now hybrid).** Faces are no
+> longer procedural-only. Catalog ids allow-listed in
+> [src/faces.js](../src/faces.js) (`FRONT_ART`) ship **real front art**
+> distilled from the Visio stencils into `images/faces/<id>-front.png` by
+> [tools/extract-faces/](../tools/extract-faces/) (LibreOffice rasterizes the
+> EMF/`.vssx` shapes). Everything else - the default tier and the vendors with
+> no usable stencil - keeps the **procedural SVG (2D) / generated boxes (3D)**
+> faces this doc specs. Art is referenced via `<img src>` from `images/`, so
+> the "no image *data* in HTML/JS" rule still holds. 3D stays procedural
+> (deferred). This doc remains the build-to reference for the procedural
+> fallback and for the §3-5 numbers `data.faceSpec` uses.
 
 ---
 

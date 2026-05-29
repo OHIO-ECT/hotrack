@@ -53,7 +53,7 @@
   var palFilter = { q: '', sort: null, sortDir: 'asc', vendor: null };
 
   var changeListeners = [];
-  var deps = null;             // { room, engine, encoding, scenarios, data }
+  var deps = null;             // { room, engine, encoding, scenarios, data, faces }
 
   // ── element cache (populated on mount) ────────────────────────────────
 
@@ -3437,6 +3437,10 @@
 
   function renderDeviceFace(entry) {
     if (!entry) return '';
+    // Real vendor art (allow-listed in Hotrack.faces) wins over the
+    // procedural face; everything else falls through to the SVG below.
+    var art = deps.faces && deps.faces.frontArt(entry.id);
+    if (art) return artFace(art);
     var face = entry.face || defaultFaceFor(entry);
     if (!face) return '';
     var accent = vendorAccent(entry);
@@ -3454,6 +3458,15 @@
   function svgWrap(w, h, inner) {
     return '<svg class="hr-dev-face" viewBox="0 0 ' + w + ' ' + h +
            '" preserveAspectRatio="none" aria-hidden="true">' + inner + '</svg>';
+  }
+
+  // Real stencil-derived front art. `src` comes from the FRONT_ART allow-list
+  // (a fixed set of safe catalog ids), so no escaping is needed. Shares the
+  // .hr-dev-face box; CSS object-fit:fill mirrors the SVG's
+  // preserveAspectRatio="none" so it stretches to the rack row and tracks zoom.
+  function artFace(src) {
+    return '<img class="hr-dev-face hr-dev-art" src="' + src +
+           '" alt="" aria-hidden="true" draggable="false" loading="lazy">';
   }
 
   function serverFace(entry, accent) {
