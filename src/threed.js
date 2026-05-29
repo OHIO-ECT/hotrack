@@ -252,43 +252,52 @@
     return { pos: new Float32Array(P), nrm: new Float32Array(N), col: new Float32Array(C), alpha: A, count: count };
   }
 
-  // STATIC geometry, built once per open: floor + grid, walls + door, and
-  // every rack (frame + device front plates + faces). Layer overlays
-  // (heat/cooling/connections) are separate lazily-built meshes so toggling
-  // a layer never rebuilds this.
+  // STATIC geometry, built once per open. Returns SEPARATE meshes so the
+  // 3D9 camera-fade can drop occluding structure to 25% without rebuilding:
+  //   content - racks (frame + device plates + faces) + the door leaf/arc
+  //   floor   - dark base + tile grid
+  //   walls   - the four perimeter walls, one mesh each (n/s/e/w)
+  //   ceil    - overhead cable-tray beams
+  // Layer overlays (heat/cooling/connections) are separate lazily-built
+  // meshes so toggling a layer never rebuilds any of this.
   function buildStatic(st) {
-    var P = [], N = [], C = [];
+    var P = [], N = [], C = [];   // content (racks + door)
     var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
 
     // floor (dark base) + tile grid (match the 2D overhead grid)
-    pushBox(P,N,C, 0,-0.06,0, W,0,H, [0.10, 0.12, 0.13]);
+    var fP = [], fN = [], fC = [];
+    pushBox(fP,fN,fC, 0,-0.06,0, W,0,H, [0.10, 0.12, 0.13]);
     var GL = [0.22, 0.26, 0.29], gt = 0.012, gyy = 0.003;
-    for (var gx2 = 0; gx2 <= W; gx2++) pushFlatRect(P,N,C, gx2-gt, 0, gx2+gt, H, gyy, GL);
-    for (var gz2 = 0; gz2 <= H; gz2++) pushFlatRect(P,N,C, 0, gz2-gt, W, gz2+gt, gyy, GL);
+    for (var gx2 = 0; gx2 <= W; gx2++) pushFlatRect(fP,fN,fC, gx2-gt, 0, gx2+gt, H, gyy, GL);
+    for (var gz2 = 0; gz2 <= H; gz2++) pushFlatRect(fP,fN,fC, 0, gz2-gt, W, gz2+gt, gyy, GL);
 
-    // walls with a door gap
+    // walls with a door gap - each wall is its own mesh (fadeable per-side).
     var door = (NS.room.effectiveDoor ? NS.room.effectiveDoor(st) : (st.door || { wall:'s', pos:Math.floor(W/2) }));
     var wcol = [0.42,0.40,0.36];
-    function wallX(z0, z1) {  // north/south walls run along X; split around a door gap
-      var gap = (door.wall === 'n' && z0 < WALL_T) || (door.wall === 's' && z0 > H - WALL_T - 0.01);
-      if (gap) {
-        var p = door.pos;
-        if (p > 0)     pushBox(P,N,C, 0,0,z0, p,ceilH,z1, wcol);
-        if (p+1 < W)   pushBox(P,N,C, p+1,0,z0, W,ceilH,z1, wcol);
-      } else pushBox(P,N,C, 0,0,z0, W,ceilH,z1, wcol);
+    function wallX(z0, z1, isGapWall) {  // north/south walls run along X
+      var p = [], n = [], c = [];
+      if (isGapWall) {
+        var dp1 = door.pos;
+        if (dp1 > 0)   pushBox(p,n,c, 0,0,z0, dp1,ceilH,z1, wcol);
+        if (dp1+1 < W) pushBox(p,n,c, dp1+1,0,z0, W,ceilH,z1, wcol);
+      } else pushBox(p,n,c, 0,0,z0, W,ceilH,z1, wcol);
+      return meshArrays(p,n,c,1);
     }
-    function wallZ(x0, x1) {  // east/west walls run along Z
-      var gap = (door.wall === 'w' && x0 < WALL_T) || (door.wall === 'e' && x0 > W - WALL_T - 0.01);
-      if (gap) {
-        var p = door.pos;
-        if (p > 0)     pushBox(P,N,C, x0,0,0, x1,ceilH,p, wcol);
-        if (p+1 < H)   pushBox(P,N,C, x0,0,p+1, x1,ceilH,H, wcol);
-      } else pushBox(P,N,C, x0,0,0, x1,ceilH,H, wcol);
+    function wallZ(x0, x1, isGapWall) {  // east/west walls run along Z
+      var p = [], n = [], c = [];
+      if (isGapWall) {
+        var dp2 = door.pos;
+        if (dp2 > 0)   pushBox(p,n,c, x0,0,0, x1,ceilH,dp2, wcol);
+        if (dp2+1 < H) pushBox(p,n,c, x0,0,dp2+1, x1,ceilH,H, wcol);
+      } else pushBox(p,n,c, x0,0,0, x1,ceilH,H, wcol);
+      return meshArrays(p,n,c,1);
     }
-    wallX(0, WALL_T);             // north
-    wallX(H - WALL_T, H);         // south
-    wallZ(0, WALL_T);             // west
-    wallZ(W - WALL_T, W);         // east
+    var walls = {
+      n: wallX(0, WALL_T, door.wall === 'n'),
+      s: wallX(H - WALL_T, H, door.wall === 's'),
+      w: wallZ(0, WALL_T, door.wall === 'w'),
+      e: wallZ(W - WALL_T, W, door.wall === 'e')
+    };
 
     // door leaf swung 90 degrees into the room (hinged at one edge of the
     // opening) + a dotted quarter-circle swing arc on the floor.
@@ -365,9 +374,16 @@
     // Overhead structure: thin cable-tray / ceiling-grid beams running the
     // length of the room near ceiling height - reads as data-hall structure
     // without occluding the orbit-from-above view (no solid ceiling plane).
+    var cP = [], cN = [], cC = [];
     var beamCol = [0.19, 0.21, 0.23], byy = ceilH - 0.05, bt = 0.02;
-    for (var bx = 3; bx <= W - 2; bx += 5) pushBox(P,N,C, bx-bt, byy, 0.3, bx+bt, byy+bt, H-0.3, beamCol);
-    return meshArrays(P,N,C, 1);
+    for (var bx = 3; bx <= W - 2; bx += 5) pushBox(cP,cN,cC, bx-bt, byy, 0.3, bx+bt, byy+bt, H-0.3, beamCol);
+
+    return {
+      content: meshArrays(P,N,C, 1),
+      floor: meshArrays(fP,fN,fC, 1),
+      walls: walls,
+      ceil: meshArrays(cP,cN,cC, 1)
+    };
   }
 
   // HEAT overlay: a translucent smooth floor tint, built lazily on first
@@ -389,7 +405,14 @@
           var t = (tAt(cx-1,cz-1) + tAt(cx,cz-1) + tAt(cx-1,cz) + tAt(cx,cz)) / 4;
           var idx = cz*CW + cx;
           chot[idx] = t >= 0.012;
-          var w = (t < 0.02) ? 0 : Math.min(1, 0.12 + 0.88*t);
+          // Saturation weight toward the pure heat colour. The old curve
+          // (0.12 + 0.88*t) pre-darkened every corner toward the dark floor,
+          // and combined with the 0.6 mesh alpha the plume contributed only
+          // ~0.6*w of its colour - invisible on the dark 3D floor for any
+          // build short of a saturating one. Ramp much harder so the body
+          // reads like the 2D overlay's pure colour while the low-t edge
+          // still fades softly into the floor.
+          var w = (t < 0.02) ? 0 : Math.min(1, 0.2 + 1.8*t);
           var rgb = NS.engine.heatColorRGB(t);
           cc[idx] = [ FB[0] + (rgb.r/255 - FB[0])*w, FB[1] + (rgb.g/255 - FB[1])*w, FB[2] + (rgb.b/255 - FB[2])*w ];
         }
@@ -398,11 +421,13 @@
         for (var x = 0; x < W; x++) {
           var i0 = z*CW+x, i1 = z*CW+(x+1), i2 = (z+1)*CW+(x+1), i3 = (z+1)*CW+x;
           if (!(chot[i0] || chot[i1] || chot[i2] || chot[i3])) continue;   // fully-cold cell -> bare floor
-          pushHeatQuad(P,N,C, x, z, 0.006, cc[i0], cc[i1], cc[i2], cc[i3]);   // above the grid
+          pushHeatQuad(P,N,C, x, z, 0.012, cc[i0], cc[i1], cc[i2], cc[i3]);   // above the grid
         }
       }
     }
-    return meshArrays(P,N,C, 0.6);
+    // 0.82 (was 0.6): the plume needs to be near-opaque over the dark floor
+    // to read; the grid still ghosts through at the soft edges.
+    return meshArrays(P,N,C, 0.82);
   }
 
   // COOLING overlay (3D8): floor sources render as a perforated raised-floor
@@ -534,7 +559,7 @@
   // a subtly reflective hard floor while the rack sides stay matte.
   var FS = 'precision mediump float;' +
     'varying vec3 vN;varying vec3 vC;varying float vA;varying vec3 vW;' +
-    'uniform vec3 uLight;uniform vec3 uFill;uniform vec3 uEye;' +
+    'uniform vec3 uLight;uniform vec3 uFill;uniform vec3 uEye;uniform float uAlpha;' +
     'void main(){' +
       'vec3 N=normalize(vN);' +
       'float key=max(dot(N,uLight),0.0);' +
@@ -546,7 +571,7 @@
       'float up=smoothstep(0.55,0.95,N.y);' +
       'float spec=pow(max(dot(N,Hh),0.0),48.0)*up*0.30;' +
       'col+=vec3(spec);' +
-      'gl_FragColor=vec4(col,vA);' +
+      'gl_FragColor=vec4(col,vA*uAlpha);' +
     '}';
 
   function compile(gl, type, src) {
@@ -562,9 +587,12 @@
   var cam = null;
   var walkAabbs = [];   // rack footprint AABBs for walk-mode collision
   var locked = false;   // pointer-lock engaged (walk/fly mouse-look)
-  // Static mesh built once; overlay meshes built lazily on first toggle and
-  // cached, so toggling a layer just draws/hides a mesh (no full rebuild).
-  var staticMesh = null, heatMesh = null, coolMesh = null, connMesh = null;
+  // Static meshes built once (split for the 3D9 camera-fade: content +
+  // floor + four walls + ceiling beams are uploaded separately so render()
+  // can drop the occluding ones to 25% alpha). Overlay meshes build lazily
+  // on first toggle and cache, so toggling a layer never rebuilds.
+  var staticMesh = null, floorMesh = null, ceilMesh = null, wallMeshes = null;
+  var heatMesh = null, coolMesh = null, connMesh = null;
   var curState = null, heatField = null, showHeat = false, showCooling = false, showConn = false;
 
   function on(el, ev, fn, opts) { el.addEventListener(ev, fn, opts); listeners.push([el, ev, fn, opts]); }
@@ -618,7 +646,12 @@
     heatField = null;   // computed lazily when the heat layer is first shown
     heatMesh = coolMesh = connMesh = null;
 
-    staticMesh = makeMesh(buildStatic(st));   // built once
+    var sb = buildStatic(st);   // built once, as separable structure meshes
+    staticMesh = makeMesh(sb.content);
+    floorMesh  = makeMesh(sb.floor);
+    ceilMesh   = makeMesh(sb.ceil);
+    wallMeshes = { n: makeMesh(sb.walls.n), s: makeMesh(sb.walls.s),
+                   e: makeMesh(sb.walls.e), w: makeMesh(sb.walls.w) };
 
     // camera framed on the room (orbit default; walk/fly fields seeded so a
     // mode switch has sensible state even before the first move).
@@ -787,7 +820,7 @@
       cam.target = [e[0] + f[0] * D, e[1] + f[1] * D, e[2] + f[2] * D];
       cam.dist = D;
       var vy = Math.max(-1, Math.min(1, -f[1]));
-      cam.el = Math.max(0.05, Math.min(1.5, Math.asin(vy)));
+      cam.el = Math.max(-1.5, Math.min(1.5, Math.asin(vy)));
       cam.az = Math.atan2(-f[0], -f[2]);
     } else {
       // Coming from ORBIT: seed eye from the orbit vantage looking at the
@@ -838,11 +871,44 @@
     gl.uniform3f(gl.getUniformLocation(prog, 'uFill'), F[0]*lf, F[1]*lf, F[2]*lf);
     var e = eyePos();
     gl.uniform3f(gl.getUniformLocation(prog, 'uEye'), e[0], e[1], e[2]);
+    var uAlphaLoc = gl.getUniformLocation(prog, 'uAlpha');
+    function setA(a) { gl.uniform1f(uAlphaLoc, a); }
+
+    // 3D9: fade structure that sits between the eye and the racks. A wall is
+    // occluding when the eye is on its (outer) side of room centre; the floor
+    // occludes when the eye drops below it; the ceiling beams occlude when the
+    // eye rises above them. Faded pieces draw LAST (translucent over the
+    // opaque scene) so the cutaway blends correctly.
+    var ceilH = roomCeilH(curState), cxc = curState.widthTiles / 2, czc = curState.heightTiles / 2;
+    var FADE = 0.25;
+    var fW = e[0] < cxc, fE = e[0] > cxc, fN = e[2] < czc, fS = e[2] > czc;
+    var fFloor = e[1] < 0.05, fCeil = e[1] > ceilH;
+
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // opaque pass: content always; structure only where NOT faded
+    setA(1);
     drawMesh(staticMesh);
+    if (!fFloor) drawMesh(floorMesh);
+    if (!fCeil)  drawMesh(ceilMesh);
+    if (!fN) drawMesh(wallMeshes.n);
+    if (!fS) drawMesh(wallMeshes.s);
+    if (!fE) drawMesh(wallMeshes.e);
+    if (!fW) drawMesh(wallMeshes.w);
+    // overlays (cooling/conn opaque; heat carries its own 0.6 per-vertex alpha)
     if (showCooling) drawMesh(coolMesh);
     if (showConn) drawMesh(connMesh);
-    if (showHeat) drawMesh(heatMesh);   // translucent - draw last
+    if (showHeat) drawMesh(heatMesh);
+
+    // translucent pass: the occluding structure at 25% (drawn last)
+    setA(FADE);
+    if (fFloor) drawMesh(floorMesh);
+    if (fCeil)  drawMesh(ceilMesh);
+    if (fN) drawMesh(wallMeshes.n);
+    if (fS) drawMesh(wallMeshes.s);
+    if (fE) drawMesh(wallMeshes.e);
+    if (fW) drawMesh(wallMeshes.w);
+    setA(1);
   }
 
   function wireInput(canvas) {
@@ -866,7 +932,10 @@
         // left-drag pans the target across the view; right-drag rotates.
         if (drag.btn === 2) {
           cam.az -= dx * 0.008;
-          cam.el = Math.max(0.05, Math.min(1.5, cam.el + dy * 0.006));
+          // 3D9: allow negative elevation so the camera can drop below the
+          // data-center floor and look up into the racks (clamped just shy of
+          // straight down/up to avoid the lookAt up-vector flipping).
+          cam.el = Math.max(-1.5, Math.min(1.5, cam.el + dy * 0.006));
         } else {
           panOrbit(dx, dy);
         }
@@ -969,7 +1038,8 @@
     if (gl) for (var b = 0; b < buffers.length; b++) gl.deleteBuffer(buffers[b]);
     if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
     overlay = null; gl = null; prog = null; cam = null; loc = null;
-    staticMesh = heatMesh = coolMesh = connMesh = null;
+    staticMesh = floorMesh = ceilMesh = wallMeshes = null;
+    heatMesh = coolMesh = connMesh = null;
     walkAabbs = [];
     buffers = []; curState = null; heatField = null; showHeat = showCooling = showConn = false;
     document.documentElement.classList.remove('hr-3d-active');
