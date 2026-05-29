@@ -1075,7 +1075,7 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   fill: #cfe8f7; stroke: #08131a; stroke-width: 2.5px; paint-order: stroke;
 }
 .hr-link-label-over { fill: #ffd2d2; }
-.hr-uplink { pointer-events: auto; cursor: crosshair; }
+.hr-uplink { pointer-events: auto; cursor: grab; }
 .hr-uplink > rect {
   fill: #1f4f6b;
   stroke: #3aa6e3;
@@ -1087,12 +1087,11 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-cool-sel { filter: drop-shadow(0 0 4px var(--hr-accent)); }
 .hr-cool-sel > * { stroke: var(--hr-accent); stroke-width: 1.2; }
 .hr-uplink-sel > rect { stroke: var(--hr-accent); stroke-width: 2.5; }
-/* Link-making cursor: in the Connections layer the racks + ISP are link
-   endpoints, so they take a crosshair rather than the grab/pointer hand
-   (the hand reads as drag/pan/move). */
+/* Link-making cursor: in the Connections layer a rack is a link endpoint
+   (drag its OUT port), so it takes a crosshair rather than the hand. The
+   ISP is draggable-to-move (N7), so it keeps the grab hand instead. */
 .hr-conn-mode .hr-rack-tile,
-.hr-conn-mode .hr-rack-tile:active,
-.hr-conn-mode .hr-uplink { cursor: crosshair; }
+.hr-conn-mode .hr-rack-tile:active { cursor: crosshair; }
 /* Prospective ISP target highlight during a link draw. */
 .hr-uplink-linkend > rect { stroke: #fff; stroke-width: 2.5; }
 /* N7: ISP demarc boxes in the room plan view. A persistent overlay above
@@ -1101,7 +1100,11 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
    The container is pass-through; only the boxes themselves take clicks. */
 .hr-room-demarc { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .hr-conn-mode .hr-room-demarc { display: none; }
-.hr-demarc { position: absolute; pointer-events: auto; cursor: pointer; overflow: visible; }
+.hr-demarc { position: absolute; pointer-events: auto; cursor: grab; overflow: visible; }
+/* N7: while an ISP move is in flight the whole room shows the closed grab
+   hand (matches the room-pan cursor), reverting on drop. */
+.hr-room-view.hr-uplink-dragging,
+.hr-room-view.hr-uplink-dragging * { cursor: grabbing !important; }
 .hr-demarc > rect { fill: #1f4f6b; stroke: #3aa6e3; stroke-width: 1.5; }
 .hr-demarc:hover > rect { filter: brightness(1.15); }
 .hr-demarc-glyph { stroke: #e7ecc3; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }

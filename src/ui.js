@@ -362,11 +362,12 @@
       // N1: the Connections layer takes over all left-click interaction.
       if (ui.armed === 'connections') { handleConnPointerDown(ev); return; }
       var layer = currentLayer();
-      // N7: the ISP demarc box is visible + selectable on every non-conn
-      // layer. Click selects the uplink so its Gbps + monthly cost edit in
-      // the right pane - the SAME record the Connections layer wires up.
+      // N7: the ISP demarc box is visible + draggable on every non-conn
+      // layer. Left-click selects (Gbps + monthly cost edit in the right
+      // pane - the SAME record the Connections layer wires up); a drag moves
+      // it tile-to-tile via startUplinkDrag.
       var demEl = ev.target.closest('[data-demarc-id]');
-      if (demEl) { select({ kind: 'uplink', upId: demEl.dataset.demarcId }); return; }
+      if (demEl) { startUplinkDrag(demEl.dataset.demarcId, ev); return; }
       // N7: a click-armed ISP stamp drops an uplink on the clicked tile on
       // any non-conn layer (parity with the cooling stamp + the drag path).
       // The stamp stays armed so several can be dropped in a row.
@@ -2263,6 +2264,30 @@
     document.addEventListener('pointercancel', cancelDrag, { once: true });
   }
 
+  // N7: left-click drag to MOVE an ISP. Used by both the demarc box (rack /
+  // cooling layers) and the connections-layer uplink glyph. Selects on
+  // pointerdown (so a no-move click still selects + opens the edit pane);
+  // each move tile-snaps via room.moveUplink (which rejects out-of-bounds
+  // and tiles already holding another uplink, so the box never previews an
+  // illegal spot) and re-renders both overlays so any links follow live.
+  // origCell lets a pointercancel snap the box back.
+  function startUplinkDrag(upId, ev) {
+    var u = deps.room.findUplink(state, upId);
+    if (!u) return;
+    select({ kind: 'uplink', upId: upId });
+    ui.drag = {
+      kind: 'uplink',
+      upId: upId,
+      origCell: [u.gridCell[0], u.gridCell[1]],
+      startX: ev.clientX, startY: ev.clientY,
+      moved: false
+    };
+    if (els.roomView) els.roomView.classList.add('hr-uplink-dragging');   // closed grab hand
+    document.addEventListener('pointermove', onDragMove);
+    document.addEventListener('pointerup',   onDragEnd, { once: true });
+    document.addEventListener('pointercancel', cancelDrag, { once: true });
+  }
+
   // Context menu for an existing cool source: Convert, Delete. (Full
   // properties are edited in the right pane when the source is selected.)
   function showCoolSourceContextMenu(x, y, csId) {
@@ -2536,7 +2561,10 @@
     // accidentally repositions the port.
     if (portEl && portEl.dataset.port === 'out') { startPortDrag(portEl.dataset.portRack, 'out', 'link', ev); return; }
     if (portEl && portEl.dataset.port === 'in')  { startPortDrag(portEl.dataset.portRack, 'in', 'select', ev); return; }
-    if (upEl)   { select({ kind: 'uplink', upId: upEl.dataset.uplinkId }); return; }
+    // N7: left-click an ISP (box or its upload ring) → select, or drag to
+    // move it; the linked rack lines follow live. Receiving a link is
+    // unaffected (that gesture starts on a rack's OUT port, not the ISP).
+    if (upEl)   { startUplinkDrag(upEl.dataset.uplinkId, ev); return; }
     if (rackEl) { select({ kind: 'rack', rackId: rackEl.dataset.rackId }); return; }
     // Click a link line → select it (info shows in both lower panes).
     if (linkEl) {
@@ -4195,7 +4223,8 @@
     var dy = Math.abs(ev.clientY - ui.drag.startY);
     if (ui.drag.kind === 'rack' || ui.drag.kind === 'device' ||
         ui.drag.kind === 'door' || ui.drag.kind === 'coolSource' ||
-        ui.drag.kind === 'port' || ui.drag.kind === 'place') {
+        ui.drag.kind === 'port' || ui.drag.kind === 'place' ||
+        ui.drag.kind === 'uplink') {
       if (!ui.drag.moved && dx < 4 && dy < 4) return;  // click threshold
       ui.drag.moved = true;
       if (ui.drag.kind === 'place' && ui.drag.ghost) ui.drag.ghost.style.display = '';
@@ -4262,6 +4291,16 @@
       // Cooling/uplink drag from the palette: outline the target tile.
       var pcell = pointToCell(ev.clientX, ev.clientY);
       if (pcell) showPlacePreview(pcell.x, pcell.y);
+    } else if (ui.drag.kind === 'uplink') {
+      // N7: move an existing ISP. room.moveUplink only commits to a valid
+      // (in-bounds, unoccupied) tile, so the box snaps cleanly and never
+      // previews an illegal spot; re-render so the demarc box + any linked
+      // rack lines follow the cursor.
+      var ucell = pointToCell(ev.clientX, ev.clientY);
+      if (ucell) {
+        var umv = deps.room.moveUplink(state, ui.drag.upId, [ucell.x, ucell.y]);
+        if (umv.ok) renderConnections();
+      }
     } else if (ui.drag.kind === 'port') {
       // N5: behavior depends on the gesture. 'link' (left-drag from OUT)
       // tracks a link target; 'move' (right-click-hold) repositions the
@@ -4470,6 +4509,11 @@
         // click (no move) → select the cool source.
         select({ kind: 'coolSource', csId: d.csId });
       }
+    } else if (d.kind === 'uplink') {
+      // The move was already committed tile-by-tile in onDragMove via
+      // room.moveUplink; on drop just record it (undo + recompute). A bare
+      // click selected the ISP in startUplinkDrag, so no extra work there.
+      if (d.moved) mutated();
     } else if (d.kind === 'port') {
       if (!d.moved) {
         // No-move: select the port (info in both lower panes). A right-click
@@ -4497,7 +4541,18 @@
     finishDrag();
   }
 
-  function cancelDrag() { finishDrag(); }
+  function cancelDrag() {
+    // N7: a cancelled ISP move (pointercancel) snaps the box back to where
+    // the drag began - moveUplink committed intermediate tiles live, so undo
+    // out by restoring the captured origCell before the generic cleanup.
+    if (ui.drag && ui.drag.kind === 'uplink' && ui.drag.moved && ui.drag.origCell) {
+      var u = deps.room.findUplink(state, ui.drag.upId);
+      if (u) u.gridCell = [ui.drag.origCell[0], ui.drag.origCell[1]];
+    }
+    var wasUplink = !!(ui.drag && ui.drag.kind === 'uplink');
+    finishDrag();
+    if (wasUplink) renderConnections();
+  }
 
   function finishDrag() {
     var wasLink = !!(ui.drag && ui.drag.kind === 'port');
@@ -4506,6 +4561,7 @@
     }
     ui.drag = null;
     document.removeEventListener('pointermove', onDragMove);
+    if (els.roomView) els.roomView.classList.remove('hr-uplink-dragging');   // restore grab/idle cursor
     clearHighlights();
     // Drop the in-flight draft line + port highlights.
     if (wasLink) renderConnections();
