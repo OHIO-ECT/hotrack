@@ -106,6 +106,7 @@
     watts += coolWatts;
     return {
       watts: watts, btu: btu,
+      powerCost: powerCost(watts),    // E9: escalating electricity opex (recurring; not in capex budget)
       bwUpBps: bwUp, bwDownBps: bwDn,
       vmCapacity: vm, gpuCount: gpu, storageTB: storage,
       cost: cost, equipCost: equipCost, coolCost: coolCost,
@@ -542,6 +543,38 @@
     return roomAreaSqFt(room) * COOL_REF_PER_SQFT * (dT / COOL_REF_DELTA_F);
   }
 
+  // E9: progressive electricity pricing. The marginal $/kWh RISES in bands of
+  // power draw, so heavier builds pay more for each additional kW - the
+  // teaching point that over-provisioning power isn't linear (the last racks
+  // cost the most to run). Energy = power x hours; this is opex (recurring),
+  // kept separate from the capex budget. `totalWatts` should be the whole-room
+  // draw (equipment + cooling fans), i.e. summarizeRoom().watts.
+  var POWER_HOURS_PER_MO = 730;        // ~hours in an average month (24 x 365 / 12)
+  var POWER_TIERS = [                  // marginal $/kWh per band of room draw
+    { uptoKw: 5,        usdPerKwh: 0.10 },
+    { uptoKw: 15,       usdPerKwh: 0.14 },
+    { uptoKw: 30,       usdPerKwh: 0.19 },
+    { uptoKw: Infinity, usdPerKwh: 0.25 }
+  ];
+  function powerCost(totalWatts) {
+    var kw = Math.max(0, (totalWatts || 0) / 1000);
+    var prevTop = 0, monthlyKwhCost = 0, marginal = POWER_TIERS[0].usdPerKwh;
+    for (var i = 0; i < POWER_TIERS.length; i++) {
+      var t = POWER_TIERS[i];
+      var bandKw = Math.min(kw, t.uptoKw) - prevTop;
+      if (bandKw > 0) { monthlyKwhCost += bandKw * POWER_HOURS_PER_MO * t.usdPerKwh; marginal = t.usdPerKwh; }
+      prevTop = t.uptoKw;
+      if (kw <= t.uptoKw) break;
+    }
+    return {
+      kw: kw,
+      usdPerMonth: monthlyKwhCost,
+      usdPerYear: monthlyKwhCost * 12,
+      marginalUsdPerKwh: marginal,                         // rate the NEXT kW pays
+      blendedUsdPerKwh: kw > 0 ? monthlyKwhCost / (kw * POWER_HOURS_PER_MO) : 0
+    };
+  }
+
   // Teaching estimate of average room temperature. Baseline is the
   // room's desired temp (what the baseline cooling is paid to hold);
   // the room rises 10°F for every 1.0 ratio of equipment heat to
@@ -703,6 +736,7 @@
     coolSourceBtu: coolSourceBtu,
     totalCoolBtu: totalCoolBtu,
     baseCoolCost: baseCoolCost,
+    powerCost: powerCost,
     roomAreaSqFt: roomAreaSqFt,
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,

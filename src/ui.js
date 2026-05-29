@@ -2585,6 +2585,16 @@
     if (s.vmCapacity) line2.push(s.vmCapacity + ' VM');
     if (s.gpuCount)   line2.push(s.gpuCount + ' GPU');
     if (s.storageTB)  line2.push(s.storageTB + ' TB');
+    // E9: recurring electricity opex at a progressive rate (climbs - and
+    // accelerates - as draw crosses tier breakpoints). Separate from the
+    // capex cost token; tooltip shows the marginal rate + yearly figure.
+    if (s.powerCost && s.powerCost.usdPerMonth > 0) {
+      var pc = s.powerCost;
+      line2.push('<span class="hr-power-cost" title="Electricity at a progressive rate - the marginal ' +
+        '$' + pc.marginalUsdPerKwh.toFixed(2) + '/kWh climbs as you draw more power. ' +
+        '≈ $' + Math.round(pc.usdPerYear).toLocaleString() + '/yr">' +
+        '⚡ $' + Math.round(pc.usdPerMonth).toLocaleString() + '/mo</span>');
+    }
     // Room temperature estimate replaces the uplink readout. Always
     // shown; F / C.
     var temp = deps.engine.estimateRoomTemp(state, state);

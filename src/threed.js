@@ -684,6 +684,62 @@
   }
   function stopConnAnim() { if (connAnim.raf) { cancelAnimationFrame(connAnim.raf); connAnim.raf = 0; } }
 
+  // Turn an overlay layer (heat/cooling/conn) on or off: flip the flag, build
+  // its cached mesh on first enable, run/stop the conn pulse loop, and sync the
+  // matching toolbar button. Shared by the toggle click handler and the 3D11
+  // view-restore so both stay in step.
+  function setOverlay(k, on) {
+    if (k === 'heat') {
+      showHeat = on;
+      if (on && !heatMesh) {
+        if (!heatField) heatField = (NS.engine && NS.engine.computeHeatField) ? NS.engine.computeHeatField(curState, curState) : null;
+        heatMesh = makeMesh(buildHeat(curState, heatField));
+      }
+    } else if (k === 'cooling') {
+      showCooling = on;
+      if (on && !coolMesh) coolMesh = makeMesh(buildCooling(curState));
+    } else {
+      showConn = on;
+      if (on && !connMesh) connMesh = makeMesh(buildConn(curState));
+      if (on) startConnAnim(); else stopConnAnim();   // 3D10 pulse loop
+    }
+    var btn = overlay && overlay.querySelector('.hr-3d-toggle[data-3d="' + k + '"]');
+    if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  }
+
+  // 3D11: capture the live camera + overlay toggles before teardown.
+  function snapshotView() {
+    if (!cam) return;
+    lastView = {
+      cam: { mode: cam.mode, az: cam.az, el: cam.el, dist: cam.dist,
+             target: cam.target.slice(), eye: cam.eye.slice(), yaw: cam.yaw, pitch: cam.pitch },
+      showHeat: showHeat, showCooling: showCooling, showConn: showConn
+    };
+  }
+
+  // 3D11: reapply a saved snapshot to a freshly-opened view. The camera is
+  // clamped into the (possibly resized) room so a stale vantage can't strand
+  // the user off-scene; the overlays rebuild via setOverlay (which re-marks
+  // the toolbar + restarts the pulse loop).
+  function applyLastView(st) {
+    if (!lastView) return;
+    var v = lastView, W = st.widthTiles, H = st.heightTiles, ch = roomCeilH(st);
+    if (v.cam && cam) {
+      cam.mode = v.cam.mode;
+      cam.az = v.cam.az; cam.el = v.cam.el; cam.yaw = v.cam.yaw; cam.pitch = v.cam.pitch;
+      cam.dist = Math.max(0.6, Math.min(200, v.cam.dist));
+      cam.target = [ Math.max(0, Math.min(W, v.cam.target[0])),
+                     Math.max(0, Math.min(ch, v.cam.target[1])),
+                     Math.max(0, Math.min(H, v.cam.target[2])) ];
+      cam.eye = [ Math.max(-1, Math.min(W + 1, v.cam.eye[0])),
+                  Math.max(0.1, Math.min(ch - 0.1, v.cam.eye[1])),
+                  Math.max(-1, Math.min(H + 1, v.cam.eye[2])) ];
+    }
+    if (v.showCooling) setOverlay('cooling', true);
+    if (v.showConn)    setOverlay('conn', true);
+    if (v.showHeat)    setOverlay('heat', true);
+  }
+
   // ── GL plumbing ───────────────────────────────────────────────────────
   // World position rides through to the fragment shader so we can compute a
   // view-dependent specular sheen (uEye) for the data-hall lighting model.
@@ -740,6 +796,10 @@
   // Connections is on (and a build actually has wired links).
   var connPaths = null, connBeads = null, connBeadMesh = null;
   var connAnim = { raf: 0 };
+  // 3D11: snapshot of the camera + overlay toggles from the previous 3D
+  // session, restored on the next open() so switching 2D<->3D is seamless.
+  // Session-scoped (survives close/open within the page; not persisted).
+  var lastView = null;
   var curState = null, heatField = null, showHeat = false, showCooling = false, showConn = false;
 
   function on(el, ev, fn, opts) { el.addEventListener(ev, fn, opts); listeners.push([el, ev, fn, opts]); }
@@ -814,27 +874,15 @@
     var toggles = overlay.querySelectorAll('.hr-3d-toggle');
     for (var ti = 0; ti < toggles.length; ti++) {
       on(toggles[ti], 'click', function () {
-        var k = this.getAttribute('data-3d'), nowOn;
-        if (k === 'heat') {
-          showHeat = !showHeat; nowOn = showHeat;
-          if (showHeat && !heatMesh) {
-            if (!heatField) heatField = (NS.engine && NS.engine.computeHeatField) ? NS.engine.computeHeatField(curState, curState) : null;
-            heatMesh = makeMesh(buildHeat(curState, heatField));
-          }
-        } else if (k === 'cooling') {
-          showCooling = !showCooling; nowOn = showCooling;
-          if (showCooling && !coolMesh) coolMesh = makeMesh(buildCooling(curState));
-        } else {
-          showConn = !showConn; nowOn = showConn;
-          if (showConn && !connMesh) connMesh = makeMesh(buildConn(curState));
-          if (showConn) startConnAnim();   // 3D10: pulse beads run only while Connections is on
-          else stopConnAnim();
-        }
-        this.classList.toggle('on', nowOn);
-        this.setAttribute('aria-pressed', nowOn ? 'true' : 'false');
+        var k = this.getAttribute('data-3d');
+        var cur = (k === 'heat') ? showHeat : (k === 'cooling') ? showCooling : showConn;
+        setOverlay(k, !cur);
         render();   // just draw/hide the cached overlay - no rebuild
       });
     }
+    // 3D11: re-enter where we left off - restore the camera vantage + which
+    // overlays were on, so 2D-edit / 3D-look round-trips don't reset the view.
+    applyLastView(st);
     resize();
     on(window, 'resize', resize);
     render();
@@ -1197,6 +1245,7 @@
   }
 
   function close() {
+    snapshotView();   // 3D11: remember camera + overlay toggles for the next open()
     if (document.pointerLockElement && document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
     locked = false;
     stopConnAnim();   // 3D10: kill the pulse loop so it can't fire after teardown

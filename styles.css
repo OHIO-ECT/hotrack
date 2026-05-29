@@ -832,6 +832,9 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
    cooling (cyan). */
 .hr-cost-equip { color: var(--hr-accent); font-weight: 600; }
 .hr-cost-cool  { color: #3aa6e3; font-weight: 600; }
+/* E9: recurring electricity opex token (marigold), distinct from the
+   capex equipment/cooling colors above. */
+.hr-power-cost { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
 /* Armed-mode prompt sits on its own line beneath the readout, kept
    right-aligned so the two readout lines + the armed prompt read as a
    single right-justified block in the top toolbar. */
