@@ -82,8 +82,9 @@
     if (state.uplinks && state.uplinks.length) {
       out.up = state.uplinks.map(function (u) {
         var o = { g: [u.gridCell[0] | 0, u.gridCell[1] | 0], m: u.maxBps };
-        if (u.cost)  o.co = u.cost | 0;     // omit free (default-tool) uplinks
-        if (u.watts) o.w  = u.watts | 0;
+        if (u.cost)   o.co = u.cost | 0;     // omit free (default-tool) uplinks
+        if (u.watts)  o.w  = u.watts | 0;
+        if (u.costMo) o.cm = u.costMo | 0;   // N7: monthly ISP fee (opex)
         return o;
       });
     }
@@ -257,7 +258,8 @@
           gridCell: [uo.g[0] | 0, uo.g[1] | 0],
           maxBps: +uo.m,
           cost:  uo.co | 0,
-          watts: uo.w  | 0
+          watts: uo.w  | 0,
+          costMo: uo.cm | 0
         });
       }
     }

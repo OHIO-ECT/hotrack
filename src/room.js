@@ -588,7 +588,10 @@
   // tree, summing at every hop; a rack's OUT link is capped by that
   // rack's switch (uplink) capacity, the ISP by its own max Gbps.
 
-  var UPLINK_DEFAULTS = { maxBps: 1e11, cost: 0, watts: 0 };   // 100 Gbps ISP
+  // costMo = recurring monthly ISP service fee (opex). Kept separate from
+  // `cost` (one-time capex) so the engine can surface it without polluting
+  // the capex budget (mirrors E9's electricity opex).
+  var UPLINK_DEFAULTS = { maxBps: 1e11, cost: 0, watts: 0, costMo: 0 };   // 100 Gbps ISP
 
   function createUplink(opts) {
     opts = opts || {};
@@ -597,7 +600,8 @@
       gridCell: opts.gridCell ? [opts.gridCell[0] | 0, opts.gridCell[1] | 0] : [0, 0],
       maxBps:       (opts.maxBps != null)       ? +opts.maxBps       : UPLINK_DEFAULTS.maxBps,
       cost:         (opts.cost  != null)        ? (opts.cost  | 0)   : UPLINK_DEFAULTS.cost,
-      watts:        (opts.watts != null)        ? (opts.watts | 0)   : UPLINK_DEFAULTS.watts
+      watts:        (opts.watts != null)        ? (opts.watts | 0)   : UPLINK_DEFAULTS.watts,
+      costMo:       (opts.costMo != null)       ? (opts.costMo | 0)  : UPLINK_DEFAULTS.costMo
     };
   }
 
@@ -621,7 +625,7 @@
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     if (uplinkCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
-    var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, cost: opts && opts.cost, watts: opts && opts.watts });
+    var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, cost: opts && opts.cost, watts: opts && opts.watts, costMo: opts && opts.costMo });
     if (!room.uplinks) room.uplinks = [];
     room.uplinks.push(u);
     return { ok: true, uplink: u };
@@ -658,6 +662,7 @@
     if (patch.maxBps != null) u.maxBps = Math.max(0, +patch.maxBps);
     if (patch.cost != null)   u.cost = Math.max(0, patch.cost | 0);
     if (patch.watts != null)  u.watts = Math.max(0, patch.watts | 0);
+    if (patch.costMo != null) u.costMo = Math.max(0, patch.costMo | 0);
     return { ok: true };
   }
 

@@ -26,10 +26,10 @@ default,cool-oh-compact,Compact Ceiling Diffuser,overhead,cooling,0,1800,200,0,0
 default,cool-oh-std,Standard Ceiling Diffuser,overhead,cooling,0,3000,300,0,0,cooling,,,,,,,,600,65
 default,cool-oh-hicap,High-Capacity Ceiling Diffuser,overhead,cooling,0,4800,450,0,0,cooling,,,,,,,,1000,64
 default,cool-oh-inrow,In-Row Overhead Cooler,overhead,cooling,0,8500,700,0,0,cooling,,,,,,,,1600,62
-default,uplink-10g,10G Uplink,connections,uplink,0,1200,30,1e10,1e10,network|uplink,,,,,,,
-default,uplink-40g,40G Uplink,connections,uplink,0,3500,60,4e10,4e10,network|uplink,,,,,,,
-default,uplink-100g,100G Uplink,connections,uplink,0,7500,90,1e11,1e11,network|uplink,,,,,,,
-default,uplink-400g,400G Uplink,connections,uplink,0,22000,160,4e11,4e11,network|uplink,,,,,,,
+default,uplink-10g,10G Uplink,rack|connections,uplink,0,1200,30,1e10,1e10,network|uplink,,,,,,,
+default,uplink-40g,40G Uplink,rack|connections,uplink,0,3500,60,4e10,4e10,network|uplink,,,,,,,
+default,uplink-100g,100G Uplink,rack|connections,uplink,0,7500,90,1e11,1e11,network|uplink,,,,,,,
+default,uplink-400g,400G Uplink,rack|connections,uplink,0,22000,160,4e11,4e11,network|uplink,,,,,,,
 extended,dell-poweredge-r650,Dell PowerEdge R650,rack,server,1,7800,480,2.5e10,2.5e10,compute|vm|db,28,,,,,Dell,R650
 extended,dell-poweredge-r660,Dell PowerEdge R660,rack,server,1,9400,560,2.5e10,2.5e10,compute|vm|db,36,,,,,Dell,R660
 extended,hpe-proliant-dl360-gen11,HPE ProLiant DL360 Gen11,rack,server,1,8200,500,2.5e10,2.5e10,compute|vm|db,32,,,,,HPE,DL360 Gen11

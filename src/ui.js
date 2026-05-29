@@ -251,6 +251,7 @@
             '<div id="hr-room-walls" class="hr-room-walls" aria-hidden="true"></div>' +
             '<div id="hr-room-cool-overhead" class="hr-room-cool hr-room-cool-overhead" aria-hidden="true"></div>' +
             '<div id="hr-room-conn" class="hr-room-conn" aria-hidden="true"></div>' +
+            '<div id="hr-room-demarc" class="hr-room-demarc" aria-hidden="true"></div>' +
           '</div>' +
         '</div>' +
         '<div id="hr-toasts" class="hr-toasts" aria-live="polite"></div>' +
@@ -302,6 +303,7 @@
     els.roomCoolFloor = $('hr-room-cool-floor');
     els.roomCoolOver  = $('hr-room-cool-overhead');
     els.roomConn      = $('hr-room-conn');
+    els.roomDemarc    = $('hr-room-demarc');
     els.roomRacks     = $('hr-room-racks');
     els.roomReadout   = $('hr-room-readout');
     els.roomArmed     = $('hr-room-armed');
@@ -360,6 +362,25 @@
       // N1: the Connections layer takes over all left-click interaction.
       if (ui.armed === 'connections') { handleConnPointerDown(ev); return; }
       var layer = currentLayer();
+      // N7: the ISP demarc box is visible + selectable on every non-conn
+      // layer. Click selects the uplink so its Gbps + monthly cost edit in
+      // the right pane - the SAME record the Connections layer wires up.
+      var demEl = ev.target.closest('[data-demarc-id]');
+      if (demEl) { select({ kind: 'uplink', upId: demEl.dataset.demarcId }); return; }
+      // N7: a click-armed ISP stamp drops an uplink on the clicked tile on
+      // any non-conn layer (parity with the cooling stamp + the drag path).
+      // The stamp stays armed so several can be dropped in a row.
+      var armedUp = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
+      if (armedUp && armedUp.category === 'uplink') {
+        var upcell = pointToCell(ev.clientX, ev.clientY);
+        if (upcell) {
+          var upres = deps.room.addUplink(state, [upcell.x, upcell.y],
+            { maxBps: armedUp.bwUpBps, cost: armedUp.cost, watts: armedUp.watts });
+          if (upres.ok) { select({ kind: 'uplink', upId: upres.uplink.id }); mutated(); }
+          else toast(upres.reason === 'occupied' ? 'An uplink is already here.' : 'Out of bounds.');
+        }
+        return;
+      }
       // Each layer only interacts with its own objects (racks + the door
       // belong to the Rack layer; cool sources to their cooling layer).
       if (layer === 'rack') {
@@ -433,6 +454,17 @@
     // the right pane. Each object is only reachable on its own layer.
     els.room.addEventListener('contextmenu', function (ev) {
       var layer = currentLayer();
+      // N7: ISP demarc box right-click → select + Delete, on any non-conn
+      // layer (the Connections layer handles uplinks via its own branch).
+      if (layer !== 'connections') {
+        var dem = ev.target.closest('[data-demarc-id]');
+        if (dem) {
+          ev.preventDefault();
+          select({ kind: 'uplink', upId: dem.dataset.demarcId });
+          showUplinkContextMenu(ev.clientX, ev.clientY, dem.dataset.demarcId);
+          return;
+        }
+      }
       if (layer === 'connections') {
         var up = ev.target.closest('[data-uplink-id]');
         if (up) {
@@ -509,10 +541,10 @@
       var item = ev.target.closest('.hr-palette-item');
       if (!item) return;
       var cid = item.dataset.cid;
-      // Non-rack gear (cooling/uplink) stamps onto the room layer, not a
+      // Room-stamp gear (cooling/uplink) drops onto the room layer, not a
       // rack slot. A plain click still arms it as a stamp; a drag drops
       // one directly on the tile under the cursor (parity with rack gear).
-      if (!isRackEntry(cid)) {
+      if (isRoomStamp(cid)) {
         ev.preventDefault();
         startPlaceDrag(cid, ev);
         return;
@@ -1503,11 +1535,16 @@
     return (e && e.layers && e.layers.length) ? e.layers : ['rack'];
   }
 
-  // True when the entry belongs on the rack layer (the default). Cooling
-  // and uplink gear return false - they stamp onto the room, not a rack.
-  function isRackEntry(cid) {
-    var e = deps.data.getEntry(cid, state.customCatalog);
-    return entryLayers(e).indexOf('rack') >= 0;
+  // True when an entry is a room-STAMP object (cooling diffuser or ISP
+  // uplink): it drops onto a room tile, not into a rack slot. This is keyed
+  // off CATEGORY, not the `layers` tags - an uplink is now also tagged
+  // `rack` so it shows in the rack-view palette (N7), but it must still
+  // stamp onto the floor, so the stamp-vs-slot decision can't use layers.
+  function isRoomStampEntry(e) {
+    return !!e && (e.category === 'uplink' || e.category === 'cooling');
+  }
+  function isRoomStamp(cid) {
+    return isRoomStampEntry(deps.data.getEntry(cid, state.customCatalog));
   }
 
   // Arm a cooling/uplink catalog variant as the active stamp. The room
@@ -1611,9 +1648,11 @@
     var qBadge = qCount ? '<span class="hr-pal-qbadge" title="Queued ×' + qCount +
                           '">×' + qCount + '</span>' : '';
     var activeCls = (ui.placeEntry === ee.id) ? ' hr-palette-item-active' : '';
-    // U-height only applies to rack-mounted gear; cooling/uplink items
-    // (non-rack layers) have no U, so drop the "0U" badge for them.
-    var uSpan = (entryLayers(ee).indexOf('rack') >= 0) ? '<span class="hr-pal-u">' + ee.u + 'U</span>' : '';
+    // U-height only applies to rack-mounted gear; cooling/uplink items have
+    // no U, so drop the "0U" badge for them even though an uplink is now
+    // tagged `rack` (N7) so it appears in the rack-view palette.
+    var uSpan = (entryLayers(ee).indexOf('rack') >= 0 && !isRoomStampEntry(ee)) ?
+      '<span class="hr-pal-u">' + ee.u + 'U</span>' : '';
     return '<div class="hr-palette-item' + (qCount ? ' hr-palette-item-queued' : '') + activeCls +
            '" data-cid="' + esc(ee.id) + '" title="' + esc(describeEntry(ee)) + '">' +
              uSpan +
@@ -2425,6 +2464,45 @@
 
     svg += labels + '</svg>';     // labels last so they sit above lines/ports
     els.roomConn.innerHTML = svg;
+    renderDemarcs();              // N7: keep the plan-view demarc boxes in sync
+  }
+
+  // N7: ISP "demarc" boxes - a small box per uplink in the room plan view,
+  // mirroring the 3D demarcation box. Lives in a persistent overlay that
+  // shows on every layer EXCEPT Connections (where renderConnections draws
+  // the richer uplink glyph + ports + links). Selectable on the rack /
+  // cooling layers so its Gbps + monthly cost can be edited from anywhere;
+  // the box always reflects the SAME room.uplinks record the Connections
+  // layer edits. Rendered from renderConnections so every uplink mutation
+  // refreshes both overlays.
+  function renderDemarcs() {
+    if (!els.roomDemarc) return;
+    var ups = state.uplinks || [];
+    var px = ui.cellPx;
+    var inset = Math.max(2, Math.floor(px * 0.18));
+    var g = Math.max(8, px - inset * 2);
+    var html = '';
+    for (var i = 0; i < ups.length; i++) {
+      var u = ups[i];
+      var x = u.gridCell[0] * px + inset, y = u.gridCell[1] * px + inset;
+      var sel = (ui.selection.kind === 'uplink' && ui.selection.upId === u.id) ? ' hr-demarc-sel' : '';
+      var gb = (u.maxBps || 0) / 1e9;
+      var gbTxt = gb > 0 ? ((Math.round(gb * 10) / 10).toString().replace(/\.0$/, '') + ' Gbps') : '0';
+      var title = uplinkLabel(u.id) + ' (ISP demarc) - ' + gbTxt +
+                  (u.costMo ? ' - $' + (u.costMo | 0).toLocaleString() + '/mo' : '');
+      html += '<svg class="hr-demarc' + sel + '" data-demarc-id="' + esc(u.id) +
+              '" role="button" tabindex="0" title="' + esc(title) + '" ' +
+              'style="left:' + x + 'px;top:' + y + 'px;width:' + g + 'px;height:' + g + 'px" ' +
+              'viewBox="0 0 ' + g + ' ' + g + '">' +
+                '<rect x="0.5" y="0.5" width="' + (g - 1) + '" height="' + (g - 1) + '" rx="2"/>' +
+                '<path d="M ' + (g * 0.32) + ' ' + (g * 0.68) + ' L ' + (g * 0.32) + ' ' + (g * 0.32) +
+                  ' M ' + (g * 0.22) + ' ' + (g * 0.42) + ' L ' + (g * 0.32) + ' ' + (g * 0.30) + ' L ' + (g * 0.42) + ' ' + (g * 0.42) +
+                  ' M ' + (g * 0.68) + ' ' + (g * 0.32) + ' L ' + (g * 0.68) + ' ' + (g * 0.68) +
+                  ' M ' + (g * 0.58) + ' ' + (g * 0.58) + ' L ' + (g * 0.68) + ' ' + (g * 0.70) + ' L ' + (g * 0.78) + ' ' + (g * 0.58) +
+                  '" class="hr-demarc-glyph" fill="none"/>' +
+              '</svg>';
+    }
+    els.roomDemarc.innerHTML = html;
   }
 
   function handleConnPointerDown(ev) {
@@ -2594,6 +2672,13 @@
         '$' + pc.marginalUsdPerKwh.toFixed(2) + '/kWh climbs as you draw more power. ' +
         '≈ $' + Math.round(pc.usdPerYear).toLocaleString() + '/yr">' +
         '⚡ $' + Math.round(pc.usdPerMonth).toLocaleString() + '/mo</span>');
+    }
+    // N7: recurring ISP service fee (opex), summed across every uplink's
+    // monthly cost. Surfaced separately from capex, beside the power opex.
+    if (s.ispCostMo > 0) {
+      line2.push('<span class="hr-isp-cost" title="ISP service - recurring monthly fee across all uplinks. ' +
+        '≈ $' + Math.round(s.ispCostMo * 12).toLocaleString() + '/yr">' +
+        '🌐 $' + Math.round(s.ispCostMo).toLocaleString() + '/mo</span>');
     }
     // Room temperature estimate replaces the uplink readout. Always
     // shown; F / C.
@@ -3008,10 +3093,11 @@
     els.rackReadout.className = 'hr-readout';
     els.rackElev.innerHTML =
       '<div class="hr-edit-pane">' +
-        '<label class="hr-field"><b>ISP Max Gbps</b><input type="number" min="0" step="1" data-edit-up="maxGbps" value="' + ((u.maxBps || 0) / 1e9) + '"></label>' +
-        '<label class="hr-field"><b>Intra-rack % (all racks)</b><input type="number" min="0" max="100" step="5" data-edit-room="intraPct" value="' + Math.round((state.intraRackPct != null ? state.intraRackPct : 0.5) * 100) + '"></label>' +
-        '<label class="hr-field"><b>Cost $</b><input type="number" min="0" step="100" data-edit-up="cost" value="' + (u.cost || 0) + '"></label>' +
+        '<label class="hr-field"><b>Network Gbps</b><input type="number" min="0" step="1" data-edit-up="maxGbps" value="' + ((u.maxBps || 0) / 1e9) + '"></label>' +
+        '<label class="hr-field"><b>Cost (per month) $</b><input type="number" min="0" step="50" data-edit-up="costMo" value="' + (u.costMo || 0) + '"></label>' +
+        '<label class="hr-field"><b>Cost (one-time) $</b><input type="number" min="0" step="100" data-edit-up="cost" value="' + (u.cost || 0) + '"></label>' +
         '<label class="hr-field"><b>Watts</b><input type="number" min="0" step="10" data-edit-up="watts" value="' + (u.watts || 0) + '"></label>' +
+        '<label class="hr-field"><b>Intra-rack % (all racks)</b><input type="number" min="0" max="100" step="5" data-edit-room="intraPct" value="' + Math.round((state.intraRackPct != null ? state.intraRackPct : 0.5) * 100) + '"></label>' +
         '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-up-del="1">Delete</button></div>' +
       '</div>';
     els.rackElev.querySelectorAll('[data-edit-up]').forEach(function (inp) {

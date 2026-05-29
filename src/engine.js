@@ -95,10 +95,14 @@
     }
     // N1: uplinks are network gear - their capex/opex join the equipment
     // bucket (a default-tool uplink is free; catalog uplinks carry a price).
+    // N7: the per-uplink monthly ISP fee is recurring opex, accumulated
+    // separately (NOT into capex `cost`) and surfaced like E9's powerCost.
+    var ispCostMo = 0;
     if (room.uplinks) {
       for (var ui = 0; ui < room.uplinks.length; ui++) {
         cost  += room.uplinks[ui].cost  || 0;
         watts += room.uplinks[ui].watts || 0;
+        ispCostMo += room.uplinks[ui].costMo || 0;
       }
     }
     var equipCost = cost;             // racks/devices/uplinks, before cooling
@@ -107,6 +111,7 @@
     return {
       watts: watts, btu: btu,
       powerCost: powerCost(watts),    // E9: escalating electricity opex (recurring; not in capex budget)
+      ispCostMo: ispCostMo,           // N7: recurring monthly ISP fee (opex; not in capex budget)
       bwUpBps: bwUp, bwDownBps: bwDn,
       vmCapacity: vm, gpuCount: gpu, storageTB: storage,
       cost: cost, equipCost: equipCost, coolCost: coolCost,

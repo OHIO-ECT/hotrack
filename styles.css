@@ -835,6 +835,8 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 /* E9: recurring electricity opex token (marigold), distinct from the
    capex equipment/cooling colors above. */
 .hr-power-cost { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
+/* N7: recurring ISP service fee (opex), beside the power opex token. */
+.hr-isp-cost { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
 /* Armed-mode prompt sits on its own line beneath the readout, kept
    right-aligned so the two readout lines + the armed prompt read as a
    single right-justified block in the top toolbar. */
@@ -1093,6 +1095,17 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-conn-mode .hr-uplink { cursor: crosshair; }
 /* Prospective ISP target highlight during a link draw. */
 .hr-uplink-linkend > rect { stroke: #fff; stroke-width: 2.5; }
+/* N7: ISP demarc boxes in the room plan view. A persistent overlay above
+   the racks (z 5) so the box reads as floor equipment on every layer
+   EXCEPT Connections, where the richer #hr-room-conn overlay takes over.
+   The container is pass-through; only the boxes themselves take clicks. */
+.hr-room-demarc { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.hr-conn-mode .hr-room-demarc { display: none; }
+.hr-demarc { position: absolute; pointer-events: auto; cursor: pointer; overflow: visible; }
+.hr-demarc > rect { fill: #1f4f6b; stroke: #3aa6e3; stroke-width: 1.5; }
+.hr-demarc:hover > rect { filter: brightness(1.15); }
+.hr-demarc-glyph { stroke: #e7ecc3; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.hr-demarc-sel > rect { stroke: var(--hr-accent); stroke-width: 2.5; }
 /* Target-tile outline while dragging a cooling/uplink item from the
    palette onto the room. */
 .hr-place-preview {
