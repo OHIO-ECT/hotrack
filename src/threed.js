@@ -100,6 +100,25 @@
     }
   }
 
+  // 3D12: a flat textured quad on the device's cold (open) face, carrying real
+  // stencil art. Sits FLUSH on the chassis box front (tiny d to avoid z-fight) -
+  // art devices skip the procedural cells, so there's nothing to float above and
+  // the art reads as part of the device body rather than a detached plane that
+  // gaps at grazing angles. `data` accumulates pos/nrm/uv per id. UVs:
+  // s left->right, t bottom->top (textures upload UNPACK_FLIP_Y, so image-top ->
+  // t=1 -> the high-U top edge). Per-orientation corner order keeps the art
+  // upright + non-mirrored when viewed from outside the open face.
+  function pushArtQuad(data, orient, band, by0, by1) {
+    var d = 0.004, P = data.P, Nn = data.N, UV = data.UV, c, nrm;
+    if (orient === 'N')      { var zN = band.z1 + d; c = [[band.x0,by0,zN],[band.x1,by0,zN],[band.x1,by1,zN],[band.x0,by1,zN]]; nrm = [0,0,1]; }
+    else if (orient === 'S') { var zS = band.z0 - d; c = [[band.x1,by0,zS],[band.x0,by0,zS],[band.x0,by1,zS],[band.x1,by1,zS]]; nrm = [0,0,-1]; }
+    else if (orient === 'E') { var xE = band.x0 - d; c = [[xE,by0,band.z1],[xE,by0,band.z0],[xE,by1,band.z0],[xE,by1,band.z1]]; nrm = [-1,0,0]; }
+    else                     { var xW = band.x1 + d; c = [[xW,by0,band.z0],[xW,by0,band.z1],[xW,by1,band.z1],[xW,by1,band.z0]]; nrm = [1,0,0]; }
+    var uv = [[0,0],[1,0],[1,1],[0,1]];   // bl, br, tr, tl
+    function v(i) { P.push(c[i][0],c[i][1],c[i][2]); Nn.push(nrm[0],nrm[1],nrm[2]); UV.push(uv[i][0],uv[i][1]); }
+    v(0); v(1); v(2); v(0); v(2); v(3);
+  }
+
   // ── tiny mat4 (column-major) ──────────────────────────────────────────
   function perspective(fovy, aspect, near, far) {
     var f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
@@ -279,6 +298,7 @@
   // meshes so toggling a layer never rebuilds any of this.
   function buildStatic(st) {
     var P = [], N = [], C = [];   // content (racks + door)
+    artQuadData = {};             // 3D12: per-id textured face-quad geometry
     var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
 
     // floor (dark base) + tile grid (match the 2D overhead grid)
@@ -366,7 +386,12 @@
         else if (o === 'E') band = { x0: x0+0.04, x1: x0+0.20, z0: z0+sIns, z1: z1-sIns };
         else                band = { x0: x1-0.20, x1: x1-0.04, z0: z0+sIns, z1: z1-sIns };
         pushBox(P,N,C, band.x0,by0,band.z0, band.x1,by1,band.z1, catRgb(ent.category));
-        pushDeviceFace(P,N,C, o, band, by0, by1, ent);
+        if (NS.faces && NS.faces.frontArt(ent.id)) {     // 3D12: allow-listed art device -> textured face-quad, NO procedural cells
+          if (!artQuadData[ent.id]) artQuadData[ent.id] = { P: [], N: [], UV: [] };
+          pushArtQuad(artQuadData[ent.id], o, band, by0, by1);   // flush on the chassis front (covers it; brief flat chassis until the texture loads)
+        } else {
+          pushDeviceFace(P,N,C, o, band, by0, by1, ent);  // procedural face for everything else
+        }
       }
       // Front bezel: metallic mounting rails framing the open (cold) face,
       // so devices sit recessed inside a rack frame like real gear. Posts at
@@ -760,31 +785,43 @@
   // ── GL plumbing ───────────────────────────────────────────────────────
   // World position rides through to the fragment shader so we can compute a
   // view-dependent specular sheen (uEye) for the data-hall lighting model.
-  var VS = 'attribute vec3 aPos;attribute vec3 aNormal;attribute vec3 aColor;attribute float aAlpha;' +
-    'uniform mat4 uMVP;varying vec3 vN;varying vec3 vC;varying float vA;varying vec3 vW;' +
-    'void main(){gl_Position=uMVP*vec4(aPos,1.0);vN=aNormal;vC=aColor;vA=aAlpha;vW=aPos;}';
+  var VS = 'attribute vec3 aPos;attribute vec3 aNormal;attribute vec3 aColor;attribute float aAlpha;attribute vec2 aUV;' +
+    'uniform mat4 uMVP;varying vec3 vN;varying vec3 vC;varying float vA;varying vec3 vW;varying vec2 vUV;' +
+    'void main(){gl_Position=uMVP*vec4(aPos,1.0);vN=aNormal;vC=aColor;vA=aAlpha;vW=aPos;vUV=aUV;}';
   // Key directional + dimmer fill + a hemisphere ambient (cool sky from
   // above, warm-dark floor bounce from below), plus a Blinn-Phong sheen
   // applied only to up-facing surfaces - so the floor / device tops read as
   // a subtly reflective hard floor while the rack sides stay matte.
   var FS = 'precision mediump float;' +
-    'varying vec3 vN;varying vec3 vC;varying float vA;varying vec3 vW;' +
+    'varying vec3 vN;varying vec3 vC;varying float vA;varying vec3 vW;varying vec2 vUV;' +
     'uniform vec3 uLight;uniform vec3 uFill;uniform vec3 uEye;uniform float uAlpha;uniform float uEmissive;' +
+    'uniform sampler2D uTex;uniform float uUseTex;' +
     'void main(){' +
       'vec3 N=normalize(vN);' +
       'float key=max(dot(N,uLight),0.0);' +
       'float fil=max(dot(N,uFill),0.0);' +
-      'vec3 sky=vec3(0.52,0.57,0.63);vec3 grd=vec3(0.16,0.15,0.14);' +
-      'vec3 amb=mix(grd,sky,N.y*0.5+0.5);' +
-      'vec3 col=vC*(amb*0.62+0.60*key+0.20*fil);' +
-      'vec3 V=normalize(uEye-vW);vec3 Hh=normalize(uLight+V);' +
-      'float up=smoothstep(0.55,0.95,N.y);' +
-      'float spec=pow(max(dot(N,Hh),0.0),48.0)*up*0.30;' +
-      'col+=vec3(spec);' +
-      // uEmissive=1 -> ignore lighting, emit the raw vertex colour (the 3D10
-      // traffic-pulse beads glow regardless of which way their facets face).
-      'col=mix(col,vC,uEmissive);' +
-      'gl_FragColor=vec4(col,vA*uAlpha);' +
+      'vec3 col;float outA;' +
+      'if(uUseTex>0.5){' +
+        // 3D12: real stencil art - keep it bright + readable (the 2D faces are
+        // unshaded) with only a slight directional cue; texture alpha lets a
+        // device's transparent corners show the chassis behind it.
+        'vec4 t=texture2D(uTex,vUV);' +
+        'col=t.rgb*(0.82+0.30*key+0.12*fil);' +
+        'outA=t.a*uAlpha;' +
+      '}else{' +
+        'vec3 sky=vec3(0.52,0.57,0.63);vec3 grd=vec3(0.16,0.15,0.14);' +
+        'vec3 amb=mix(grd,sky,N.y*0.5+0.5);' +
+        'col=vC*(amb*0.62+0.60*key+0.20*fil);' +
+        'vec3 V=normalize(uEye-vW);vec3 Hh=normalize(uLight+V);' +
+        'float up=smoothstep(0.55,0.95,N.y);' +
+        'float spec=pow(max(dot(N,Hh),0.0),48.0)*up*0.30;' +
+        'col+=vec3(spec);' +
+        // uEmissive=1 -> ignore lighting, emit the raw vertex colour (the 3D10
+        // traffic-pulse beads glow regardless of which way their facets face).
+        'col=mix(col,vC,uEmissive);' +
+        'outA=vA*uAlpha;' +
+      '}' +
+      'gl_FragColor=vec4(col,outA);' +
     '}';
 
   function compile(gl, type, src) {
@@ -806,6 +843,14 @@
   // on first toggle and cache, so toggling a layer never rebuilds.
   var staticMesh = null, floorMesh = null, ceilMesh = null, wallMeshes = null;
   var heatMesh = null, coolMesh = null, connMesh = null;
+  // 3D12: real Visio-stencil art textured onto device cold-faces (the same
+  // images/faces/<id>-front.png the 2D rack view ships via UI16, gated by the
+  // same Hotrack.faces allow-list). `artQuadData` collects per-id face-quad
+  // geometry during buildStatic; `artMeshes` are the uploaded pos/nrm/uv meshes;
+  // `faceTex` caches one GL texture per id (async-loaded, POT-resized, mipmapped).
+  // Procedural faces stay drawn underneath as the fallback until/if a texture
+  // loads. Per-session (the GL context is recreated each open), freed in close().
+  var faceTex = {}, artMeshes = [], artQuadData = {};
   // 3D10: animated traffic pulses along the connection cable runs. `connPaths`
   // holds each link's polyline (+ arc-length table, cap/load/over); `connBeads`
   // is the precomputed per-bead phase/speed/tint; `connBeadMesh` is a single
@@ -863,7 +908,9 @@
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0.04, 0.06, 0.07, 1);
     loc = { pos: gl.getAttribLocation(prog, 'aPos'), nrm: gl.getAttribLocation(prog, 'aNormal'),
-            col: gl.getAttribLocation(prog, 'aColor'), alpha: gl.getAttribLocation(prog, 'aAlpha') };
+            col: gl.getAttribLocation(prog, 'aColor'), alpha: gl.getAttribLocation(prog, 'aAlpha'),
+            uv: gl.getAttribLocation(prog, 'aUV') };
+    faceTex = {}; artMeshes = [];   // 3D12: fresh per session (GL context is new)
 
     curState = st;
     showHeat = showCooling = showConn = false;
@@ -878,6 +925,13 @@
     ceilMesh   = makeMesh(sb.ceil);
     wallMeshes = { n: makeMesh(sb.walls.n), s: makeMesh(sb.walls.s),
                    e: makeMesh(sb.walls.e), w: makeMesh(sb.walls.w) };
+    // 3D12: upload one textured face-mesh per art id + kick off its async
+    // texture load (pops in over the procedural face when ready).
+    for (var aid in artQuadData) {
+      var ad = artQuadData[aid];
+      artMeshes.push({ id: aid, mesh: makeTexMesh(ad.P, ad.N, ad.UV) });
+      ensureFaceTexture(aid);
+    }
 
     // camera framed on the room (orbit default; walk/fly fields seeded so a
     // mode switch has sensible state even before the first move).
@@ -927,8 +981,60 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, m.alpha); gl.bufferData(gl.ARRAY_BUFFER, a.alpha, gl.DYNAMIC_DRAW);
   }
 
+  // 3D12: a textured face-mesh carries pos/nrm/UV (no per-vertex colour/alpha).
+  function makeTexMesh(P, N, UV) {
+    function buf(arr) { var b = gl.createBuffer(); buffers.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return b; }
+    return { count: P.length / 3, pos: buf(P), nrm: buf(N), uv: buf(UV) };
+  }
+  // Create the GL texture for an art id and async-load images/faces/<id>-front.png.
+  // POT-resized (1024x512) so generateMipmap works -> clean minification from orbit.
+  function ensureFaceTexture(id) {
+    if (faceTex[id]) return;
+    var src = NS.faces && NS.faces.frontArt(id);
+    if (!src) return;
+    var entry = { tex: gl.createTexture(), loaded: false };
+    faceTex[id] = entry;
+    var img = new Image();
+    img.onload = function () {
+      if (!gl || faceTex[id] !== entry) return;   // 3D view closed/reopened mid-load
+      var cnv = document.createElement('canvas'); cnv.width = 1024; cnv.height = 512;
+      cnv.getContext('2d').drawImage(img, 0, 0, 1024, 512);
+      gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cnv);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      entry.loaded = true;
+      render();   // redraw so the art pops in over the procedural face
+    };
+    img.onerror = function () { entry.failed = true; };
+    img.src = src;
+  }
+  function drawArtMesh(m, texId) {
+    var te = faceTex[texId];
+    if (!m || !m.count || !te || !te.loaded) return;   // until loaded, the procedural face shows
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, te.tex);
+    gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0);
+    gl.uniform1f(gl.getUniformLocation(prog, 'uUseTex'), 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.pos); gl.enableVertexAttribArray(loc.pos); gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.nrm); gl.enableVertexAttribArray(loc.nrm); gl.vertexAttribPointer(loc.nrm, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.uv);  gl.enableVertexAttribArray(loc.uv);  gl.vertexAttribPointer(loc.uv, 2, gl.FLOAT, false, 0, 0);
+    // colour/alpha unused here (uUseTex=1) - disable the arrays + set safe generics.
+    gl.disableVertexAttribArray(loc.col);   gl.vertexAttrib3f(loc.col, 0, 0, 0);
+    gl.disableVertexAttribArray(loc.alpha); gl.vertexAttrib1f(loc.alpha, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, m.count);
+    gl.disableVertexAttribArray(loc.uv);
+    gl.uniform1f(gl.getUniformLocation(prog, 'uUseTex'), 0);
+  }
+
   function drawMesh(m) {
     if (!m || !m.count) return;
+    gl.disableVertexAttribArray(loc.uv);   // 3D12: procedural meshes carry no UV
     gl.bindBuffer(gl.ARRAY_BUFFER, m.pos);   gl.enableVertexAttribArray(loc.pos);   gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, m.nrm);   gl.enableVertexAttribArray(loc.nrm);   gl.vertexAttribPointer(loc.nrm, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, m.col);   gl.enableVertexAttribArray(loc.col);   gl.vertexAttribPointer(loc.col, 3, gl.FLOAT, false, 0, 0);
@@ -1101,6 +1207,7 @@
     function setA(a) { gl.uniform1f(uAlphaLoc, a); }
     var uEmisLoc = gl.getUniformLocation(prog, 'uEmissive');
     gl.uniform1f(uEmisLoc, 0);
+    gl.uniform1f(gl.getUniformLocation(prog, 'uUseTex'), 0);   // 3D12: textured-face flag off by default
 
     // 3D9: fade structure that sits between the eye and the racks. A wall is
     // occluding when the eye is on its (outer) side of room centre; the floor
@@ -1117,6 +1224,9 @@
     // opaque pass: content always; structure only where NOT faded
     setA(1);
     drawMesh(staticMesh);
+    // 3D12: real stencil art over the procedural device faces (opaque; texture
+    // alpha lets transparent corners show the chassis). Never faded (content).
+    for (var ai = 0; ai < artMeshes.length; ai++) drawArtMesh(artMeshes[ai].mesh, artMeshes[ai].id);
     if (!fFloor) drawMesh(floorMesh);
     if (!fCeil)  drawMesh(ceilMesh);
     if (!fN) drawMesh(wallMeshes.n);
@@ -1273,10 +1383,12 @@
     }
     listeners = [];
     if (gl) for (var b = 0; b < buffers.length; b++) gl.deleteBuffer(buffers[b]);
+    if (gl) for (var ftk in faceTex) { if (faceTex[ftk] && faceTex[ftk].tex) gl.deleteTexture(faceTex[ftk].tex); }   // 3D12
     if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
     overlay = null; gl = null; prog = null; cam = null; loc = null;
     staticMesh = floorMesh = ceilMesh = wallMeshes = null;
     heatMesh = coolMesh = connMesh = null;
+    faceTex = {}; artMeshes = []; artQuadData = {};   // 3D12
     connPaths = connBeads = connBeadMesh = null;
     walkAabbs = [];
     buffers = []; curState = null; heatField = null; showHeat = showCooling = showConn = false;
