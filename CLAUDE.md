@@ -152,9 +152,14 @@ Don't reverse these without asking:
   hamburger rows, every flyout child, and labels inside Settings / More
   flyouts.
 - **Clear All Local Data renders in red** (`.hr-menu-danger`).
-- **Wheel = zoom** (no Ctrl modifier) on both the overhead room and the
-  rack-elevation pane. Shift+wheel on the rack pane falls through to
-  native scroll.
+- **Wheel = zoom** (no Ctrl modifier) on the overhead room pane.
+- **Rack pane: wheel = scroll, not zoom.** Plain wheel scrolls the rack
+  up/down; Ctrl+wheel or Shift+wheel scrolls side-to-side. Zoom lives on
+  the toolbar +/-/Fit buttons. (Reversed the old wheel-zoom-on-rack rule,
+  user request 2026-05-29.)
+- **Rack "Fit" fits WIDTH, not height.** `rack-zoom-fit` calls
+  `rackFitWidthZoom()` so the strip fills the pane width; a tall rack then
+  scrolls vertically via the wheel. (Was `setRackZoom(1)` = fit-to-height.)
 - **Default room is 30 × 14 tiles**, not 20 × 14. Bigger panes welcome.
 - **Walls + south-wall door render around every room.** Door symbol is
   inline SVG (slab + swing arc + hinge dot), procedural per cellPx.

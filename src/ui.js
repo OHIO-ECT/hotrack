@@ -263,7 +263,7 @@
             '<span class="hr-spacer"></span>' +
             '<button data-act="rack-front" class="hr-on">Front</button>' +
             '<button data-act="rack-back">Back</button>' +
-            '<button data-act="rack-zoom-fit" title="Fit to pane">Fit</button>' +
+            '<button data-act="rack-zoom-fit" title="Fit rack width to pane">Fit</button>' +
             '<span id="hr-rack-readout" class="hr-readout"></span>' +
           '</div>' +
           '<div id="hr-rack-elev" class="hr-rack-elev"></div>' +
@@ -351,7 +351,7 @@
       if (act === 'rack-back')  { ui.rackView = 'back';  renderRack(); markRackViewButton(); return; }
       if (act === 'rack-zoom-in')  { setRackZoom(ui.rackZoom * 1.25); return; }
       if (act === 'rack-zoom-out') { setRackZoom(ui.rackZoom / 1.25); return; }
-      if (act === 'rack-zoom-fit') { setRackZoom(1); return; }
+      if (act === 'rack-zoom-fit') { setRackZoom(rackFitWidthZoom()); return; }
     });
 
     // top-pane: click empty room to place rack (when armed); click rack to select
@@ -616,17 +616,23 @@
     // Left-click is reserved for selection / placement / drag.
     wireRoomPan();
 
-    // Wheel on the rack-elevation pane: plain wheel zooms the strip;
-    // Ctrl+wheel and Shift+wheel both scroll vertically (so users can
-    // get up/down the rack regardless of OS / keyboard convention).
+    // Wheel on the rack-elevation pane: plain wheel scrolls up/down the
+    // rack; Ctrl+wheel and Shift+wheel scroll side-to-side. (Zoom is on
+    // the toolbar +/-/Fit buttons.) Only preventDefault when the pane can
+    // actually scroll in that axis, so a non-overflowing rack still lets
+    // the page do its normal thing.
     els.rackElev.addEventListener('wheel', function (ev) {
       if (ev.ctrlKey || ev.shiftKey) {
-        ev.preventDefault();
-        els.rackElev.scrollTop += ev.deltaY;
+        if (els.rackElev.scrollWidth > els.rackElev.clientWidth) {
+          ev.preventDefault();
+          els.rackElev.scrollLeft += ev.deltaY;
+        }
         return;
       }
-      ev.preventDefault();
-      setRackZoom(ui.rackZoom * (ev.deltaY < 0 ? 1.1 : 1 / 1.1));
+      if (els.rackElev.scrollHeight > els.rackElev.clientHeight) {
+        ev.preventDefault();
+        els.rackElev.scrollTop += ev.deltaY;
+      }
     }, { passive: false });
 
     // Resizable dividers (horizontal split between top/bottom, vertical
@@ -1874,6 +1880,17 @@
   function setRackZoom(z) {
     ui.rackZoom = Math.max(0.5, Math.min(4.0, z));
     renderRack();
+  }
+
+  // "Fit" on the rack pane zooms the strip so its WIDTH fills the pane
+  // (the rack scrolls vertically via the wheel when it's taller than the
+  // pane). The natural strip width is capped at 520 px (see renderRack),
+  // so on a wide pane this returns >1 to fill the extra width; on a narrow
+  // pane baseW === paneW and this returns 1.
+  function rackFitWidthZoom() {
+    var paneW = Math.max(120, els.rackElev.clientWidth - 22);
+    var baseW = Math.min(520, paneW);
+    return paneW / baseW;
   }
 
   function sizeHeatCanvas() {
