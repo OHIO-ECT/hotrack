@@ -2,7 +2,9 @@
 # ONLY - distill the geometry into the procedural faces, never ship the art.
 # The repo deploys WHOLESALE to a public URL (see CLAUDE.md), so these vendor
 # binaries must NOT be committed/redistributed. This folder stays local;
-# only this .gitignore and README.md are tracked.
+# only the markdown docs (this .gitignore, README.md, gated-unpublished.md)
+# are meant to be tracked.
 #*
 !.gitignore
 !README.md
+!gated-unpublished.md
