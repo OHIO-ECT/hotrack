@@ -3,6 +3,6 @@
 # The repo deploys WHOLESALE to a public URL (see CLAUDE.md), so these vendor
 # binaries must NOT be committed/redistributed. This folder stays local;
 # only this .gitignore and README.md are tracked.
-*
+#*
 !.gitignore
 !README.md
