@@ -252,19 +252,23 @@
   // interior, so EMPTY U slots read as an open bay rather than a solid face.
   // `open` is the side left open: '+z' | '-z' | '+x' | '-x'.
   function pushOpenRack(P, N, C, x0, z0, x1, z1, rh, open, frameCol) {
-    var dark = [0.05,0.06,0.07], w = 0.04, bay = 0.16;
+    var w = 0.04;
+    // A real rack is a frame: top, bottom, and the two SIDE panels - the front
+    // AND back are BOTH open. The open axis (z for N/S, x for E/W) is the
+    // access axis, so both faces on it stay open; the panels are the two faces
+    // on the other axis. No back wall and NO interior fill - equipment boxes
+    // (inset a little from front and back) fill occupied U's, and empty U's are
+    // open straight through, so a viewer can see through the rack.
+    var zAxis = (open === '+z' || open === '-z');
     pushBox(P,N,C, x0,rh-w,z0, x1,rh,z1, frameCol);   // top
     pushBox(P,N,C, x0,0,z0,    x1,w,z1,   frameCol);   // bottom
-    if (open !== '-x') pushBox(P,N,C, x0,0,z0,   x0+w,rh,z1, frameCol);   // west wall
-    if (open !== '+x') pushBox(P,N,C, x1-w,0,z0, x1,rh,z1,   frameCol);   // east wall
-    if (open !== '-z') pushBox(P,N,C, x0,0,z0,   x1,rh,z0+w, frameCol);   // north wall
-    if (open !== '+z') pushBox(P,N,C, x0,0,z1-w, x1,rh,z1,   frameCol);   // south wall
-    // dark recessed interior: full inner volume, pulled back by `bay` on the
-    // open side so the opening reveals depth (an open bay), not a flat panel.
-    var cx0 = x0+w, cx1 = x1-w, cz0 = z0+w, cz1 = z1-w;
-    if (open === '+z') cz1 -= bay; else if (open === '-z') cz0 += bay;
-    else if (open === '+x') cx1 -= bay; else if (open === '-x') cx0 += bay;
-    pushBox(P,N,C, cx0,w,cz0, cx1,rh-w,cz1, dark);
+    if (zAxis) {                                       // front+back open along z; side panels on x
+      pushBox(P,N,C, x0,0,z0,   x0+w,rh,z1, frameCol);   // left side panel (-x)
+      pushBox(P,N,C, x1-w,0,z0, x1,rh,z1,   frameCol);   // right side panel (+x)
+    } else {                                           // front+back open along x; side panels on z
+      pushBox(P,N,C, x0,0,z0,   x1,rh,z0+w, frameCol);   // side panel (-z)
+      pushBox(P,N,C, x0,0,z1-w, x1,rh,z1,   frameCol);   // side panel (+z)
+    }
   }
 
   // Hot-side direction for a rack orientation, in (dx,dz) tile units.
@@ -380,11 +384,14 @@
         if (!ent) continue;
         var span = ent.u || 1;
         var by0 = u * UNIT_H + 0.004, by1 = (u + span) * UNIT_H - 0.004;
+        // Devices fill the FULL rack depth (front opening -> back wall) so the
+        // rack reads as a solid packed unit, not thin plates floating in a
+        // hollow you can see into/through. Inset 0.04 off the frame on every
+        // side; the front face (where the art/procedural face lands) is the
+        // rack's open side per orientation (handled in pushArtQuad/faceBox).
         var band;
-        if (o === 'N')      band = { x0: x0+sIns, x1: x1-sIns, z0: z1-0.20, z1: z1-0.04 };
-        else if (o === 'S') band = { x0: x0+sIns, x1: x1-sIns, z0: z0+0.04, z1: z0+0.20 };
-        else if (o === 'E') band = { x0: x0+0.04, x1: x0+0.20, z0: z0+sIns, z1: z1-sIns };
-        else                band = { x0: x1-0.20, x1: x1-0.04, z0: z0+sIns, z1: z1-sIns };
+        if (o === 'N' || o === 'S') band = { x0: x0+sIns, x1: x1-sIns, z0: z0+0.04, z1: z1-0.04 };
+        else                        band = { x0: x0+0.04, x1: x1-0.04, z0: z0+sIns, z1: z1-sIns };
         pushBox(P,N,C, band.x0,by0,band.z0, band.x1,by1,band.z1, catRgb(ent.category));
         if (NS.faces && NS.faces.frontArt(ent.id)) {     // 3D12: allow-listed art device -> textured face-quad, NO procedural cells
           if (!artQuadData[ent.id]) artQuadData[ent.id] = { P: [], N: [], UV: [] };
