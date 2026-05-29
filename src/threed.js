@@ -379,7 +379,10 @@
     var P = [], N = [], C = [];
     if (heat && heat.max > 0 && NS.engine && NS.engine.heatColorRGB) {
       var W = st.widthTiles, H = st.heightTiles, FB = [0.10, 0.12, 0.13];
-      function tAt(x, z) { return (x < 0 || z < 0 || x >= W || z >= H) ? 0 : heat.field[z*W+x] / heat.max; }
+      // B2: normalize against a fixed absolute reference (not the field's own
+      // max) so the plume scales with the rack's real heat.
+      var ref = NS.engine.HEAT_REF || 3000;
+      function tAt(x, z) { return (x < 0 || z < 0 || x >= W || z >= H) ? 0 : Math.min(1, heat.field[z*W+x] / ref); }
       var CW = W + 1, cc = new Array(CW * (H + 1)), chot = new Array(CW * (H + 1));
       for (var cz = 0; cz <= H; cz++) {
         for (var cx = 0; cx <= W; cx++) {

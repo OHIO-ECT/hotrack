@@ -361,7 +361,19 @@
     if (newU !== (entry.u || 1)) {
       NS._currentCustomCatalog = room.customCatalog;
       if (!slotsFree(r, uStart, newU, sl.deviceId)) {
-        return { ok: false, reason: 'overlap' };
+        // A taller device anchored near the top would run off the rack even
+        // when slots BELOW it are free - so slide it down to consume that
+        // free space before rejecting (e.g. a 1U at U48 grown to 4U lands at
+        // U45-U48). Only a genuine overlap with another device fails.
+        var altStart = Math.min(uStart, r.slots.length - newU);
+        if (altStart >= 0 && altStart !== uStart && slotsFree(r, altStart, newU, sl.deviceId)) {
+          r.slots[uStart] = null;
+          sl.u = altStart;
+          r.slots[altStart] = sl;
+          uStart = altStart;
+        } else {
+          return { ok: false, reason: 'overlap' };
+        }
       }
     }
 
@@ -398,6 +410,11 @@
       } else {
         target[key] = v;
       }
+    }
+    // A switch is a network device - it never carries VMs/GPUs/storage, no
+    // matter what the edit form (or a category change) tried to set.
+    if (target.category === 'switch') {
+      delete target.vmCapacity; delete target.gpuCount; delete target.storageTB;
     }
     return target;
   }

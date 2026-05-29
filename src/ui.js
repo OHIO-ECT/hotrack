@@ -1223,6 +1223,15 @@
         applyEditProps(rackId, uStart);
       });
     }
+    // Show/hide the VMs/GPUs/Storage fields live as the category changes -
+    // a switch is a network device and never has them.
+    var catSel = document.getElementById('hr-ep-cat');
+    var compute = document.getElementById('hr-ep-compute');
+    if (catSel && compute) {
+      catSel.addEventListener('change', function () {
+        compute.style.display = (this.value === 'switch') ? 'none' : '';
+      });
+    }
   }
 
   function customCatalogHas(id) {
@@ -1254,9 +1263,13 @@
       '<label class="hr-field"><b>Watts</b>    <input type="number" min="0" id="hr-ep-watts" value="' + (e.watts || 0) + '"></label>',
       '<label class="hr-field"><b>Uplink Gbps</b>   <input type="number" min="0" step="0.1" id="hr-ep-up"   value="' + bwUp   + '"></label>',
       '<label class="hr-field"><b>Downlink Gbps</b> <input type="number" min="0" step="0.1" id="hr-ep-down" value="' + bwDown + '"></label>',
+      // VMs/GPUs/Storage hidden for switches (network device); the wrapper
+      // is toggled live by the Category select (see showEditPropertiesModal).
+      '<div id="hr-ep-compute"' + (e.category === 'switch' ? ' style="display:none"' : '') + '>',
       '<label class="hr-field"><b>VMs</b>      <input type="number" min="0" id="hr-ep-vm"  value="' + (e.vmCapacity || 0) + '"></label>',
       '<label class="hr-field"><b>GPUs</b>     <input type="number" min="0" id="hr-ep-gpu" value="' + (e.gpuCount   || 0) + '"></label>',
       '<label class="hr-field"><b>Storage TB</b><input type="number" min="0" id="hr-ep-stg" value="' + (e.storageTB || 0) + '"></label>',
+      '</div>',
       '<label class="hr-field"><b>Plug style</b><input id="hr-ep-plug" value="' + esc(e.plugStyle || '') + '" placeholder="e.g. NEMA L6-30"></label>',
       '<label class="hr-field"><b>UPS runtime (min)</b><input type="number" min="0" id="hr-ep-rt" value="' + (e.runtimeMinAtLoad || 0) + '"></label>',
       '<label class="hr-field"><b>Vendor</b>   <input id="hr-ep-vendor" value="' + esc(e.vendor || '') + '"></label>',
@@ -2039,7 +2052,9 @@
     ctx.clearRect(0, 0, els.heat.width, els.heat.height);
     if (!ui.heatCache || !ui.heatCache.max) return;
     var f = ui.heatCache.field;
-    var max = ui.heatCache.max;
+    // B2: normalize against a fixed absolute reference (not the field's own
+    // max) so the plume scales with the rack's real heat.
+    var ref = deps.engine.HEAT_REF || 3000;
     if (!ui.heatScratch || ui.heatScratch.width !== W || ui.heatScratch.height !== H) {
       ui.heatScratch = document.createElement('canvas');
       ui.heatScratch.width = W;
@@ -2050,7 +2065,7 @@
     var data = img.data;
     for (var y = 0; y < H; y++) {
       for (var x = 0; x < W; x++) {
-        var t = f[y * W + x] / max;
+        var t = Math.max(0, Math.min(1, f[y * W + x] / ref));
         var i = (y * W + x) * 4;
         if (t < 0.02) {
           data[i + 3] = 0;                            // transparent below cutoff
@@ -3533,6 +3548,7 @@
     ROOM_HOTSPOT:       'Hotspot',
     UPLINK_OVER:        'Uplink',
     RACK_NO_UPLINK:     'No uplink',
+    RACK_SWITCH_OVER:   'Switch',
     SLOT_OVERLAP:       'Overlap',
     MISSING_DEVICE_DEF: 'Missing',
     BW_NEG:             'BW'
@@ -3637,9 +3653,12 @@
         html += '<label class="hr-field">Name <input data-edit-dev="name" value="' + esc(e.name) + '"' + dis + '></label>';
         html += '<label class="hr-field">Cost $ <input type="number" min="0" step="100" data-edit-dev="cost" value="' + (e.cost || 0) + '"' + dis + '></label>';
         html += '<label class="hr-field">Power W <input type="number" min="0" step="10" data-edit-dev="watts" value="' + (e.watts || 0) + '"' + dis + '></label>';
-        html += '<label class="hr-field">VMs <input type="number" min="0" step="1" data-edit-dev="vmCapacity" value="' + (e.vmCapacity || 0) + '"' + dis + '></label>';
-        html += '<label class="hr-field">GPUs <input type="number" min="0" step="1" data-edit-dev="gpuCount" value="' + (e.gpuCount || 0) + '"' + dis + '></label>';
-        html += '<label class="hr-field">Storage TB <input type="number" min="0" step="1" data-edit-dev="storageTB" value="' + (e.storageTB || 0) + '"' + dis + '></label>';
+        // A switch is a network device - no VMs/GPUs/storage (just Network).
+        if (e.category !== 'switch') {
+          html += '<label class="hr-field">VMs <input type="number" min="0" step="1" data-edit-dev="vmCapacity" value="' + (e.vmCapacity || 0) + '"' + dis + '></label>';
+          html += '<label class="hr-field">GPUs <input type="number" min="0" step="1" data-edit-dev="gpuCount" value="' + (e.gpuCount || 0) + '"' + dis + '></label>';
+          html += '<label class="hr-field">Storage TB <input type="number" min="0" step="1" data-edit-dev="storageTB" value="' + (e.storageTB || 0) + '"' + dis + '></label>';
+        }
         html += '<label class="hr-field">Network Gbps <input type="number" min="0" step="1" data-edit-dev="netGbps" value="' + ((e.bwUpBps || 0) / 1e9) + '"' + dis + '></label>';
         html += '<p class="hr-muted">' + (locked ? 'Unlock to edit. ' : '') +
                 'Use Edit Properties for U-height, vendor, and abilities.</p>';

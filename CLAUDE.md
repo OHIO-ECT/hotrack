@@ -121,6 +121,12 @@ R650 still resolves the device. The toggle only gates palette display.
 
 Don't reverse these without asking:
 
+- **Rack fill order is top-down; switches at top, UPS at bottom.**
+  Equipment populates a rack from the top U downward (not bottom-up), and
+  the canonical vertical order is switches highest, UPS lowest, with the
+  rest (servers / GPU / NAS) in between. Applies to auto-placement,
+  default-slot pickers, and any "tidy / sort rack" behavior.
+
 - **Header is "ECT Hotrack" only.** Removed the Scripps College + McClure
   School text. Logo is the project ducky at 36 px (not the Ohio U primary
   logo). Subtitle is "Data Center Simulator" (no hyphen, no

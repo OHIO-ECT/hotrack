@@ -36,9 +36,12 @@
       btu     += data.btuOf(e);
       bwUp    += e.bwUpBps || 0;
       bwDn    += e.bwDownBps || 0;
-      vmCapacity += e.vmCapacity || 0;
-      gpuCount   += e.gpuCount || 0;
-      storageTB  += e.storageTB || 0;
+      // A switch is a network device - it never contributes VMs/GPUs/storage,
+      // even if stale data (or an old share code) carries those fields.
+      var isSwitch = e.category === 'switch';
+      vmCapacity += isSwitch ? 0 : (e.vmCapacity || 0);
+      gpuCount   += isSwitch ? 0 : (e.gpuCount || 0);
+      storageTB  += isSwitch ? 0 : (e.storageTB || 0);
       cost       += e.cost || 0;
       deviceCount++;
       if (e.abilities) {
@@ -184,6 +187,22 @@
       out.push({ severity: 'warn', code: 'BW_NEG',
         location: { kind: 'room' },
         message: 'Negative bandwidth aggregate (data error).' });
+    }
+    // N6: intra-rack switching capacity. Every non-switch device's traffic
+    // must land on the rack's switch ports (east-west included, so the full
+    // demand, NOT the intra-discounted figure). If a rack's gear needs more
+    // Gbps than its switches provide, flag it - independent of any uplink.
+    for (var sri = 0; sri < room.racks.length; sri++) {
+      var srk = room.racks[sri];
+      var nb = rackNetBw(srk, cat);
+      if (nb.demandRaw > nb.cap) {
+        var slbl = srk.label || ('R' + (sri + 1));
+        out.push({ severity: 'error', code: 'RACK_SWITCH_OVER',
+          location: { kind: 'rack', rackId: srk.id },
+          message: nb.cap > 0
+            ? (slbl + ' gear needs ' + fmtBps(nb.demandRaw) + ' of switching but its switches provide ' + fmtBps(nb.cap) + '.')
+            : (slbl + ' gear needs ' + fmtBps(nb.demandRaw) + ' of switching but the rack has no switch.') });
+      }
     }
     // N4: directed uplink tree. Each rack's OUT link must carry its
     // subtree's aggregated north-south traffic within the rack's own
@@ -457,6 +476,15 @@
   // (less cooling against a wall — physically reasonable).
   var ROOM_RETURN_F = 75;
 
+  // B2: the heat overlay normalizes the post-diffusion field against this
+  // FIXED reference (BTU/hr per tile) instead of the field's own max, so the
+  // plume's size/intensity tracks the rack's ABSOLUTE heat - a hotter rack
+  // gets a bigger, brighter plume; a cool one a small dim one. (Per-max
+  // normalization made every build's plume look identical regardless of
+  // wattage.) Calibrated so a loaded ~18 kW rack peaks near full-scale and a
+  // dense 40 kW+ rack saturates; renderers clamp field/HEAT_REF to [0,1].
+  var HEAT_REF = 3000;
+
   function coolSourceBtu(c) {
     var dT = Math.max(0, ROOM_RETURN_F - (c.supplyTempF | 0));
     return 1.08 * (c.cfm | 0) * dT;
@@ -678,6 +706,7 @@
     roomAreaSqFt: roomAreaSqFt,
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,
+    HEAT_REF: HEAT_REF,
     computeHeatField: computeHeatField,
     heatColor: heatColor,
     heatColorRGB: heatColorRGB
