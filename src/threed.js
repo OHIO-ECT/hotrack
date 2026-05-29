@@ -365,7 +365,12 @@
       // Shrink each rack within its footprint so adjacent racks show a seam
       // and read as distinct units rather than one merged block.
       var rg = 0.06; x0 += rg; x1 -= rg; z0 += rg; z1 -= rg;
-      var ru = r.rackUnits || 48, rh = ru * UNIT_H;
+      // 3D13: frame is 1U taller than the usable U area so the top rail (and
+      // the bezel top rail, both at rh-...) sit ABOVE the top device instead of
+      // clipping it - the U48 device used to be covered by the top of the rack.
+      // Device slot Y stays u*UNIT_H (U1 at the base), so only the top headroom
+      // grows. Cooling/connection anchors key off rackUnits*UNIT_H, not rh.
+      var ru = r.rackUnits || 48, rh = ru * UNIT_H + UNIT_H;
       var frame = hexRgb(r.color) || [0.11,0.17,0.15];
       // soft contact shadow: a dark plate fringing the rack base so it reads
       // as grounded rather than floating on the grid.
