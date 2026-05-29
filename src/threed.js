@@ -211,6 +211,26 @@
     }
   }
 
+  // A rack as an open-front shell: rack-colour top + bottom + three side
+  // walls (the cold/front face is left open) wrapped around a dark recessed
+  // interior, so EMPTY U slots read as an open bay rather than a solid face.
+  // `open` is the side left open: '+z' | '-z' | '+x' | '-x'.
+  function pushOpenRack(P, N, C, x0, z0, x1, z1, rh, open, frameCol) {
+    var dark = [0.05,0.06,0.07], w = 0.04, bay = 0.16;
+    pushBox(P,N,C, x0,rh-w,z0, x1,rh,z1, frameCol);   // top
+    pushBox(P,N,C, x0,0,z0,    x1,w,z1,   frameCol);   // bottom
+    if (open !== '-x') pushBox(P,N,C, x0,0,z0,   x0+w,rh,z1, frameCol);   // west wall
+    if (open !== '+x') pushBox(P,N,C, x1-w,0,z0, x1,rh,z1,   frameCol);   // east wall
+    if (open !== '-z') pushBox(P,N,C, x0,0,z0,   x1,rh,z0+w, frameCol);   // north wall
+    if (open !== '+z') pushBox(P,N,C, x0,0,z1-w, x1,rh,z1,   frameCol);   // south wall
+    // dark recessed interior: full inner volume, pulled back by `bay` on the
+    // open side so the opening reveals depth (an open bay), not a flat panel.
+    var cx0 = x0+w, cx1 = x1-w, cz0 = z0+w, cz1 = z1-w;
+    if (open === '+z') cz1 -= bay; else if (open === '-z') cz0 += bay;
+    else if (open === '+x') cx1 -= bay; else if (open === '-x') cx0 += bay;
+    pushBox(P,N,C, cx0,w,cz0, cx1,rh-w,cz1, dark);
+  }
+
   // Hot-side direction for a rack orientation, in (dx,dz) tile units.
   function hotDir(o) {
     switch (o) { case 'S': return [0,1]; case 'E': return [1,0]; case 'W': return [-1,0]; default: return [0,-1]; }
@@ -300,11 +320,13 @@
       // soft contact shadow: a dark plate fringing the rack base so it reads
       // as grounded rather than floating on the grid.
       pushFlatRect(P,N,C, x0-0.07, z0-0.07, x1+0.07, z1+0.07, 0.0018, [0.05,0.06,0.06]);
-      pushBox(P,N,C, x0,0,z0, x1,rh,z1, frame);
-      // Device front plates: inset from the rack sides (so the frame's side
-      // panels cover the gear) and protruding through the open front (cold)
-      // face only - the equipment no longer bulges out the sides.
-      var sIns = 0.06, slots = r.slots || [], o = r.orientation;
+      var o = r.orientation;
+      var openSide = (o === 'N') ? '+z' : (o === 'S') ? '-z' : (o === 'E') ? '-x' : '+x';
+      pushOpenRack(P,N,C, x0,z0,x1,z1, rh, openSide, frame);
+      // Device front plates sit INSIDE the open bay (recessed from the front
+      // opening): occupied slots fill the bay, empty slots show the dark
+      // recessed interior so they read as open.
+      var sIns = 0.06, slots = r.slots || [];
       for (var u = 0; u < slots.length; u++) {
         var sl = slots[u];
         if (!sl || !sl.cid) continue;
@@ -313,10 +335,10 @@
         var span = ent.u || 1;
         var by0 = u * UNIT_H + 0.004, by1 = (u + span) * UNIT_H - 0.004;
         var band;
-        if (o === 'N')      band = { x0: x0+sIns, x1: x1-sIns, z0: z1-0.01, z1: z1+0.04 };
-        else if (o === 'S') band = { x0: x0+sIns, x1: x1-sIns, z0: z0-0.04, z1: z0+0.01 };
-        else if (o === 'E') band = { x0: x0-0.04, x1: x0+0.01, z0: z0+sIns, z1: z1-sIns };
-        else                band = { x0: x1-0.01, x1: x1+0.04, z0: z0+sIns, z1: z1-sIns };
+        if (o === 'N')      band = { x0: x0+sIns, x1: x1-sIns, z0: z1-0.20, z1: z1-0.04 };
+        else if (o === 'S') band = { x0: x0+sIns, x1: x1-sIns, z0: z0+0.04, z1: z0+0.20 };
+        else if (o === 'E') band = { x0: x0+0.04, x1: x0+0.20, z0: z0+sIns, z1: z1-sIns };
+        else                band = { x0: x1-0.20, x1: x1-0.04, z0: z0+sIns, z1: z1-sIns };
         pushBox(P,N,C, band.x0,by0,band.z0, band.x1,by1,band.z1, catRgb(ent.category));
         pushDeviceFace(P,N,C, o, band, by0, by1, ent);
       }
@@ -420,11 +442,48 @@
   // overhead tray. Over-cap links (from engine.connInfo) turn red.
   function buildConn(st) {
     var P = [], N = [], C = [];
-    var ups = st.uplinks || [];
-    for (var ui = 0; ui < ups.length; ui++) {
-      var ux = ups[ui].gridCell[0], uz = ups[ui].gridCell[1];
-      pushBox(P,N,C, ux+0.2,0,uz+0.2, ux+0.8,0.5,uz+0.8, [0.12,0.31,0.42]);
+    var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
+    var ENC = [0.34,0.40,0.46], PANEL = [0.15,0.18,0.22], CONDUIT = [0.30,0.34,0.40];
+
+    // Where an ISP's demarc box sits: mounted halfway up the nearest wall if
+    // the uplink tile is within ~1.6 tiles of one, otherwise a floor cabinet.
+    // Returns the cable attach point too (so links connect to the box).
+    function uplinkAnchor(u) {
+      var cx = u.gridCell[0] + 0.5, cz = u.gridCell[1] + 0.5;
+      var dW = cx, dE = W - cx, dN = cz, dS = H - cz, m = Math.min(dW, dE, dN, dS);
+      if (m <= 1.6) {
+        var y = ceilH * 0.5;
+        if (m === dW) return { mounted: true, wall: 'w', x: WALL_T,     y: y, z: cz };
+        if (m === dE) return { mounted: true, wall: 'e', x: W - WALL_T, y: y, z: cz };
+        if (m === dN) return { mounted: true, wall: 'n', x: cx, y: y, z: WALL_T };
+        return            { mounted: true, wall: 's', x: cx, y: y, z: H - WALL_T };
+      }
+      return { mounted: false, wall: null, x: cx, y: 0.55, z: cz };
     }
+
+    function drawDemarc(an) {
+      var hw = 0.28, hh = 0.40, dp = 0.20, y0 = an.y - hh, y1 = an.y + hh;
+      if (!an.mounted) {                                   // floor-standing cabinet
+        pushBox(P,N,C, an.x-0.22,0,an.z-0.16, an.x+0.22,1.05,an.z+0.16, ENC);
+        pushBox(P,N,C, an.x-0.16,0.12,an.z+0.15, an.x+0.16,0.92,an.z+0.17, PANEL);
+        return;
+      }
+      if (an.wall === 'w' || an.wall === 'e') {
+        var ex0 = (an.wall === 'w') ? an.x : an.x - dp, ex1 = (an.wall === 'w') ? an.x + dp : an.x;
+        pushBox(P,N,C, ex0,y0,an.z-hw, ex1,y1,an.z+hw, ENC);
+        var pf = (an.wall === 'w') ? ex1 - 0.02 : ex0;     // room-facing panel
+        pushBox(P,N,C, pf,y0+0.06,an.z-hw+0.06, pf+0.02,y1-0.06,an.z+hw-0.06, PANEL);
+      } else {
+        var ez0 = (an.wall === 'n') ? an.z : an.z - dp, ez1 = (an.wall === 'n') ? an.z + dp : an.z;
+        pushBox(P,N,C, an.x-hw,y0,ez0, an.x+hw,y1,ez1, ENC);
+        var pz = (an.wall === 'n') ? ez1 - 0.02 : ez0;
+        pushBox(P,N,C, an.x-hw+0.06,y0+0.06,pz, an.x+hw-0.06,y1-0.06,pz+0.02, PANEL);
+      }
+      pushPipe(P,N,C, an.x,y0,an.z, an.x,0,an.z, 0.03,8, CONDUIT);   // conduit down to the floor
+    }
+
+    var ups = st.uplinks || [];
+    for (var ui = 0; ui < ups.length; ui++) drawDemarc(uplinkAnchor(ups[ui]));
     var links = st.links || [];
     if (links.length) {
       var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st, st) : { links: [] };
@@ -437,7 +496,7 @@
         var r2 = NS.room.findRack(st, id);
         if (r2) return { x: r2.gridCell[0]+0.5, z: r2.gridCell[1]+0.5, y: (r2.rackUnits||48)*UNIT_H };
         var u2 = NS.room.findUplink(st, id);
-        if (u2) return { x: u2.gridCell[0]+0.5, z: u2.gridCell[1]+0.5, y: 0.5 };
+        if (u2) { var an = uplinkAnchor(u2); return { x: an.x, z: an.z, y: an.y }; }
         return null;
       };
       for (var li = 0; li < links.length; li++) {
