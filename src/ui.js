@@ -3441,9 +3441,9 @@
     if (!face) return '';
     var accent = vendorAccent(entry);
     var u = Math.max(1, entry.u || 1);
-    if (face === 'server-1u') return svgWrap(200, 24 * u, serverFace(u, accent));
-    if (face === 'server-2u') return svgWrap(200, 24 * u, serverFace(u, accent));
-    if (face === 'gpu')       return svgWrap(200, 24 * u, gpuFace(u, accent, entry.gpuCount || 2));
+    if (face === 'server-1u') return svgWrap(200, 24 * u, serverFace(entry, accent));
+    if (face === 'server-2u') return svgWrap(200, 24 * u, serverFace(entry, accent));
+    if (face === 'gpu')       return svgWrap(200, 24 * u, gpuFace(entry, accent));
     if (face === 'switch')    return svgWrap(200, 24 * u, switchFace(entry, accent));
     if (face === 'nas')       return svgWrap(200, 24 * u, nasFace(entry, accent));
     if (face === 'ups')       return svgWrap(200, 24 * u, upsFace(u, accent));
@@ -3456,8 +3456,9 @@
            '" preserveAspectRatio="none" aria-hidden="true">' + inner + '</svg>';
   }
 
-  function serverFace(u, accent) {
-    var H = 24 * u;
+  function serverFace(entry, accent) {
+    var u = Math.max(1, entry.u || 1), H = 24 * u;
+    var bays = deps.data.faceSpec(entry).bays || (u <= 1 ? 8 : 12);
     var bezelW = 38;
     var out = '<rect x="0" y="0" width="' + bezelW + '" height="' + H +
               '" fill="rgba(0,0,0,0.22)"/>';
@@ -3474,34 +3475,41 @@
       out += '<rect x="' + (ledX - 1) + '" y="' + (3 + k * 5) +
              '" width="2.4" height="2.4" fill="' + ledColors[k] + '"/>';
     }
-    // drive bays on the right (one row per U)
-    var bayCols = 4, bayRows = u;
-    var bayMarginR = 4, bayGap = 2;
-    var bayW = 14;
-    var bayStartX = 200 - bayMarginR - bayCols * (bayW + bayGap) + bayGap;
-    var bayH = (H - 4 * bayRows) / bayRows;
-    for (var rr = 0; rr < bayRows; rr++) {
-      for (var c = 0; c < bayCols; c++) {
-        var bx = bayStartX + c * (bayW + bayGap);
-        var by = 2 + rr * (H / bayRows) + 1;
-        out += '<rect x="' + bx + '" y="' + by + '" width="' + bayW + '" height="' + bayH +
+    // SFF drive-bay grid filling the area right of the bezel. One row;
+    // a 2U+ chassis whose count won't read in one row splits into two.
+    var rows = (u >= 2 && bays > 12) ? 2 : 1;
+    var cols = Math.ceil(bays / rows);
+    var areaX = bezelW + 4, areaW = 200 - areaX - 4, gap = 1.5;
+    var bw = Math.max(2, (areaW - (cols - 1) * gap) / cols);
+    var bh = Math.max(3, ((H - 4) / rows) - gap);
+    var drawn = 0;
+    for (var rr = 0; rr < rows && drawn < bays; rr++) {
+      for (var c = 0; c < cols && drawn < bays; c++) {
+        var bx = areaX + c * (bw + gap), by = 2 + rr * (bh + gap);
+        out += '<rect x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw.toFixed(1) +
+               '" height="' + bh.toFixed(1) +
                '" fill="rgba(0,0,0,0.25)" stroke="rgba(255,255,255,0.18)" stroke-width="0.4" rx="1"/>';
-        // bay handle / label area
-        out += '<rect x="' + (bx + 1) + '" y="' + (by + bayH / 2 - 0.7) +
-               '" width="' + (bayW - 2) + '" height="1.4" fill="rgba(255,255,255,0.10)"/>';
+        out += '<rect x="' + (bx + 1).toFixed(1) + '" y="' + (by + bh / 2 - 0.7).toFixed(1) +
+               '" width="' + Math.max(1, bw - 2).toFixed(1) + '" height="1.4" fill="rgba(255,255,255,0.10)"/>';
+        drawn++;
       }
     }
     return out;
   }
 
+  // Port-cage color by media/speed (echoes reference/device-faces.md S3).
+  function portColorFor(type) {
+    if (type === 'qsfp28' || type === 'qsfp') return '#a070d0';   // 40/100G purple
+    if (type === 'sfp28')                     return '#46b39d';   // 25G teal
+    if (type === 'sfp+')                      return '#ff9d3f';   // 10G orange
+    return '#3aa6e3';                                             // 1G rj45 blue
+  }
+
   function switchFace(entry, accent) {
+    var spec = deps.data.faceSpec(entry);
     var H = 24 * (entry.u || 1);
-    var ports = guessPortCount(entry);
-    var perPort = (entry.bwUpBps || 0) / Math.max(1, ports);
-    var portColor;
-    if (perPort >= 5e10) portColor = '#a070d0';        // 100G+
-    else if (perPort >= 5e9) portColor = '#ff9d3f';    // 10G
-    else portColor = '#3aa6e3';                         // 1G
+    var host = spec.ports || 24, uplink = spec.uplink || 0;
+    var portColor = portColorFor(spec.portType);
     var labelW = 42;
     var out = '<rect x="0" y="0" width="' + labelW + '" height="' + H +
               '" fill="rgba(0,0,0,0.22)"/>';
@@ -3510,58 +3518,64 @@
       out += '<rect x="4" y="' + (4 + k * 5) +
              '" width="2.4" height="2.4" fill="' + (k === 0 ? accent : '#5fff5f') + '"/>';
     }
+    // reserve a right-edge uplink bank (wider QSFP cages, distinct color)
+    var upBankW = uplink ? Math.min(46, uplink * 5 + 4) : 0;
     var portsX = labelW + 3;
-    var portsW = 200 - portsX - 4;
-    var rows = (ports > 16) ? 2 : 1;
-    var cols = Math.ceil(ports / rows);
+    var portsRight = 200 - 4 - (upBankW ? upBankW + 4 : 0);
+    var portsW = portsRight - portsX;
+    var rows = (host > 24) ? 2 : 1;
+    var cols = Math.ceil(host / rows);
     var pw = Math.max(2, (portsW - (cols - 1)) / cols);
     var ph = Math.max(2, ((H - 4) / rows) - 1);
     var rendered = 0;
-    for (var rr = 0; rr < rows && rendered < ports; rr++) {
-      for (var c = 0; c < cols && rendered < ports; c++) {
-        var x = portsX + c * (pw + 1);
-        var y = 2 + rr * (ph + 1);
-        out += '<rect x="' + x + '" y="' + y + '" width="' + pw + '" height="' + ph +
-               '" fill="' + portColor + '" opacity="0.9"/>';
+    for (var rr = 0; rr < rows && rendered < host; rr++) {
+      for (var c = 0; c < cols && rendered < host; c++) {
+        var x = portsX + c * (pw + 1), y = 2 + rr * (ph + 1);
+        out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + pw.toFixed(1) +
+               '" height="' + ph.toFixed(1) + '" fill="' + portColor + '" opacity="0.9"/>';
         rendered++;
+      }
+    }
+    // uplink bank: a few high-speed (QSFP) cages at the far right
+    if (uplink) {
+      var ux0 = 200 - 4 - upBankW;
+      var uw = Math.max(3, (upBankW - (uplink - 1)) / uplink);
+      var uh = Math.max(3, H - 6);
+      out += '<line x1="' + (ux0 - 2).toFixed(1) + '" y1="2" x2="' + (ux0 - 2).toFixed(1) +
+             '" y2="' + (H - 2) + '" stroke="rgba(255,255,255,0.25)" stroke-width="0.5"/>';
+      for (var ub = 0; ub < uplink; ub++) {
+        var ux = ux0 + ub * (uw + 1);
+        out += '<rect x="' + ux.toFixed(1) + '" y="3" width="' + uw.toFixed(1) + '" height="' + uh.toFixed(1) +
+               '" fill="#a070d0" opacity="0.95"/>';
       }
     }
     return out;
   }
 
-  function guessPortCount(entry) {
-    if (entry && entry.name) {
-      var m = entry.name.match(/(\d+)[\s-]?(?:port|p\b)/i);
-      if (m) return Math.max(4, Math.min(96, parseInt(m[1], 10)));
-    }
-    if (entry && entry.bwUpBps >= 3e12) return 32;
-    if (entry && entry.bwUpBps >= 4e11) return 48;
-    return 24;
-  }
-
   function nasFace(entry, accent) {
     var H = 24 * (entry.u || 2);
-    var storage = entry.storageTB || 24;
-    var bays = Math.max(4, Math.min(24, Math.round(storage / 6)));
-    var cols = (bays > 12) ? 6 : 4;
+    var bays = deps.data.faceSpec(entry).bays || 12;
+    // one row up to 12 bays; denser arrays split into two rows.
+    var cols = (bays > 12) ? Math.ceil(bays / 2) : bays;
     var rows = Math.ceil(bays / cols);
-    var marginX = 4, gap = 1.5;
+    var marginX = 4, gap = 1.2;
     var avail = 200 - marginX * 2;
     var bw = (avail - (cols - 1) * gap) / cols;
     var bh = ((H - 4) / rows) - gap;
-    var out = '';
-    for (var rr = 0; rr < rows; rr++) {
-      for (var c = 0; c < cols; c++) {
-        if (rr * cols + c >= bays) continue;
+    var out = '', drawn = 0;
+    for (var rr = 0; rr < rows && drawn < bays; rr++) {
+      for (var c = 0; c < cols && drawn < bays; c++) {
         var x = marginX + c * (bw + gap);
         var y = 2 + rr * (bh + gap);
-        out += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh +
+        out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) +
+               '" height="' + bh.toFixed(1) +
                '" fill="rgba(0,0,0,0.32)" stroke="' + accent + '" stroke-width="0.4" rx="0.8"/>';
-        out += '<rect x="' + (x + 1.4) + '" y="' + (y + bh / 2 - 0.6) +
-               '" width="' + (bw - 4) + '" height="1.2" fill="rgba(255,255,255,0.12)"/>';
+        out += '<rect x="' + (x + 1.2).toFixed(1) + '" y="' + (y + bh / 2 - 0.6).toFixed(1) +
+               '" width="' + Math.max(1, bw - 3).toFixed(1) + '" height="1.2" fill="rgba(255,255,255,0.12)"/>';
         // drive activity LED on the left edge of each bay
-        out += '<rect x="' + (x + 0.6) + '" y="' + (y + bh - 1.6) +
+        out += '<rect x="' + (x + 0.6).toFixed(1) + '" y="' + (y + bh - 1.6).toFixed(1) +
                '" width="1" height="1" fill="' + accent + '"/>';
+        drawn++;
       }
     }
     return out;
@@ -3635,43 +3649,40 @@
     return out;
   }
 
-  function gpuFace(u, accent, gpuCount) {
-    var H = 24 * u;
-    var n = Math.min(8, Math.max(1, gpuCount || 2));
-    var rows = (n <= 2) ? 1 : 2;
-    var cols = Math.ceil(n / rows);
-    var marginX = 8, marginY = 3;
-    var gx = (200 - marginX * 2) / cols;
-    var gy = (H - marginY * 2) / rows;
-    var out = '';
-    var drawn = 0;
-    for (var rr = 0; rr < rows && drawn < n; rr++) {
-      for (var c = 0; c < cols && drawn < n; c++) {
-        var x = marginX + c * gx + 1;
-        var y = marginY + rr * gy + 1;
-        var ww = gx - 2;
-        var hh = gy - 2;
-        // GPU shroud
-        out += '<rect x="' + x + '" y="' + y + '" width="' + ww + '" height="' + hh +
-               '" fill="rgba(0,0,0,0.42)" stroke="' + accent + '" stroke-width="0.6" rx="1"/>';
-        // fan housing (rectangle in middle)
-        var fanW = ww * 0.45, fanH = hh * 0.7;
-        var fx = x + (ww - fanW) / 2;
-        var fy = y + (hh - fanH) / 2;
-        out += '<rect x="' + fx + '" y="' + fy + '" width="' + fanW + '" height="' + fanH +
-               '" fill="none" stroke="' + accent + '" stroke-width="0.5"/>';
-        // fan hub
-        out += '<rect x="' + (fx + fanW / 2 - 0.8) + '" y="' + (fy + fanH / 2 - 0.8) +
-               '" width="1.6" height="1.6" fill="' + accent + '"/>';
-        // heat fins (vertical lines) on the right portion
-        var finCount = 4;
-        for (var f = 0; f < finCount; f++) {
-          var lx = x + ww - 1.5 - f * 1.5;
-          out += '<line x1="' + lx + '" y1="' + (y + 1.5) + '" x2="' + lx + '" y2="' + (y + hh - 1.5) +
-                 '" stroke="rgba(255,255,255,0.18)" stroke-width="0.4"/>';
-        }
-        drawn++;
-      }
+  // GPU box FRONT = a perforated air intake (the GPUs sit internally and
+  // are NOT visible from the front, per reference/device-faces.md S3): a
+  // control panel, a dense intake grille, a small NVMe bay row, and a
+  // bottom strip of GPU-count pips (conveys "Nx GPU" without faking slabs).
+  function gpuFace(entry, accent) {
+    var u = Math.max(1, entry.u || 1), H = 24 * u;
+    var spec = deps.data.faceSpec(entry);
+    var gpu = spec.gpu || 2, nvme = spec.nvme || 4;
+    var panelW = 28;
+    var out = '<rect x="0" y="0" width="' + panelW + '" height="' + H + '" fill="rgba(0,0,0,0.28)"/>';
+    out += '<rect x="3" y="3" width="2.6" height="2.6" fill="' + accent + '"/>';
+    out += '<rect x="3" y="7" width="2.6" height="2.6" fill="#5fff5f"/>';
+    var inX = panelW + 3, inW = 200 - inX - 4;
+    // intake grille: dense vertical slats across the body
+    var slats = Math.max(8, Math.floor(inW / 2.6));
+    for (var i = 0; i < slats; i++) {
+      var lx = inX + (i + 0.5) * (inW / slats);
+      out += '<line x1="' + lx.toFixed(1) + '" y1="3" x2="' + lx.toFixed(1) + '" y2="' + (H - 3) +
+             '" stroke="rgba(0,0,0,0.32)" stroke-width="0.8"/>';
+    }
+    // NVMe bay row across the top of the intake
+    var nbw = (inW - (nvme - 1) * 1.5) / nvme, nbh = Math.min(7, H * 0.28);
+    for (var b = 0; b < nvme; b++) {
+      var nx = inX + b * (nbw + 1.5);
+      out += '<rect x="' + nx.toFixed(1) + '" y="2.5" width="' + Math.max(2, nbw).toFixed(1) +
+             '" height="' + nbh.toFixed(1) +
+             '" fill="rgba(0,0,0,0.34)" stroke="rgba(255,255,255,0.18)" stroke-width="0.4" rx="0.6"/>';
+    }
+    // GPU-count pips along the bottom
+    for (var g = 0; g < gpu; g++) {
+      var px = inX + 1 + g * 4;
+      if (px > 196) break;
+      out += '<rect x="' + px.toFixed(1) + '" y="' + (H - 3.5) +
+             '" width="2.6" height="2" fill="' + accent + '" opacity="0.9"/>';
     }
     return out;
   }

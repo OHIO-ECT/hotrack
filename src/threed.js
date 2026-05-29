@@ -50,15 +50,32 @@
     if (b >= 1e10) return [0.85,0.45,0.10];    // 10G orange
     return [0.20,0.42,0.70];                   // 1G blue
   }
+  // Cold-face cell count comes from the shared data.faceSpec (the same
+  // per-model numbers the 2D faces draw, per reference/device-faces.md S5),
+  // capped so the small 3D face stays legible rather than a smear.
+  function faceCells(e) {
+    var fs = (NS.data && NS.data.faceSpec) ? NS.data.faceSpec(e) : null;
+    var n = 0;
+    if (fs) {
+      if (fs.kind === 'switch')      n = fs.ports;
+      else if (fs.kind === 'server') n = fs.bays;
+      else if (fs.kind === 'nas')    n = fs.bays;
+      else if (fs.kind === 'gpu')    n = 10;            // intake slats
+      else if (fs.kind === 'ups')    n = 3;
+      else if (fs.kind === 'pdu')    n = fs.outlets || 6;
+    }
+    return Math.max(0, Math.min(24, n || 0));
+  }
   function faceSpec(e) {
+    var cells = faceCells(e);
     switch (e.category) {
-      case 'switch': return { cells: 12, cellCol: speedCol(e),      led: [0.30,0.72,1.0] };  // ports
-      case 'server': return { cells: 6,  cellCol: [0.06,0.07,0.08], led: [0.35,1.0,0.45] };  // drive bays
-      case 'nas':    return { cells: 8,  cellCol: [0.05,0.06,0.07], led: [0.35,1.0,0.45] };
-      case 'gpu':    return { cells: 3,  cellCol: [0.04,0.04,0.05], led: [0.55,0.90,0.20] }; // fan shrouds
-      case 'ups':    return { cells: 3,  cellCol: [0.10,0.09,0.05], led: [0.35,1.0,0.45] };
-      case 'pdu':    return { cells: 6,  cellCol: [0.07,0.07,0.09], led: null };             // outlets
-      default:       return { cells: 0,  cellCol: null,             led: null };
+      case 'switch': return { cells: cells, cellCol: speedCol(e),      led: [0.30,0.72,1.0] };  // ports
+      case 'server': return { cells: cells, cellCol: [0.06,0.07,0.08], led: [0.35,1.0,0.45] };  // drive bays
+      case 'nas':    return { cells: cells, cellCol: [0.05,0.06,0.07], led: [0.35,1.0,0.45] };
+      case 'gpu':    return { cells: cells, cellCol: [0.04,0.04,0.05], led: [0.55,0.90,0.20] }; // intake
+      case 'ups':    return { cells: cells, cellCol: [0.10,0.09,0.05], led: [0.35,1.0,0.45] };
+      case 'pdu':    return { cells: cells, cellCol: [0.07,0.07,0.09], led: null };             // outlets
+      default:       return { cells: 0,     cellCol: null,             led: null };
     }
   }
   // Lay detail boxes (a port/bay row + status LEDs) on a device's front

@@ -203,6 +203,69 @@
     return null;
   }
 
+  // ── UI9/3D5 device-face spec (distilled from reference/device-faces.md S5) ──
+  //
+  // Per-entry FRONT-face geometry - the real port / drive-bay / outlet
+  // counts a renderer lays out, instead of guessing. Pure + DOM-free so the
+  // 2D (ui.renderDeviceFace) and 3D (threed.pushDeviceFace) faces draw to the
+  // SAME numbers. A small per-id override map pins the vendor models the
+  // generic rules would miss (the catalog is the source of truth, so these
+  // ids are stable); everything else derives from category + U + name + bw.
+  // Returns { kind, ... } keyed by category.
+
+  var SWITCH_FACE = {            // host port count + uplink bank (reference S5)
+    'cisco-c9300-48p':        { ports: 48, uplink: 4,  portType: 'rj45' },
+    'cisco-n9k-c93180yc-fx3': { ports: 48, uplink: 6,  portType: 'sfp28' },
+    'arista-7050sx3-48yc12':  { ports: 48, uplink: 12, portType: 'sfp+' },
+    'juniper-qfx5120-48y':    { ports: 48, uplink: 8,  portType: 'sfp28' },
+    'arista-7060cx-32s':      { ports: 32, uplink: 0,  portType: 'qsfp28' }
+  };
+  var SERVER_BAYS = {            // SFF front drive bays
+    'dell-poweredge-r650': 10, 'dell-poweredge-r660': 10,
+    'hpe-proliant-dl360-gen11': 8, 'lenovo-thinksystem-sr630-v3': 10,
+    'supermicro-1029u-tn10rt': 10, 'dell-poweredge-r750': 24,
+    'hpe-proliant-dl380-gen11': 24, 'dell-poweredge-r760xa': 8
+  };
+  var NAS_BAYS = {               // all-flash front bays (SFF/NVMe)
+    'netapp-aff-c250': 24, 'pure-flasharray-x20-r3': 20,
+    'dell-powerstore-500t': 25, 'qnap-ts-h2490fu': 24
+  };
+
+  function switchFaceSpec(e) {
+    var ov = SWITCH_FACE[e.id];
+    if (ov) return { ports: ov.ports, uplink: ov.uplink, portType: ov.portType };
+    var m = (e.name || '').match(/(\d+)\s*-?\s*port/i);
+    var bw = e.bwUpBps || 0;
+    var ports = m ? parseInt(m[1], 10) : (bw >= 1e12 ? 32 : 48);
+    // 1G access (rj45) / 10G (sfp+) / 100G spine (qsfp28) by aggregate bw
+    var portType = (bw >= 1e12) ? 'qsfp28' : (bw >= 4e11 ? 'sfp+' : 'rj45');
+    // a spine (uniform QSFP) has no separate uplink bank; access has a few
+    var uplink = (portType === 'qsfp28') ? 0 : 4;
+    return { ports: ports, uplink: uplink, portType: portType };
+  }
+
+  function faceSpec(e) {
+    if (!e || !e.category) return { kind: 'bar' };
+    var u = Math.max(1, e.u || 1);
+    switch (e.category) {
+      case 'switch':
+        var s = switchFaceSpec(e);
+        return { kind: 'switch', ports: s.ports, uplink: s.uplink, portType: s.portType };
+      case 'server':
+        return { kind: 'server', bays: SERVER_BAYS[e.id] || (u <= 1 ? 8 : 12) };
+      case 'gpu':
+        return { kind: 'gpu', gpu: e.gpuCount || 2,
+                 nvme: ((e.gpuCount || 0) >= 8 || u >= 6) ? 8 : 4, intake: true };
+      case 'nas':
+        var nb = NAS_BAYS[e.id];
+        return { kind: 'nas',
+                 bays: (nb != null) ? nb : (u >= 4 ? 24 : (u === 3 ? 16 : 12)) };
+      case 'ups': return { kind: 'ups' };
+      case 'pdu': return { kind: 'pdu', outlets: 12 };
+      default:    return { kind: 'bar' };
+    }
+  }
+
   // Pretty BTU = watts * 3.412 unless overridden.
   function btuOf(entry) {
     if (!entry) return 0;
@@ -216,6 +279,7 @@
     EXTENDED_CATALOG: EXTENDED_CATALOG,
     mergeCatalog: mergeCatalog,
     getEntry: getEntry,
+    faceSpec: faceSpec,
     btuOf: btuOf,
     isBuiltin: isBuiltin,
     loadCsvCatalog: loadCsvCatalog,

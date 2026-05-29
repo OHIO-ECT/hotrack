@@ -277,13 +277,19 @@ pattern) as the grid every face snaps to.
 
 ## 7. Build-to notes per consumer
 
-- **UI9** (2D front, `renderDeviceFace`): replace `guessPortCount` and the
-  `storageTB / 6` bay guess with section 5 counts; add the left control /
-  display panel zone; split switch host ports from the uplink bank; keep the
-  `200 x 24u` viewBox and the existing speed-colour scheme.
-- **3D5** (`faceSpec` / `pushDeviceFace`): bump the coarse per-category cell
-  counts toward section 5 (switch 48 not 12, NAS 24 not 8), allowing 2 rows
-  for 48-port; the cold face is the only detailed one today.
+The counts in sections 3-5 are now a live function, `Hotrack.data.faceSpec(entry)`
+([src/data.js](../src/data.js)): a per-id override map for the vendor models +
+generic category/U/bw rules. Both the 2D and 3D faces read it, so the spec and
+the render stay in one place. To tune a face, edit the spec there.
+
+- **UI9** (2D front, `renderDeviceFace`): **done.** `guessPortCount` and the
+  `storageTB / 6` bay guess are gone; `switchFace`/`serverFace`/`nasFace`/
+  `gpuFace` read `data.faceSpec`. Switches split host ports from a coloured
+  uplink bank; the GPU front is an air intake (not slabs); the `200 x 24u`
+  viewBox and speed-colour scheme are kept.
+- **3D5** (`faceSpec` / `pushDeviceFace`): **done.** The cold-face cell count
+  now derives from `data.faceSpec` (capped at 24 so the small 3D face stays
+  legible) instead of the old coarse per-category constants.
 - **UI13** (rear view): new from sections 3-4 - the 0U PDU receptacle strips
   in the rear channels + each device's PSU inlets. The `plug_style` column
   already carries the input plug type.
