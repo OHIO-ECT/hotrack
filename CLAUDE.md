@@ -255,6 +255,16 @@ Edge (not Chrome). Filter by URL substring because Edge spawns a
   lists the still-queued task IDs that must ship first; `-` when none).
   Best-pick-first order across tiers (S rows first, then M, then L).
 
+## Reference docs
+
+- **Device faces** - before touching any procedural device-face renderer
+  ([src/ui.js](src/ui.js) `renderDeviceFace`, [src/threed.js](src/threed.js)
+  `pushDeviceFace`/`faceSpec`, or the queued UI13 rear / UI14 cabling), read
+  [reference/device-faces.md](reference/device-faces.md). It maps every
+  catalog entry to its real front/rear layout (port counts, drive bays, PDU
+  receptacle strips, PSU inlets) so the faces stop guessing
+  (`guessPortCount`, `storageTB/6`). Reference only - no Visio bitmaps ship.
+
 ## Outstanding big-ticket work (also in TODO.md)
 
 - **D1** - Documentation site at `docs/` in ENE's shape (`index.html`,
