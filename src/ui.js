@@ -2606,6 +2606,17 @@
       barRow('Cooling', s.btu,   s.coolingCap, 'BTU', fmtInt),
       barRow('Budget',  s.cost,  budget != null ? budget : 0, '', fmtDollar, true, s.coolCost)
     ];
+    // UI12: a Network bar appears only on the Connections layer - aggregate
+    // bandwidth routed to the ISPs vs the total capacity of every ISP uplink
+    // in the room. Both come from engine.connInfo's per-uplink load/cap (bps,
+    // shown as Gbps; muted "no cap" fallback when there are no uplinks).
+    if (currentLayer() === 'connections' && deps.engine.connInfo) {
+      var ci = deps.engine.connInfo(state, state);
+      var netLoad = 0, netCap = 0;
+      for (var ni = 0; ni < ci.uplinks.length; ni++) { netLoad += ci.uplinks[ni].load; netCap += ci.uplinks[ni].cap; }
+      var fmtGbps = function (n) { return (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString(); };
+      rows.push(barRow('Network', netLoad / 1e9, netCap / 1e9, 'Gbps', fmtGbps, false));
+    }
     els.toolbarBars.innerHTML = rows.join('');
     // The legacy below-toolbar strip is no longer used; clear it so it
     // collapses via the `:empty { display: none }` rule.
@@ -2722,6 +2733,7 @@
     if (!connOn) ui.connTool = null;
     renderConnections();
     renderRack();         // the rack-elevation (lower-right) pane shows the layer's instructions
+    renderHeadroomBars(); // UI12: show/hide the Network bar with the layer
   }
 
   // For a non-Rack layer, the (inert) rack-elevation pane shows the

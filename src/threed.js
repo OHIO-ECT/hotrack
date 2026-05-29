@@ -165,6 +165,52 @@
     pushBox(P,N,C, x1-t,y0,z0,  x1,y1,z1,   col);   // right edge
   }
 
+  // A round, capped pipe (cylinder) between two arbitrary points - used for
+  // the connection cable runs so they read as round conduit, not square bars.
+  // Cull is off, so winding doesn't matter; radial normals on the sides give
+  // a rounded shade, flat caps close the ends (a small overlap at elbows hides
+  // the joint).
+  function pushPipe(P, N, C, x0, y0, z0, x1, y1, z1, r, segs, col) {
+    var ax = x1 - x0, ay = y1 - y0, az = z1 - z0;
+    var L = Math.hypot(ax, ay, az); if (L < 1e-6) return;
+    var dx = ax / L, dy = ay / L, dz = az / L;
+    // pick a reference not parallel to the axis, then build basis u,v
+    var refx = (Math.abs(dy) < 0.99) ? 0 : 1, refy = (Math.abs(dy) < 0.99) ? 1 : 0;
+    var ux = dy*0 - dz*refy, uy = dz*refx - dx*0, uz = dx*refy - dy*refx;
+    var ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+    var vx = dy*uz - dz*uy, vy = dz*ux - dx*uz, vz = dx*uy - dy*ux;
+    function dir(i) { var a = i / segs * 6.2831853, c = Math.cos(a), s = Math.sin(a);
+      return [ux*c + vx*s, uy*c + vy*s, uz*c + vz*s]; }
+    function vtx(px, py, pz, nx, ny, nz) { P.push(px,py,pz); N.push(nx,ny,nz); C.push(col[0],col[1],col[2]); }
+    for (var i = 0; i < segs; i++) {
+      var d0 = dir(i), d1 = dir(i+1);
+      var a0x=x0+r*d0[0],a0y=y0+r*d0[1],a0z=z0+r*d0[2], a1x=x0+r*d1[0],a1y=y0+r*d1[1],a1z=z0+r*d1[2];
+      var b0x=x1+r*d0[0],b0y=y1+r*d0[1],b0z=z1+r*d0[2], b1x=x1+r*d1[0],b1y=y1+r*d1[1],b1z=z1+r*d1[2];
+      vtx(a0x,a0y,a0z, d0[0],d0[1],d0[2]); vtx(a1x,a1y,a1z, d1[0],d1[1],d1[2]); vtx(b1x,b1y,b1z, d1[0],d1[1],d1[2]);  // side
+      vtx(a0x,a0y,a0z, d0[0],d0[1],d0[2]); vtx(b1x,b1y,b1z, d1[0],d1[1],d1[2]); vtx(b0x,b0y,b0z, d0[0],d0[1],d0[2]);
+      vtx(x0,y0,z0, -dx,-dy,-dz); vtx(a1x,a1y,a1z, -dx,-dy,-dz); vtx(a0x,a0y,a0z, -dx,-dy,-dz);                       // cap p0
+      vtx(x1,y1,z1,  dx, dy, dz); vtx(b0x,b0y,b0z,  dx, dy, dz); vtx(b1x,b1y,b1z,  dx, dy, dz);                       // cap p1
+    }
+  }
+
+  // A low-poly UV sphere centered at (cx,cy,cz) - dropped at pipe junctions
+  // so elbows / tees read as a rounded fitting instead of two flat-capped
+  // cylinders clipping into each other.
+  function pushSphere(P, N, C, cx, cy, cz, r, segs, col) {
+    var lon = segs * 2;
+    function nrm(th, ph) { var st = Math.sin(th); return [st * Math.cos(ph), Math.cos(th), st * Math.sin(ph)]; }
+    function vtx(n) { P.push(cx + r*n[0], cy + r*n[1], cz + r*n[2]); N.push(n[0], n[1], n[2]); C.push(col[0], col[1], col[2]); }
+    for (var i = 0; i < segs; i++) {
+      var th0 = i / segs * Math.PI, th1 = (i + 1) / segs * Math.PI;
+      for (var j = 0; j < lon; j++) {
+        var ph0 = j / lon * 6.2831853, ph1 = (j + 1) / lon * 6.2831853;
+        var p00 = nrm(th0, ph0), p01 = nrm(th0, ph1), p10 = nrm(th1, ph0), p11 = nrm(th1, ph1);
+        vtx(p00); vtx(p10); vtx(p11);
+        vtx(p00); vtx(p11); vtx(p01);
+      }
+    }
+  }
+
   // Hot-side direction for a rack orientation, in (dx,dz) tile units.
   function hotDir(o) {
     switch (o) { case 'S': return [0,1]; case 'E': return [1,0]; case 'W': return [-1,0]; default: return [0,-1]; }
@@ -336,9 +382,11 @@
 
   // COOLING overlay (3D8): floor sources render as a perforated raised-floor
   // grate (dark metal tile with a 4x4 grid of cyan airflow holes, set flush
-  // in the floor); overhead sources render as a square louvered ceiling
-  // diffuser (light-metal backing plate + three concentric cyan throw vanes
-  // stepping down) hung from the ceiling. All procedural, cyan-tinted.
+  // in the floor); overhead sources render as a square ceiling diffuser. Its
+  // TOP face (the angle the user actually looks from in orbit) is bright cyan
+  // with raised concentric square ridges - the classic nested-square diffuser
+  // read - so it's instantly identifiable looking straight down; downward
+  // throw vanes hang beneath for the walk / from-below view. All procedural.
   function buildCooling(st) {
     var P = [], N = [], C = [], ceilH = roomCeilH(st), cs = st.coolSources || [];
     for (var ci = 0; ci < cs.length; ci++) {
@@ -351,10 +399,17 @@
         }
       } else {
         var top = ceilH - 0.02;
-        pushBox(P,N,C, cgx+0.10,top-0.03,cgy+0.10, cgx+0.90,top,cgy+0.90, [0.50,0.56,0.60]);   // backing plate
+        // cyan top plate (identifiable from above) ...
+        pushBox(P,N,C, cgx+0.10,top-0.05,cgy+0.10, cgx+0.90,top,cgy+0.90, [0.16,0.72,0.82]);
+        // ... with raised light-cyan concentric ridges on the top surface
+        for (var tr = 0; tr < 3; tr++) {
+          var ti = 0.16 + tr * 0.11;
+          pushSquareRing(P,N,C, cgx+ti,cgy+ti, cgx+1-ti,cgy+1-ti, top, top+0.02, 0.03, [0.66,0.92,0.97]);
+        }
+        // downward throw vanes (seen from below / in walk mode)
         for (var rr = 0; rr < 3; rr++) {
-          var ins = 0.14 + rr * 0.11, yy = top - 0.05 - rr * 0.03;
-          pushSquareRing(P,N,C, cgx+ins,cgy+ins, cgx+1-ins,cgy+1-ins, yy-0.02,yy, 0.03, [0.28,0.62,0.74]);
+          var ins = 0.16 + rr * 0.10, yy = top - 0.07 - rr * 0.03;
+          pushSquareRing(P,N,C, cgx+ins,cgy+ins, cgx+1-ins,cgy+1-ins, yy-0.02,yy, 0.03, [0.20,0.55,0.66]);
         }
       }
     }
@@ -389,11 +444,17 @@
         var a = ep(links[li].from), b = ep(links[li].to);
         if (!a || !b) continue;
         var col = over[links[li].from + '>' + links[li].to] ? [0.78,0.24,0.18] : [0.23,0.65,0.89];
-        // riser at a, X-run at a.z, Z-run at b.x, drop at b
-        pushBox(P,N,C, a.x-cT,Math.min(a.y,yT),a.z-cT, a.x+cT,Math.max(a.y,yT),a.z+cT, col);
-        pushBox(P,N,C, Math.min(a.x,b.x)-cT,yT-cT,a.z-cT, Math.max(a.x,b.x)+cT,yT+cT,a.z+cT, col);
-        pushBox(P,N,C, b.x-cT,yT-cT,Math.min(a.z,b.z)-cT, b.x+cT,yT+cT,Math.max(a.z,b.z)+cT, col);
-        pushBox(P,N,C, b.x-cT,Math.min(b.y,yT),b.z-cT, b.x+cT,Math.max(b.y,yT),b.z+cT, col);
+        // round pipe run: riser up from a -> over along the tray (X then Z)
+        // -> drop to b, with a sphere fitting at each tray-level corner so
+        // the elbows / tees read as rounded joints (not clipping flat caps).
+        pushPipe(P,N,C, a.x,Math.min(a.y,yT)-cT,a.z, a.x,yT,a.z,           cT,8,col);   // riser
+        pushPipe(P,N,C, a.x,yT,a.z,                  b.x,yT,a.z,           cT,8,col);   // X-run
+        pushPipe(P,N,C, b.x,yT,a.z,                  b.x,yT,b.z,           cT,8,col);   // Z-run
+        pushPipe(P,N,C, b.x,yT,b.z,                  b.x,Math.min(b.y,yT)-cT,b.z, cT,8,col);   // drop
+        var jr = cT * 1.35;                                                            // joint fitting radius
+        pushSphere(P,N,C, a.x,yT,a.z, jr,8,col);
+        pushSphere(P,N,C, b.x,yT,a.z, jr,8,col);
+        pushSphere(P,N,C, b.x,yT,b.z, jr,8,col);
       }
     }
     return meshArrays(P,N,C, 1);
@@ -457,8 +518,11 @@
       '<canvas class="hr-3d-canvas"></canvas>' +
       '<div class="hr-3d-bar">' +
         '<span class="hr-3d-title">3D View</span>' +
-        '<span class="hr-3d-hint">Drag to orbit · Wheel to zoom · Esc to exit</span>' +
-        '<span class="hr-3d-modes" role="group" aria-label="Camera mode">' +
+        '<span class="hr-3d-hint">Drag to pan · Right-drag to rotate · Wheel to zoom · Esc to exit</span>' +
+        // Orbit / Walk / Fly selector is hidden for now (user request); the
+        // mode machinery stays wired so it can be un-hidden later. The view
+        // is locked to orbit.
+        '<span class="hr-3d-modes" role="group" aria-label="Camera mode" style="display:none">' +
           '<button type="button" class="hr-3d-mode on" data-mode="orbit" aria-pressed="true" title="Orbit the room (drag + wheel)">Orbit</button>' +
           '<button type="button" class="hr-3d-mode" data-mode="walk" aria-pressed="false" title="Walk at eye height (WASD + mouse-look, collides with walls and racks)">Walk</button>' +
           '<button type="button" class="hr-3d-mode" data-mode="fly" aria-pressed="false" title="Free-fly (WASD + Q/E + mouse-look)">Fly</button>' +
@@ -572,6 +636,22 @@
     return [e[0] + f[0], e[1] + f[1], e[2] + f[2]];
   }
 
+  // Pan the orbit target across the view plane by a pixel delta. The eye is
+  // derived from the target, so this slides the whole view; the step scales
+  // with zoom (dist) so it feels consistent at any distance.
+  function panOrbit(dx, dy) {
+    var eye = orbitEye();
+    var fx = cam.target[0]-eye[0], fy = cam.target[1]-eye[1], fz = cam.target[2]-eye[2];
+    var fl = Math.hypot(fx, fy, fz) || 1; fx/=fl; fy/=fl; fz/=fl;
+    // right = normalize(cross(fwd, worldUp)); up = cross(right, fwd)
+    var rx = -fz, ry = 0, rz = fx, rl = Math.hypot(rx, ry, rz) || 1; rx/=rl; rz/=rl;
+    var ux = ry*fz - rz*fy, uy = rz*fx - rx*fz, uz = rx*fy - ry*fx;
+    var k = cam.dist * 0.0016;
+    cam.target[0] += -dx*k*rx + dy*k*ux;
+    cam.target[1] +=             dy*k*uy;
+    cam.target[2] += -dx*k*rz + dy*k*uz;
+  }
+
   // Rack footprint AABBs (anchor tile + 0.5 into the hot side, matching
   // buildStatic) used for walk-mode collision.
   function rackFootprints(st) {
@@ -619,7 +699,7 @@
   }
 
   var HINTS = {
-    orbit: 'Drag to orbit · Wheel to zoom · Esc to exit',
+    orbit: 'Drag to pan · Right-drag to rotate · Wheel to zoom · Esc to exit',
     walk:  'Click for mouse-look · Drag to look · WASD to walk · Esc to exit',
     fly:   'Drag to look · WASD + Q/E to fly · Wheel to dolly · Esc to exit'
   };
@@ -711,16 +791,23 @@
       if (cam.mode !== 'orbit' && canvas.requestPointerLock) {
         try { canvas.requestPointerLock(); } catch (e) {}
       }
-      drag = { x: ev.clientX, y: ev.clientY };
+      drag = { x: ev.clientX, y: ev.clientY, btn: ev.button };
       try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
     });
+    // suppress the browser context menu so right-drag can rotate the orbit
+    on(canvas, 'contextmenu', function (ev) { ev.preventDefault(); });
     on(canvas, 'pointermove', function (ev) {
       if (!drag || document.pointerLockElement === canvas) return;   // locked -> mouselook handler drives it
       var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
       drag.x = ev.clientX; drag.y = ev.clientY;
       if (cam.mode === 'orbit') {
-        cam.az -= dx * 0.008;
-        cam.el = Math.max(0.05, Math.min(1.5, cam.el + dy * 0.006));
+        // left-drag pans the target across the view; right-drag rotates.
+        if (drag.btn === 2) {
+          cam.az -= dx * 0.008;
+          cam.el = Math.max(0.05, Math.min(1.5, cam.el + dy * 0.006));
+        } else {
+          panOrbit(dx, dy);
+        }
       } else {
         cam.yaw -= dx * 0.005;
         cam.pitch = Math.max(-1.4, Math.min(1.4, cam.pitch - dy * 0.005));
