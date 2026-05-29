@@ -547,6 +547,143 @@
     return meshArrays(P,N,C, 1);
   }
 
+  // 3D10: build the animated traffic-pulse paths from the SAME link geometry
+  // buildConn draws (riser -> tray X-run -> Z-run -> drop), plus an arc-length
+  // table so beads ride the cable at constant speed, and per-link cap/load/
+  // over (from engine.connInfo). Each link gets two bead streams: one flowing
+  // toward the ISP/uplink (upload) and one away (download).
+  function buildConnPaths(st) {
+    connPaths = []; connBeads = [];
+    var links = st.links || [];
+    if (!links.length) return;
+    var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
+    function uplinkAnchor(u) {
+      var cx = u.gridCell[0] + 0.5, cz = u.gridCell[1] + 0.5;
+      var dW = cx, dE = W - cx, dN = cz, dS = H - cz, m = Math.min(dW, dE, dN, dS);
+      if (m <= 1.6) { var y = ceilH * 0.5;
+        if (m === dW) return { x: WALL_T, y: y, z: cz };
+        if (m === dE) return { x: W - WALL_T, y: y, z: cz };
+        if (m === dN) return { x: cx, y: y, z: WALL_T };
+        return            { x: cx, y: y, z: H - WALL_T };
+      }
+      return { x: cx, y: 0.55, z: cz };
+    }
+    function isUplink(id) { return !!(NS.room.findUplink && NS.room.findUplink(st, id)); }
+    function ep(id) {
+      var r2 = NS.room.findRack(st, id);
+      if (r2) return { x: r2.gridCell[0]+0.5, z: r2.gridCell[1]+0.5, y: (r2.rackUnits||48)*UNIT_H };
+      var u2 = NS.room.findUplink(st, id);
+      if (u2) { var an = uplinkAnchor(u2); return { x: an.x, z: an.z, y: an.y }; }
+      return null;
+    }
+    var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st, st) : { links: [] };
+    var info = {};
+    for (var k = 0; k < ci2.links.length; k++) { var L = ci2.links[k]; info[L.from+'>'+L.to] = { cap:L.cap, load:L.load, over:L.over }; }
+    var maxTop = 0;
+    for (var ri = 0; ri < (st.racks||[]).length; ri++) maxTop = Math.max(maxTop, (st.racks[ri].rackUnits||48)*UNIT_H);
+    var yT = maxTop + 0.5, cT = 0.05;
+    // stable pseudo-random per seed (varies bead phase/speed without Math.random,
+    // which would make beads jump every frame).
+    function hash(s) { var x = Math.sin(s*127.1 + 0.7) * 43758.5453; return x - Math.floor(x); }
+    // map a bps capacity to a 0..4 tier (~100M -> 0, ~1T -> 4) for pulse speed.
+    function capTier(cap) { return Math.max(0, Math.min(4, Math.log(Math.max(cap,1)/1e8)/Math.LN10)); }
+
+    for (var li = 0; li < links.length; li++) {
+      var fr = links[li].from, to = links[li].to;
+      var a = ep(fr), b = ep(to);
+      if (!a || !b) continue;
+      var pts = [
+        [a.x, Math.min(a.y,yT)-cT, a.z],
+        [a.x, yT, a.z],
+        [b.x, yT, a.z],
+        [b.x, yT, b.z],
+        [b.x, Math.min(b.y,yT)-cT, b.z]
+      ];
+      var seg = [], total = 0;
+      for (var p = 0; p < pts.length-1; p++) {
+        var d = Math.hypot(pts[p+1][0]-pts[p][0], pts[p+1][1]-pts[p][1], pts[p+1][2]-pts[p][2]);
+        seg.push(d); total += d;
+      }
+      var nfo = info[fr+'>'+to] || info[to+'>'+fr] || { cap:1e10, load:0, over:false };
+      // s increases toward `to`; treat the uplink end as the ISP (so toward it
+      // = upload). Rack-rack links fall back to from->to as the "up" direction.
+      var ispAtB = isUplink(to) || !isUplink(fr);
+      var loadFrac = nfo.cap > 0 ? Math.max(0, Math.min(1, nfo.load/nfo.cap)) : 0;
+      var spd = 0.175 + 0.25 * capTier(nfo.cap);   // cycles/sec - MORE CAPACITY -> FASTER (tier 0..4 -> ~0.18..1.18)
+      var pathIdx = connPaths.length;
+      connPaths.push({ pts: pts, seg: seg, total: total, over: nfo.over });
+      var perDir = 2 + Math.round(loadFrac * 4);   // denser where load is higher
+      for (var dir = 0; dir < 2; dir++) {          // 0 = up (toward ISP), 1 = down
+        var forward = (dir === 0) ? ispAtB : !ispAtB;
+        for (var bd = 0; bd < perDir; bd++) {
+          var seed = (li+1)*31 + dir*7 + bd*101;
+          connBeads.push({
+            path: pathIdx, forward: forward,
+            offset: hash(seed),
+            speed: spd * (0.85 + 0.30*hash(seed+13))   // +/-15% jitter for an organic, bursty look
+          });
+        }
+      }
+    }
+  }
+
+  // Position a parametric distance s in [0,1] along a path by arc length.
+  function pathPointAt(path, s) {
+    var pts = path.pts;
+    if (path.total <= 0) return pts[0];
+    var d = s * path.total, seg = path.seg;
+    for (var i = 0; i < seg.length; i++) {
+      if (d <= seg[i] || i === seg.length - 1) {
+        var f = seg[i] > 0 ? d/seg[i] : 0, p0 = pts[i], p1 = pts[i+1];
+        return [p0[0]+(p1[0]-p0[0])*f, p0[1]+(p1[1]-p0[1])*f, p0[2]+(p1[2]-p0[2])*f];
+      }
+      d -= seg[i];
+    }
+    return pts[pts.length-1];
+  }
+
+  // Packetball tints (bright; drawn emissive so they glow). Colour matches the
+  // 2D connection PORT glyphs by the port each stream flows TOWARD: toward the
+  // IN port = orange (#e08a1e), toward the OUT port = purple (#7d2f9e). Values
+  // are scaled past 1 so the emissive draw reads as a bright glow but keeps the
+  // hue. (Over-cap is still signalled by the cable turning red in buildConn, so
+  // the packetballs stay port-coloured and don't all collapse to one colour.)
+  var PULSE_IN = [1.5, 0.92, 0.22], PULSE_OUT = [1.08, 0.42, 1.45];
+
+  // Rebuild the packetball geometry for time `tSec` and (re)upload it to the
+  // single dynamic mesh. Packetballs are round (spheres, per user) - count is
+  // constant frame-to-frame, and a full re-upload is cheap at these vertex
+  // counts, so it keeps the code simple.
+  function updateBeadMesh(tSec) {
+    if (!connBeads || !connBeads.length) return;
+    var P = [], N = [], C = [], r = 0.085;
+    for (var i = 0; i < connBeads.length; i++) {
+      var bd = connBeads[i], path = connPaths[bd.path];
+      var ph = (bd.offset + bd.speed*tSec) % 1; if (ph < 0) ph += 1;
+      var s = bd.forward ? ph : (1 - ph);
+      var q = pathPointAt(path, s);
+      var col = bd.forward ? PULSE_IN : PULSE_OUT;   // toward IN port = orange, toward OUT port = purple
+      pushSphere(P,N,C, q[0],q[1],q[2], r, 6, col);   // round packetball
+    }
+    var arr = meshArrays(P,N,C, 1);
+    if (!connBeadMesh) connBeadMesh = makeMesh(arr);
+    else updateMesh(connBeadMesh, arr);
+  }
+
+  function tickConn(ts) {
+    connAnim.raf = 0;
+    if (!showConn) return;            // toggled off mid-flight
+    updateBeadMesh((ts || 0) / 1000);
+    render();
+    if (connBeads && connBeads.length) connAnim.raf = requestAnimationFrame(tickConn);
+  }
+  function startConnAnim() {
+    if (!connPaths) buildConnPaths(curState);
+    if (!connBeads || !connBeads.length) return;          // nothing wired -> no loop
+    if (!connAnim.raf) connAnim.raf = requestAnimationFrame(tickConn);
+  }
+  function stopConnAnim() { if (connAnim.raf) { cancelAnimationFrame(connAnim.raf); connAnim.raf = 0; } }
+
   // ── GL plumbing ───────────────────────────────────────────────────────
   // World position rides through to the fragment shader so we can compute a
   // view-dependent specular sheen (uEye) for the data-hall lighting model.
@@ -559,7 +696,7 @@
   // a subtly reflective hard floor while the rack sides stay matte.
   var FS = 'precision mediump float;' +
     'varying vec3 vN;varying vec3 vC;varying float vA;varying vec3 vW;' +
-    'uniform vec3 uLight;uniform vec3 uFill;uniform vec3 uEye;uniform float uAlpha;' +
+    'uniform vec3 uLight;uniform vec3 uFill;uniform vec3 uEye;uniform float uAlpha;uniform float uEmissive;' +
     'void main(){' +
       'vec3 N=normalize(vN);' +
       'float key=max(dot(N,uLight),0.0);' +
@@ -571,6 +708,9 @@
       'float up=smoothstep(0.55,0.95,N.y);' +
       'float spec=pow(max(dot(N,Hh),0.0),48.0)*up*0.30;' +
       'col+=vec3(spec);' +
+      // uEmissive=1 -> ignore lighting, emit the raw vertex colour (the 3D10
+      // traffic-pulse beads glow regardless of which way their facets face).
+      'col=mix(col,vC,uEmissive);' +
       'gl_FragColor=vec4(col,vA*uAlpha);' +
     '}';
 
@@ -593,6 +733,13 @@
   // on first toggle and cache, so toggling a layer never rebuilds.
   var staticMesh = null, floorMesh = null, ceilMesh = null, wallMeshes = null;
   var heatMesh = null, coolMesh = null, connMesh = null;
+  // 3D10: animated traffic pulses along the connection cable runs. `connPaths`
+  // holds each link's polyline (+ arc-length table, cap/load/over); `connBeads`
+  // is the precomputed per-bead phase/speed/tint; `connBeadMesh` is a single
+  // dynamic mesh re-uploaded each animation frame. The rAF loop runs ONLY while
+  // Connections is on (and a build actually has wired links).
+  var connPaths = null, connBeads = null, connBeadMesh = null;
+  var connAnim = { raf: 0 };
   var curState = null, heatField = null, showHeat = false, showCooling = false, showConn = false;
 
   function on(el, ev, fn, opts) { el.addEventListener(ev, fn, opts); listeners.push([el, ev, fn, opts]); }
@@ -645,6 +792,8 @@
     showHeat = showCooling = showConn = false;
     heatField = null;   // computed lazily when the heat layer is first shown
     heatMesh = coolMesh = connMesh = null;
+    connPaths = connBeads = connBeadMesh = null;
+    connAnim.raf = 0;
 
     var sb = buildStatic(st);   // built once, as separable structure meshes
     staticMesh = makeMesh(sb.content);
@@ -678,6 +827,8 @@
         } else {
           showConn = !showConn; nowOn = showConn;
           if (showConn && !connMesh) connMesh = makeMesh(buildConn(curState));
+          if (showConn) startConnAnim();   // 3D10: pulse beads run only while Connections is on
+          else stopConnAnim();
         }
         this.classList.toggle('on', nowOn);
         this.setAttribute('aria-pressed', nowOn ? 'true' : 'false');
@@ -699,6 +850,16 @@
       return b;
     }
     return { count: a.count, pos: buf(a.pos), nrm: buf(a.nrm), col: buf(a.col), alpha: buf(a.alpha) };
+  }
+
+  // Re-upload new data into an existing mesh's buffers (3D10 animated beads).
+  // Reuses the already-tracked buffer objects, so close() still frees them.
+  function updateMesh(m, a) {
+    m.count = a.count;
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.pos);   gl.bufferData(gl.ARRAY_BUFFER, a.pos,   gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.nrm);   gl.bufferData(gl.ARRAY_BUFFER, a.nrm,   gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.col);   gl.bufferData(gl.ARRAY_BUFFER, a.col,   gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.alpha); gl.bufferData(gl.ARRAY_BUFFER, a.alpha, gl.DYNAMIC_DRAW);
   }
 
   function drawMesh(m) {
@@ -873,6 +1034,8 @@
     gl.uniform3f(gl.getUniformLocation(prog, 'uEye'), e[0], e[1], e[2]);
     var uAlphaLoc = gl.getUniformLocation(prog, 'uAlpha');
     function setA(a) { gl.uniform1f(uAlphaLoc, a); }
+    var uEmisLoc = gl.getUniformLocation(prog, 'uEmissive');
+    gl.uniform1f(uEmisLoc, 0);
 
     // 3D9: fade structure that sits between the eye and the racks. A wall is
     // occluding when the eye is on its (outer) side of room centre; the floor
@@ -897,7 +1060,14 @@
     if (!fW) drawMesh(wallMeshes.w);
     // overlays (cooling/conn opaque; heat carries its own 0.6 per-vertex alpha)
     if (showCooling) drawMesh(coolMesh);
-    if (showConn) drawMesh(connMesh);
+    if (showConn) {
+      drawMesh(connMesh);
+      if (connBeadMesh) {   // 3D10: emissive traffic-pulse beads glow over the cables
+        gl.uniform1f(uEmisLoc, 1);
+        drawMesh(connBeadMesh);
+        gl.uniform1f(uEmisLoc, 0);
+      }
+    }
     if (showHeat) drawMesh(heatMesh);
 
     // translucent pass: the occluding structure at 25% (drawn last)
@@ -1029,6 +1199,7 @@
   function close() {
     if (document.pointerLockElement && document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
     locked = false;
+    stopConnAnim();   // 3D10: kill the pulse loop so it can't fire after teardown
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     for (var i = 0; i < listeners.length; i++) {
       var L = listeners[i];
@@ -1040,6 +1211,7 @@
     overlay = null; gl = null; prog = null; cam = null; loc = null;
     staticMesh = floorMesh = ceilMesh = wallMeshes = null;
     heatMesh = coolMesh = connMesh = null;
+    connPaths = connBeads = connBeadMesh = null;
     walkAabbs = [];
     buffers = []; curState = null; heatField = null; showHeat = showCooling = showConn = false;
     document.documentElement.classList.remove('hr-3d-active');
