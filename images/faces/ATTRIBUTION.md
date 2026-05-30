@@ -25,16 +25,20 @@ The source stencil binaries are NOT redistributed (they stay gitignored under
 | netapp-aff-c250-front.png | AFF C250 | NetApp-AFF-Series | NetApp |
 | qnap-ts-h2490fu-front.png | TS-h2490FU (24-bay chassis) | QNAP-Visio-Stencils | QNAP |
 | dell-poweredge-r650-rear.png | PowerEdge R650 (rear) | Dell-PowerEdge-RackServers | Dell |
+| dell-poweredge-r660-rear.png | PowerEdge R660 (rear) | Dell-PowerEdge-RackServers | Dell |
 | dell-poweredge-r750-rear.png | PowerEdge R750 (rear) | Dell-PowerEdge-RackServers | Dell |
+| dell-poweredge-r760xa-rear.png | PowerEdge R760xa (rear) | Dell-PowerEdge-RackServers | Dell |
+| dell-xe9680-rear.png | PowerEdge XE9680 (rear) | Dell-PowerEdge-RackServers | Dell |
 | lenovo-thinksystem-sr630-v3-rear.png | ThinkSystem SR630 V3 (rear) | Lenovo-ThinkSystem-Servers | Lenovo |
 | cisco-n9k-c93180yc-fx3-rear.png | Nexus 93180YC-FX (rear) | Cisco-Nexus-9000 | Cisco |
 | juniper-qfx5120-48y-rear.png | QFX5120-48Y (rear) | Juniper-QFX-Series | Juniper |
 
-Rear art (`*-rear.png`, UI17) ships only for masters that distil to a clean
-full-chassis rear in a single stencil layer. The multi-layer rears (Dell R660 /
-R760xa / XE9680, NetApp AFF C250) need layer compositing the extractor does not
-do yet and keep their procedural rear face; QNAP has no rear master. See
-`src/faces.js` `REAR_ART`.
+Rear art (`*-rear.png`, UI17 + F8). Single-layer masters extract directly;
+multi-layer rears (Dell R660 / R760xa / XE9680) are rebuilt by the extractor's
+`-Composite` pass (overlay every stencil layer). NetApp AFF C250 has no full
+rear master (its rear master is a single controller I/O module) and QNAP has no
+rear master, so both keep the procedural rear face. See `src/faces.js`
+`REAR_ART`.
 
 Source URLs for every stencil are in
 [../../reference/stencils/README.md](../../reference/stencils/README.md).

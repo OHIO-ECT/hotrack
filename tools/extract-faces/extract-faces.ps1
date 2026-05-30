@@ -40,6 +40,7 @@ param(
   [string]$NormalizeOnly,
   [string]$Id,
   [ValidateSet('front','rear')][string]$Side = 'front',   # which face to extract (UI16=front, UI17=rear)
+  [switch]$Composite,                                       # F8: overlay ALL layers (multi-layer rears) instead of Pick-BestLayer
   [int]$MaxWidth = 1000
 )
 
@@ -197,6 +198,35 @@ function Pick-BestLayer([string[]]$pngPaths) {
   return $best
 }
 
+# -Composite (F8): some REAR masters split the chassis across several layers
+# (frame + PSU bank + I/O module), so Pick-BestLayer's single-widest choice is
+# only a partial sub-component. Each layer's EMF rasterizes to the SAME canvas
+# (it encodes the full master bounds), so overlay them at (0,0) in document
+# order to rebuild the whole face. The layers carry an OPAQUE WHITE background,
+# which would erase the layer beneath - colour-key near-white to transparent on
+# each before drawing. Returns a temp composite PNG path (or $null on failure).
+function Composite-Layers([string[]]$orderedPngs) {
+  $maxW = 0; $maxH = 0
+  foreach ($p in $orderedPngs) { $b = New-Object System.Drawing.Bitmap($p); if ($b.Width -gt $maxW) { $maxW = $b.Width }; if ($b.Height -gt $maxH) { $maxH = $b.Height }; $b.Dispose() }
+  if ($maxW -le 0) { return $null }
+  $canvas = New-Object System.Drawing.Bitmap $maxW, $maxH, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g = [System.Drawing.Graphics]::FromImage($canvas)
+  $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceOver
+  foreach ($p in $orderedPngs) {
+    $b = New-Object System.Drawing.Bitmap($p)
+    $r = New-Object System.Drawing.Rectangle 0, 0, $b.Width, $b.Height
+    $bd = $b.LockBits($r, [System.Drawing.Imaging.ImageLockMode]::ReadWrite, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $buf = New-Object byte[] ($bd.Stride * $b.Height); [System.Runtime.InteropServices.Marshal]::Copy($bd.Scan0, $buf, 0, $buf.Length)
+    for ($k = 0; $k -lt $buf.Length; $k += 4) { if ($buf[$k] -gt 244 -and $buf[$k+1] -gt 244 -and $buf[$k+2] -gt 244) { $buf[$k+3] = 0 } }
+    [System.Runtime.InteropServices.Marshal]::Copy($buf, 0, $bd.Scan0, $buf.Length); $b.UnlockBits($bd)
+    $g.DrawImage($b, 0, 0, $b.Width, $b.Height); $b.Dispose()
+  }
+  $g.Dispose()
+  $out = Join-Path $Tmp ('composite-' + [System.IO.Path]::GetRandomFileName() + '.png')
+  $canvas.Save($out, [System.Drawing.Imaging.ImageFormat]::Png); $canvas.Dispose()
+  return $out
+}
+
 # ── modes ─────────────────────────────────────────────────────────────────
 if ($List) {
   $zipPath = Join-Path $StencilDir $List
@@ -250,10 +280,14 @@ foreach ($prop in $map.PSObject.Properties) {
     $h.inner.Dispose(); $h.outer.Dispose()
     if ($emfsToConvert.Count -gt 0) { $conv = Convert-Emf $emfsToConvert; $layerPngs += $conv.Values }
     if ($layerPngs.Count -eq 0) { Write-Host "MISS  $id  (EMF->PNG failed)" -ForegroundColor Red; continue }
-    $best = Pick-BestLayer $layerPngs                      # largest content area = the full chassis
+    # layer j (png or converted emf) always lands at $Tmp\$id-layer$j.png - rebuild
+    # the list in document order for compositing.
+    $ordered = @(); for ($j = 0; $j -lt $media.Count; $j++) { $lp = Join-Path $Tmp "$id-layer$j.png"; if (Test-Path $lp) { $ordered += $lp } }
+    $src = if ($Composite -and $ordered.Count -gt 1) { Composite-Layers $ordered } else { Pick-BestLayer $layerPngs }
     $out = Join-Path $OutDir "$id-$Side.png"
-    $dim = Trim-Resize $best $out $MaxWidth
-    if ($dim) { Write-Host ("OK    {0}  ({1})  [{2}{3}]" -f $id, $dim, $masterName, $(if ($media.Count -gt 1) { ", $($media.Count) layers" } else { '' })) -ForegroundColor Green; $written += $id }
+    $dim = Trim-Resize $src $out $MaxWidth
+    $how = if ($Composite -and $ordered.Count -gt 1) { ", $($ordered.Count) layers composited" } elseif ($media.Count -gt 1) { ", $($media.Count) layers (best)" } else { '' }
+    if ($dim) { Write-Host ("OK    {0}  ({1})  [{2}{3}]" -f $id, $dim, $masterName, $how) -ForegroundColor Green; $written += $id }
     else { Write-Host "BLANK $id  (trim found nothing)" -ForegroundColor Red }
   } catch {
     Write-Host "ERROR $id : $_" -ForegroundColor Red

@@ -18,9 +18,13 @@ Each `reference/stencils/*.zip` holds one or more nested stencils:
   the master named in `mapping.json`, follows the rel chain
   (`masters.xml.rels` -> `master<N>.xml.rels`) to the embedded media, and
   rasterizes it. A master can reference several image layers (chassis + a
-  status-icon / blue-LCD / faint model-watermark overlay); the tool picks the
-  **widest** layer, which is the full chassis (Dell/Lenovo bake the drives into
-  it, so no compositing is needed).
+  status-icon / blue-LCD / faint model-watermark overlay); by default the tool
+  picks the **widest** layer, which is the full chassis (Dell/Lenovo bake the
+  drives into it, so no compositing is needed for fronts). Some **rear** masters
+  instead split the chassis across layers (frame + PSU bank + I/O), so the
+  widest single layer is only a partial sub-component - run `-Composite` to
+  overlay every layer. Each layer's EMF rasterizes to the same master-sized
+  canvas, so a white-keyed (0,0) overlay rebuilds the whole face.
 - **embedded `PNG`** (QNAP) - used directly.
 - **embedded `EMF`** (Dell, NetApp, Lenovo, Cisco Nexus, Juniper) - vector;
   rasterized to PNG by **LibreOffice headless** (`soffice --convert-to png`).
@@ -50,7 +54,9 @@ Every PNG is trimmed (whitespace removed) and downscaled to <=1000 px wide.
 ./extract-faces.ps1 -Only dell-poweredge-r650
 
 # REAR faces (uses each entry's `masterRear`) -> images/faces/<id>-rear.png
-./extract-faces.ps1 -Side rear
+# -Composite overlays ALL stencil layers (needed for multi-layer rears - F8);
+# harmless on single-layer masters.
+./extract-faces.ps1 -Side rear -Composite
 
 # normalize a hand-exported image (the legacy-.vss / manual path)
 ./extract-faces.ps1 -NormalizeOnly C:\tmp\dl360-front.png -Id hpe-proliant-dl360-gen11
@@ -74,12 +80,12 @@ QNAP is generic templates like `24 bay`).
 **Front** scripted OK (10): Dell R650/R660/R750/R760xa/XE9680, Lenovo SR630 V3,
 Cisco Nexus 93180YC-FX, Juniper QFX5120-48Y, NetApp AFF C250, QNAP TS-h2490FU.
 
-**Rear** scripted OK (5, single-layer full chassis): Dell R650/R750, Lenovo
-SR630 V3, Cisco Nexus 93180YC-FX, Juniper QFX5120-48Y. **Rear NEEDS COMPOSITING**
-(multi-layer master distils to a partial sub-component, left procedural):
-Dell R660 (3 layers), R760xa (3), XE9680 (2), NetApp AFF C250 (4). QNAP has no
-rear master. Fixing the multi-layer ones means overlaying every layer at its
-shape-geometry offset rather than `Pick-BestLayer`'s single-widest choice.
+**Rear** scripted OK (8): single-layer = Dell R650/R750, Lenovo SR630 V3, Cisco
+Nexus 93180YC-FX, Juniper QFX5120-48Y; multi-layer rebuilt by `-Composite` (F8)
+= Dell R660 (3 layers), R760xa (3), XE9680 (2). **No usable rear master:** NetApp
+AFF C250 (its `AFF C250 Rear` master is only a single controller I/O module, not
+the full 2U dual-controller+PSU rear) and QNAP (front "N bay" masters only) -
+both keep the procedural rear face.
 
 Pending manual export (legacy `.vss`): HPE DL360/DL380/Apollo 6500,
 Cisco Catalyst 9300-48P, Pure FlashArray //X20, Eaton 9PX 3000/11k, Eaton ePDU MI.

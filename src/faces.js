@@ -41,20 +41,21 @@
     // NO SOURCE: dell-powerstore-500t (Dell-EMC stencil is legacy CX4/DD/NX4)
   };
 
-  // UI17: rear (power+data side) art. Only the masters that distil to a clean
-  // FULL-CHASSIS rear in one stencil layer are listed - the multi-layer rears
-  // (Dell R660/R760xa/XE9680, NetApp AFF C250) need layer compositing the tool
-  // doesn't do yet, so they keep the procedural rear face. Extracted via
-  // tools/extract-faces.ps1 -Side rear.
+  // UI17 + F8: rear (power+data side) art. Single-layer full-chassis rears plus
+  // the multi-layer rears recovered by `extract-faces.ps1 -Side rear -Composite`
+  // (overlay every stencil layer, not just the widest one).
   var REAR_ART = {
     'dell-poweredge-r650': 1,
+    'dell-poweredge-r660': 1,        // F8: 3-layer composite
     'dell-poweredge-r750': 1,
+    'dell-poweredge-r760xa': 1,      // F8: 3-layer composite
+    'dell-xe9680': 1,                // F8: 2-layer composite
     'lenovo-thinksystem-sr630-v3': 1,
     'cisco-n9k-c93180yc-fx3': 1,
     'juniper-qfx5120-48y': 1
-    // PENDING (multi-layer rear master - needs compositing in extract-faces):
-    //   dell-poweredge-r660, dell-poweredge-r760xa, dell-xe9680, netapp-aff-c250
-    // No rear master in stencil: qnap-ts-h2490fu (front "N bay" masters only)
+    // No usable rear master: netapp-aff-c250 (the rear master is a single
+    // controller I/O module, not the full 2U rear); qnap-ts-h2490fu (front
+    // "N bay" masters only). Both keep the procedural rear face.
   };
 
   function frontArt(id) {
