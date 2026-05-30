@@ -239,7 +239,7 @@
             '<button data-act="add-rack">+ Rack</button>' +
             '<button data-act="rotate-rack" title="R">Rotate</button>' +
             '<button data-act="remove-rack">Remove</button>' +
-            '<button data-act="add-uplink-tool" title="Place an uplink object" style="display:none">+ Uplink</button>' +
+            '<button data-act="add-uplink-tool" title="Place an ISP connection" style="display:none">+ ISP</button>' +
             '<button data-act="zoom-fit" title="Fit to pane (0)">Fit</button>' +
           '</div>' +
           '<div id="hr-toolbar-bars" class="hr-toolbar-bars" aria-hidden="true"></div>' +
@@ -378,13 +378,13 @@
       // any non-conn layer (parity with the cooling stamp + the drag path).
       // The stamp stays armed so several can be dropped in a row.
       var armedUp = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
-      if (armedUp && armedUp.category === 'uplink') {
+      if (armedUp && armedUp.category === 'isp') {
         var upcell = pointToCell(ev.clientX, ev.clientY);
         if (upcell) {
           var upres = deps.room.addUplink(state, [upcell.x, upcell.y],
             { maxBps: armedUp.bwUpBps, cost: armedUp.cost, watts: armedUp.watts });
           if (upres.ok) { select({ kind: 'uplink', upId: upres.uplink.id }); mutated(); }
-          else toast(upres.reason === 'occupied' ? 'An uplink is already here.' : 'Out of bounds.');
+          else toast(upres.reason === 'occupied' ? 'An ISP is already here.' : 'Out of bounds.');
         }
         return;
       }
@@ -1543,12 +1543,12 @@
   }
 
   // True when an entry is a room-STAMP object (cooling diffuser or ISP
-  // uplink): it drops onto a room tile, not into a rack slot. This is keyed
-  // off CATEGORY, not the `layers` tags - an uplink is now also tagged
+  // connection): it drops onto a room tile, not into a rack slot. This is keyed
+  // off CATEGORY, not the `layers` tags - an ISP is now also tagged
   // `rack` so it shows in the rack-view palette (N7), but it must still
   // stamp onto the floor, so the stamp-vs-slot decision can't use layers.
   function isRoomStampEntry(e) {
-    return !!e && (e.category === 'uplink' || e.category === 'cooling');
+    return !!e && (e.category === 'isp' || e.category === 'cooling');
   }
   function isRoomStamp(cid) {
     return isRoomStampEntry(deps.data.getEntry(cid, state.customCatalog));
@@ -1561,11 +1561,11 @@
     var e = deps.data.getEntry(cid, state.customCatalog);
     if (!e) return;
     ui.placeEntry = (ui.placeEntry === cid) ? null : cid;   // click again to disarm
-    if (ui.placeEntry && e.category === 'uplink') ui.connTool = 'uplink';
+    if (ui.placeEntry && e.category === 'isp') ui.connTool = 'uplink';
     renderArmed();
     renderPalette();
     if (ui.placeEntry) {
-      var where = (e.category === 'uplink') ? 'Click the room to place ' : 'Click a tile to place ';
+      var where = (e.category === 'isp') ? 'Click the room to place ' : 'Click a tile to place ';
       toast(where + e.name + '.');
     }
   }
@@ -1873,7 +1873,7 @@
       case 'pdu':    return 'PDU';
       case 'cablemgmt': return 'Cable Management';
       case 'cooling':return 'Cooling';
-      case 'uplink': return 'Uplink';
+      case 'isp':    return 'ISP';
       default:       return 'Other';
     }
   }
@@ -2554,7 +2554,7 @@
       var cell = pointToCell(ev.clientX, ev.clientY);
       if (cell) {
         var uv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
-        var uopts = (uv && uv.category === 'uplink')
+        var uopts = (uv && uv.category === 'isp')
           ? { maxBps: uv.bwUpBps, cost: uv.cost, watts: uv.watts }
           : undefined;
         var res = deps.room.addUplink(state, [cell.x, cell.y], uopts);
@@ -2564,7 +2564,7 @@
           renderArmed();
           mutated();
         }
-        else toast(res.reason === 'occupied' ? 'An uplink is already here.' : 'Out of bounds.');
+        else toast(res.reason === 'occupied' ? 'An ISP is already here.' : 'Out of bounds.');
       }
       return;
     }
@@ -2977,8 +2977,8 @@
     if (ui.armed === 'connections') {
       return { title: 'Connections layer',
         body: (ui.connTool === 'uplink')
-          ? 'Click a tile to place an ISP uplink.'
-          : 'Each rack has a purple OUT port and an orange IN port. Left-drag a rack&#39;s OUT onto another rack or the ISP to link them; right-click and hold a port to move it. Traffic aggregates along the chain; every link is capped by its source rack&#39;s switch bandwidth, the ISP by its Max Gbps. Click a link or a port for details. Use + Uplink to add the ISP.' };
+          ? 'Click a tile to place an ISP connection.'
+          : 'Each rack has a purple OUT port and an orange IN port. Left-drag a rack&#39;s OUT onto another rack or the ISP to link them; right-click and hold a port to move it. Traffic aggregates along the chain; every link is capped by its source rack&#39;s switch bandwidth, the ISP by its Max Gbps. Click a link or a port for details. Use + ISP to add the ISP.' };
     }
     return null;
   }
@@ -3293,7 +3293,7 @@
     if (!u) { ui.selection = { kind: 'none' }; renderRack(); return; }
     els.rackLabel.style.borderLeft = '';
     els.rackLabel.style.paddingLeft = '';
-    els.rackLabel.textContent = uplinkLabel(u.id) + ' (ISP)';
+    els.rackLabel.textContent = uplinkLabel(u.id);
     els.rackReadout.textContent = '';
     els.rackReadout.className = 'hr-readout';
     // E10: this uplink's current usage-based transit cost, from its live load.
@@ -3347,8 +3347,8 @@
   // index in placement order.
   function uplinkLabel(id) {
     var ups = state.uplinks || [];
-    for (var i = 0; i < ups.length; i++) if (ups[i].id === id) return 'Uplink ' + (i + 1);
-    return 'Uplink';
+    for (var i = 0; i < ups.length; i++) if (ups[i].id === id) return 'ISP ' + (i + 1);
+    return 'ISP';
   }
 
   // The endpoints linked to a rack/uplink, with direction relative to it:
@@ -4781,11 +4781,11 @@
   function placePaletteEntryAt(e, clientX, clientY) {
     var cell = pointToCell(clientX, clientY);
     if (!cell) { toast('Out of bounds.'); return; }
-    if (e.category === 'uplink') {
+    if (e.category === 'isp') {
       var uopts = { maxBps: e.bwUpBps, cost: e.cost, watts: e.watts };
       var ures = deps.room.addUplink(state, [cell.x, cell.y], uopts);
       if (ures.ok) { select({ kind: 'uplink', upId: ures.uplink.id }); renderConnections(); mutated(); }
-      else toast(ures.reason === 'occupied' ? 'An uplink is already here.' : 'Out of bounds.');
+      else toast(ures.reason === 'occupied' ? 'An ISP is already here.' : 'Out of bounds.');
       return;
     }
     var kind = (currentLayer() === 'floor') ? 'floor' : 'overhead';

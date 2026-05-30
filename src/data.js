@@ -20,7 +20,7 @@
   'use strict';
 
   var CATEGORIES = [
-    'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'cablemgmt', 'cooling', 'uplink', 'other'
+    'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'cablemgmt', 'cooling', 'isp', 'other'
   ];
 
   // The catalog is loaded at boot from files/catalog.csv (the single
@@ -200,6 +200,11 @@
     for (var j = 0; j < EXTENDED_CATALOG.length; j++) {
       if (EXTENDED_CATALOG[j].id === id) return EXTENDED_CATALOG[j];
     }
+    // Back-compat: the ISP-connection entries were renamed uplink-* -> isp-*
+    // (N8). A share code saved before the rename can still carry uplink-10g
+    // etc.; resolve it to the new id so old links/devices don't go blank.
+    var m = /^uplink-(\d+g)$/.exec(id);
+    if (m) return getEntry('isp-' + m[1], customCatalog);
     return null;
   }
 
