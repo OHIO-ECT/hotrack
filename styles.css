@@ -834,6 +834,58 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-resil    { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
 .hr-resil-ok { color: #2e9e57; font-weight: 600; }
 .hr-resil-bad{ color: var(--hr-bad, #c0392b); font-weight: 700; }
+
+/* E5: TCO readout token + details-pane report button. */
+.hr-tco-token { color: #2e9e57; font-weight: 600; }
+.hr-tco-report-btn {
+  margin-top: 8px; padding: 4px 10px; border: 1px solid var(--hr-line);
+  background: var(--hr-surface); color: inherit; border-radius: 4px; cursor: pointer; font-size: 0.85rem;
+}
+.hr-tco-report-btn:hover { border-color: var(--hr-accent); color: var(--hr-accent); }
+/* Two half-width buttons (3D View + TCO Report) sharing one row under the
+   floor overview. */
+.hr-detail-btn-row { display: flex; gap: 6px; margin-top: 8px; }
+.hr-detail-btn-row > button { flex: 1 1 0; margin-top: 0; }
+
+/* E5: TCO report modal - charts + table. */
+.hr-tco-horizon { margin: 6px 0; display: flex; align-items: center; gap: 6px; }
+.hr-tco-hbtn {
+  padding: 3px 11px; border: 1px solid var(--hr-line); background: var(--hr-surface);
+  color: inherit; border-radius: 4px; cursor: pointer;
+}
+.hr-tco-hbtn.hr-on { background: var(--hr-accent); color: var(--hr-surface); border-color: var(--hr-accent); }
+.hr-tco-figs { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0 10px; font-size: 0.9rem; }
+.hr-tco-figs b { color: var(--hr-ink-muted); font-weight: 600; margin-right: 3px; }
+.hr-tco-chart { width: 100%; max-width: 760px; height: auto; display: block; margin: 2px 0 4px; }
+/* TCO report is a full-screen overlay (like the 3D view). */
+.hr-modal-full { align-items: stretch; justify-content: stretch; }
+.hr-modal-full .hr-modal-card {
+  max-width: none; max-height: none; width: 100%; height: 100%;
+  border-radius: 0; min-width: 0; box-shadow: none;
+}
+.hr-tco-report { max-width: 1120px; margin: 0 auto; }
+.hr-tco-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 28px; align-items: start; }
+@media (max-width: 820px) { .hr-tco-grid { grid-template-columns: 1fr; } }
+.hr-tco-grid { stroke: var(--hr-line); stroke-width: 0.5; opacity: 0.55; }
+.hr-tco-axlbl { fill: var(--hr-ink-muted); font-size: 9px; }
+.hr-tco-axttl { fill: var(--hr-ink-muted); font-size: 10px; }
+.hr-tco-capex-area { fill: #3a7c69; opacity: 0.30; }
+.hr-tco-opex-area  { fill: #aa8a00; opacity: 0.28; }
+.hr-tco-capex-line { stroke: #3a7c69; stroke-width: 1.2; stroke-dasharray: 4 3; fill: none; }
+.hr-tco-total-line { stroke: #aa8a00; stroke-width: 2; fill: none; }
+.hr-tco-dot { fill: #aa8a00; }
+.hr-tco-cross { stroke: var(--hr-bad, #c0392b); stroke-width: 1; stroke-dasharray: 3 3; }
+.hr-tco-crosslbl { fill: var(--hr-bad, #c0392b); font-size: 9px; }
+.hr-tco-bar { display: flex; height: 26px; border-radius: 4px; overflow: hidden; margin: 10px 0 6px; border: 1px solid var(--hr-line); }
+.hr-tco-seg-capex { background: #3a7c69; }
+.hr-tco-seg-power { background: #aa8a00; }
+.hr-tco-seg-isp   { background: #3aa6e3; }
+.hr-tco-legends { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.85rem; margin-bottom: 10px; }
+.hr-tco-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.hr-tco-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.hr-tco-table th, .hr-tco-table td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--hr-line); }
+.hr-tco-table th:first-child, .hr-tco-table td:first-child { text-align: left; }
+.hr-tco-table th { color: var(--hr-ink-muted); }
 /* E10: read-only ISP usage note in the uplink edit pane. */
 .hr-field-note { font-size: 0.85em; line-height: 1.35; padding: 4px 2px; }
 .hr-note-dim { opacity: 0.72; }

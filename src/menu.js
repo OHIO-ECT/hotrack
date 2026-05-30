@@ -359,7 +359,6 @@
     m.innerHTML = '' +
       '<a href="#" data-act="new">New Build</a>' +
       '<a href="#" data-act="gen-code">Generate URL/Load State</a>' +
-      '<a href="#" data-act="threed-view">3D View</a>' +
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="scenariosgroup">Scenarios ▸</a>' +
         '<div id="hr-scenariosgroup" class="hr-flyout" role="menu">' +
@@ -374,6 +373,8 @@
           '</div>' +
         '</div>' +
       '</div>' +
+      '<a href="#" data-act="threed-view">3D View</a>' +
+      '<a href="#" data-act="tco-report">TCO Report</a>' +
       '<a href="#" data-act="cycle-dark-mode" title="Light / Dark / Auto (follow OS)">' +
         '<span>Dark Mode</span>' +
         '<span class="hr-menu-state" data-role="hr-dark-state">Auto</span>' +
@@ -404,15 +405,101 @@
 
   // ── modal ────────────────────────────────────────────────────────────
 
-  function showModal(html) {
+  function showModal(html, fullscreen) {
     var m = $('hr-modal');
     var body = $('hr-modal-body');
     body.innerHTML = html;
+    m.classList.toggle('hr-modal-full', !!fullscreen);   // full-screen overlay (e.g. TCO report)
     m.hidden = false;
   }
   function closeModal() {
     var m = $('hr-modal');
-    if (m) m.hidden = true;
+    if (m) { m.hidden = true; m.classList.remove('hr-modal-full'); }
+  }
+
+  // ── E5: TCO report modal (capex + multi-year opex, with charts) ──────────
+  function showTcoModal(years) {
+    menuOpen(false);
+    var st = NS.ui.getState();
+    showModal(tcoModalHtml(NS.engine.tco(st, st, years > 0 ? years : 3)), true);   // full-screen
+  }
+  function tcoUsd(n) { return '$' + Math.round(n || 0).toLocaleString(); }
+
+  // Cumulative cost-over-time chart: a flat capex band + a growing opex wedge
+  // (top edge = the running total), with the capex/opex crossover year marked.
+  function tcoCumChart(t) {
+    var W = 540, H = 240, padL = 70, padR = 18, padT = 18, padB = 30;
+    var plotW = W - padL - padR, plotH = H - padT - padB, maxY = Math.max(t.total, 1), yrs = t.years;
+    function xOf(y) { return padL + (yrs > 0 ? y / yrs : 0) * plotW; }
+    function yOf(v) { return padT + plotH - (v / maxY) * plotH; }
+    var capexY = yOf(t.capex), baseY = yOf(0), totalY = yOf(t.total), rightX = xOf(yrs);
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="hr-tco-chart" role="img" aria-label="Cumulative cost over ' + yrs + ' years">';
+    for (var g = 0; g <= 4; g++) {
+      var gv = maxY * g / 4, gy = yOf(gv);
+      s += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" class="hr-tco-grid"/>';
+      s += '<text x="' + (padL - 6) + '" y="' + (gy + 3).toFixed(1) + '" class="hr-tco-axlbl" text-anchor="end">' + tcoUsd(gv) + '</text>';
+    }
+    s += '<rect x="' + padL + '" y="' + capexY.toFixed(1) + '" width="' + plotW + '" height="' + (baseY - capexY).toFixed(1) + '" class="hr-tco-capex-area"/>';
+    s += '<polygon points="' + padL + ',' + capexY.toFixed(1) + ' ' + rightX.toFixed(1) + ',' + totalY.toFixed(1) + ' ' + rightX.toFixed(1) + ',' + capexY.toFixed(1) + '" class="hr-tco-opex-area"/>';
+    s += '<line x1="' + padL + '" y1="' + capexY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + capexY.toFixed(1) + '" class="hr-tco-capex-line"/>';
+    s += '<line x1="' + padL + '" y1="' + capexY.toFixed(1) + '" x2="' + rightX.toFixed(1) + '" y2="' + totalY.toFixed(1) + '" class="hr-tco-total-line"/>';
+    for (var y = 0; y <= yrs; y++) {
+      var px = xOf(y), py = yOf(t.capex + y * t.opexPerYear);
+      s += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="2.6" class="hr-tco-dot"/>';
+      s += '<text x="' + px.toFixed(1) + '" y="' + (H - 11) + '" class="hr-tco-axlbl" text-anchor="middle">' + y + '</text>';
+    }
+    s += '<text x="' + (padL + plotW / 2) + '" y="' + (H - 1) + '" class="hr-tco-axttl" text-anchor="middle">Years</text>';
+    if (isFinite(t.crossoverYears) && t.crossoverYears > 0 && t.crossoverYears <= yrs) {
+      var cx = xOf(t.crossoverYears);
+      s += '<line x1="' + cx.toFixed(1) + '" y1="' + padT + '" x2="' + cx.toFixed(1) + '" y2="' + baseY.toFixed(1) + '" class="hr-tco-cross"/>';
+      s += '<text x="' + (cx + 4).toFixed(1) + '" y="' + (padT + 11) + '" class="hr-tco-crosslbl">opex = capex</text>';
+    }
+    return s + '</svg>';
+  }
+
+  // Horizontal stacked bar (capex + N-year power + N-year ISP) + a legend.
+  function tcoCompBar(t) {
+    var total = Math.max(t.total, 1);
+    function seg(cls, val) { var f = val / total; return f > 0 ? '<div class="' + cls + '" style="width:' + (f * 100).toFixed(2) + '%"></div>' : ''; }
+    function lg(cls, label, val) { return '<span class="hr-tco-legend"><i class="' + cls + '"></i>' + label + ' ' + tcoUsd(val) + ' (' + Math.round(val / total * 100) + '%)</span>'; }
+    return '<div class="hr-tco-bar">' + seg('hr-tco-seg-capex', t.capex) + seg('hr-tco-seg-power', t.opex.power * t.years) + seg('hr-tco-seg-isp', t.opex.isp * t.years) + '</div>' +
+      '<div class="hr-tco-legends">' + lg('hr-tco-seg-capex', 'Capex', t.capex) +
+      lg('hr-tco-seg-power', 'Power ' + t.years + 'yr', t.opex.power * t.years) +
+      lg('hr-tco-seg-isp', 'ISP ' + t.years + 'yr', t.opex.isp * t.years) + '</div>';
+  }
+
+  function tcoTable(t) {
+    var rows = '';
+    for (var y = 0; y <= t.years; y++) {
+      rows += '<tr><td>' + y + '</td><td>' + (y === 0 ? 'build' : tcoUsd(t.opexPerYear)) + '</td><td>' + tcoUsd(t.capex + y * t.opexPerYear) + '</td></tr>';
+    }
+    return '<table class="hr-tco-table"><thead><tr><th>Year</th><th>Opex</th><th>Cumulative</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function tcoModalHtml(t) {
+    function hbtn(n) { return '<button type="button" class="hr-tco-hbtn' + (t.years === n ? ' hr-on' : '') + '" data-act="tco-horizon:' + n + '">' + n + ' yr</button>'; }
+    var figs = '<div class="hr-tco-figs">' +
+        '<span><b>Capex</b> ' + tcoUsd(t.capex) + '</span>' +
+        '<span><b>Opex / yr</b> ' + tcoUsd(t.opexPerYear) + '</span>' +
+        '<span><b>' + t.years + '-yr TCO</b> ' + tcoUsd(t.total) + '</span>' +
+        (isFinite(t.crossoverYears) ? '<span><b>Opex = capex at</b> yr ' + (Math.round(t.crossoverYears * 10) / 10) + '</span>' : '') +
+      '</div>';
+    var body = t.total > 0
+      ? '<div class="hr-tco-grid">' +
+          '<div class="hr-tco-col">' + tcoCumChart(t) + tcoCompBar(t) + '</div>' +
+          '<div class="hr-tco-col">' + tcoTable(t) + '</div>' +
+        '</div>'
+      : '<p class="hr-muted">Add equipment to see a cost projection.</p>';
+    return [
+      '<div class="hr-tco-report">',
+        '<h2>Total Cost of Ownership</h2>',
+        '<p class="hr-muted">Capex is the one-time build cost; opex recurs every year (electricity + ISP). The lowest-capex build often loses once it runs - watch where the lines cross.</p>',
+        '<div class="hr-tco-horizon"><span class="hr-muted">Horizon:</span> ' + hbtn(1) + hbtn(3) + hbtn(5) + '</div>',
+        figs,
+        body,
+        '<div class="hr-modal-actions"><button data-act="modal-close">Close</button></div>',
+      '</div>'
+    ].join('');
   }
 
   function closeOtherFlyouts(keepId) {
@@ -1448,6 +1535,8 @@
     if (act === 'hivis') { toggleHiVis(); return; }
     if (act === 'hide-notes') { toggleHideNotes(); return; }
     if (act === 'toggle-extended-cat') { toggleExtended(); return; }
+    if (act === 'tco-report') { showTcoModal(); return; }              // E5
+    if (act.indexOf('tco-horizon:') === 0) { showTcoModal(+act.slice(12)); return; }
     if (act === 'add-custom') { menuOpen(false); showModal(addCustomHtml()); return; }
     if (act === 'apply-custom') {
       var st3 = NS.ui.getState();
@@ -1625,6 +1714,7 @@
     reopenNotes: reopenNotes,
     showScenarioBuilder: showScenarioBuilder,
     closeScenarioBuilder: closeScenarioBuilder,
+    showTcoModal: showTcoModal,          // E5: TCO report (also from the details-pane button)
     init: init
   };
 })(window.Hotrack = window.Hotrack || {});

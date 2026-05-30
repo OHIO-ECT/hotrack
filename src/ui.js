@@ -2757,6 +2757,21 @@
       }
       line2.push('<span class="' + rcls + '" title="' + rtip + '">' + rtxt + '</span>');
     }
+    // E5: 3-year total cost of ownership = capex + 3 x annual opex (electricity
+    // E9 + ISP E10). Computed inline from the summary so it costs nothing extra;
+    // the menu's TCO Report has the full charts. Tooltip breaks it down.
+    var tcoCapex = s.cost || 0;
+    var tcoPowerYr = (s.powerCost && s.powerCost.usdPerYear) || 0;
+    var tcoIspYr = ((s.ispCostMo || 0) * 12) + ((s.ispUsage && s.ispUsage.usdPerYear) || 0);
+    var tcoOpexYr = tcoPowerYr + tcoIspYr;
+    var tco3 = tcoCapex + 3 * tcoOpexYr;
+    if (tco3 > 0) {
+      var tcoTip = '3-year TCO: $' + Math.round(tco3).toLocaleString() + ' = capex $' +
+        Math.round(tcoCapex).toLocaleString() + ' + 3 x annual opex $' + Math.round(tcoOpexYr).toLocaleString() +
+        ' (power $' + Math.round(tcoPowerYr).toLocaleString() + ' + ISP $' + Math.round(tcoIspYr).toLocaleString() +
+        ' / yr). Menu - TCO Report for charts.';
+      line2.push('<span class="hr-tco-token" title="' + tcoTip + '">💰 3yr $' + Math.round(tco3).toLocaleString() + '</span>');
+    }
     // Room temperature estimate replaces the uplink readout. Always
     // shown; F / C.
     var temp = deps.engine.estimateRoomTemp(state, state);
@@ -4320,11 +4335,28 @@
       if (rs.gpuCount)   pairs.push(['GPUs',    rs.gpuCount]);
       if (rs.storageTB)  pairs.push(['Storage', rs.storageTB + ' TB']);
       if (rs.bwUpBps)    pairs.push(['Uplink',  prettyBps(rs.bwUpBps)]);
+      // E5: TCO summary - recurring opex/yr + the 3-year total (capex is the
+      // 'Cost' pair above). The full charts live in the TCO Report (button below).
+      var dPowerYr = (rs.powerCost && rs.powerCost.usdPerYear) || 0;
+      var dIspYr = ((rs.ispCostMo || 0) * 12) + ((rs.ispUsage && rs.ispUsage.usdPerYear) || 0);
+      var dOpexYr = dPowerYr + dIspYr;
+      if (dOpexYr > 0 || rs.cost > 0) {
+        pairs.push(['Opex/yr', '$' + Math.round(dOpexYr).toLocaleString()]);
+        pairs.push(['TCO 3yr', '$' + Math.round((rs.cost || 0) + 3 * dOpexYr).toLocaleString()]);
+      }
       html += '<div class="hr-kv-pairs">';
       for (var pi = 0; pi < pairs.length; pi++) {
         html += '<span class="hr-kv-pair"><b>' + pairs[pi][0] + '</b> ' + pairs[pi][1] + '</span>';
       }
       html += '</div>';
+      if (dOpexYr > 0 || rs.cost > 0) {
+        html += '<div class="hr-detail-btn-row">' +
+                  '<button type="button" class="hr-tco-report-btn" data-act-det="threed-view" ' +
+                    'title="Open the 3D view of the room">🧊 3D View</button>' +
+                  '<button type="button" class="hr-tco-report-btn" data-act-det="tco-report" ' +
+                    'title="Open the full cost-of-ownership report with charts">📊 TCO Report</button>' +
+                '</div>';
+      }
 
       if (state.scenario) {
         var sc = state.scenario;
@@ -4393,6 +4425,8 @@
         if (a === 'rotate-rack') rotateSelectedRack();
         if (a === 'remove-rack') removeSelectedRack();
         if (a === 'show-notes' && NS.menu && NS.menu.reopenNotes) NS.menu.reopenNotes();
+        if (a === 'tco-report' && NS.menu && NS.menu.showTcoModal) { NS.menu.showTcoModal(); return; }
+        if (a === 'threed-view') { if (NS.threed) NS.threed.open(state); return; }
         if (a === 'edit-room') { select({ kind: 'floor' }); return; }
         if (a === 'rack-desc-edit' && ui.selection.kind === 'rack') {
           var box = els.details.querySelector('.hr-rack-desc');

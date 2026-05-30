@@ -728,6 +728,30 @@
     };
   }
 
+  // E5: total cost of ownership. Capex = the one-time build cost (equipment +
+  // cooling hardware + baseline room cooling = summarizeRoom().cost). Annual
+  // opex = recurring electricity ([[E9]] powerCost) + ISP flat fee ([[N7]]) +
+  // ISP usage ([[E10]]). TCO over `years` = capex + years*opex. The cumulative
+  // series + the capex/opex crossover year drive the readout token, the details
+  // pane, and the TCO report. Teaches that the lowest-capex build often loses
+  // on opex once it runs (the lines cross).
+  function tco(room, catalog, years) {
+    years = years > 0 ? years : 3;
+    var s = summarizeRoom(room, catalog);
+    var capex = s.cost || 0;
+    var powerYr = (s.powerCost && s.powerCost.usdPerYear) || 0;
+    var ispYr = ((s.ispCostMo || 0) * 12) + ((s.ispUsage && s.ispUsage.usdPerYear) || 0);
+    var opexYr = powerYr + ispYr;
+    var series = [];
+    for (var y = 0; y <= years; y++) series.push({ year: y, cumulative: capex + y * opexYr });
+    return {
+      years: years, capex: capex, opexPerYear: opexYr,
+      opex: { power: powerYr, isp: ispYr },
+      total: capex + years * opexYr, series: series,
+      crossoverYears: opexYr > 0 ? (capex / opexYr) : Infinity   // year when accumulated opex == capex
+    };
+  }
+
   // Teaching estimate of average room temperature. Baseline is the
   // room's desired temp (what the baseline cooling is paid to hold);
   // the room rises 10°F for every 1.0 ratio of equipment heat to
@@ -895,6 +919,7 @@
     ispCost: ispCost,                // E10: usage-based ISP transit rate
     ispUsage: ispUsage,
     powerResilience: powerResilience,  // E4: generator + UPS power-cut posture
+    tco: tco,                          // E5: capex + multi-year opex (cost of ownership)
     roomAreaSqFt: roomAreaSqFt,
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,
