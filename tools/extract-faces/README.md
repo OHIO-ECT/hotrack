@@ -1,9 +1,10 @@
-# extract-faces - distill front-panel art from vendor Visio stencils
+# extract-faces - distill panel art from vendor Visio stencils
 
 Maintainer-side tool. **NOT shipped, NOT run at deploy.** It turns the
 gitignored vendor stencils in [../../reference/stencils/](../../reference/stencils/)
-into `images/faces/<catalogId>-front.png`, the real front art the 2D rack view
-draws for allow-listed devices (see [../../src/faces.js](../../src/faces.js)).
+into `images/faces/<catalogId>-front.png` (and, with `-Side rear`,
+`-rear.png`) - the real panel art the 2D rack view draws for allow-listed
+devices (see [../../src/faces.js](../../src/faces.js) `FRONT_ART` / `REAR_ART`).
 
 The committed PNGs are the artifact; the source `.zip`/`.vssx`/`.vss` binaries
 stay gitignored.
@@ -48,13 +49,18 @@ Every PNG is trimmed (whitespace removed) and downscaled to <=1000 px wide.
 # just one id
 ./extract-faces.ps1 -Only dell-poweredge-r650
 
+# REAR faces (uses each entry's `masterRear`) -> images/faces/<id>-rear.png
+./extract-faces.ps1 -Side rear
+
 # normalize a hand-exported image (the legacy-.vss / manual path)
 ./extract-faces.ps1 -NormalizeOnly C:\tmp\dl360-front.png -Id hpe-proliant-dl360-gen11
 ```
 
 The default run prints the list of written ids to paste into
-`src/faces.js` `FRONT_ART` (only add an id once its PNG exists, so the renderer
-never 404s).
+`src/faces.js` `FRONT_ART` (`-Side rear` prints them for `REAR_ART`). Only add
+an id once its PNG exists, so the renderer never 404s - **and eyeball each rear
+PNG first**: a multi-layer rear master can distil to a partial sub-component
+(see the caveat below), in which case leave it out and keep the procedural rear.
 
 ## mapping.json
 
@@ -65,8 +71,15 @@ QNAP is generic templates like `24 bay`).
 
 ## Currently covered
 
-Scripted OK (10): Dell R650/R660/R750/R760xa/XE9680, Lenovo SR630 V3,
+**Front** scripted OK (10): Dell R650/R660/R750/R760xa/XE9680, Lenovo SR630 V3,
 Cisco Nexus 93180YC-FX, Juniper QFX5120-48Y, NetApp AFF C250, QNAP TS-h2490FU.
+
+**Rear** scripted OK (5, single-layer full chassis): Dell R650/R750, Lenovo
+SR630 V3, Cisco Nexus 93180YC-FX, Juniper QFX5120-48Y. **Rear NEEDS COMPOSITING**
+(multi-layer master distils to a partial sub-component, left procedural):
+Dell R660 (3 layers), R760xa (3), XE9680 (2), NetApp AFF C250 (4). QNAP has no
+rear master. Fixing the multi-layer ones means overlaying every layer at its
+shape-geometry offset rather than `Pick-BestLayer`'s single-widest choice.
 
 Pending manual export (legacy `.vss`): HPE DL360/DL380/Apollo 6500,
 Cisco Catalyst 9300-48P, Pure FlashArray //X20, Eaton 9PX 3000/11k, Eaton ePDU MI.

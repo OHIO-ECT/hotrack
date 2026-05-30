@@ -20,7 +20,7 @@
   'use strict';
 
   var CATEGORIES = [
-    'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'cooling', 'uplink', 'other'
+    'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'cablemgmt', 'cooling', 'uplink', 'other'
   ];
 
   // The catalog is loaded at boot from files/catalog.csv (the single
@@ -262,6 +262,7 @@
                  bays: (nb != null) ? nb : (u >= 4 ? 24 : (u === 3 ? 16 : 12)) };
       case 'ups': return { kind: 'ups' };
       case 'pdu': return { kind: 'pdu', outlets: 12 };
+      case 'cablemgmt': return { kind: 'cablemgmt', vertical: (e.abilities || []).indexOf('vertical') >= 0 };
       default:    return { kind: 'bar' };
     }
   }

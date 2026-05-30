@@ -25,6 +25,7 @@
     server: [0.227, 0.486, 0.412], switch: [0.176, 0.376, 0.510],
     nas:    [0.478, 0.349, 0.157], gpu:    [0.490, 0.184, 0.361],
     ups:    [0.349, 0.310, 0.141], pdu:    [0.239, 0.275, 0.329],
+    cablemgmt: [0.267, 0.314, 0.290],
     other:  [0.314, 0.376, 0.376]
   };
   function catRgb(c) { return CAT_RGB[c] || CAT_RGB.other; }
@@ -188,16 +189,21 @@
       var w = wlo + t * wspan, plane = planeBase + outSign * depth;
       return zAxis ? [w, y, plane] : [plane, y, w];
     }
+    // UI18: a cable manager in the rack tidies the run - the raceway collapses
+    // to one tight lane and the PDU landings cluster, instead of fanning out.
+    var tidy = devs.some(function (d) { return d.e && d.e.category === 'cablemgmt'; });
     var yPdu = yCenter(pdu), lane = 0, off = 0.025, raceBase = 0.06;
     devs.forEach(function (d) {
-      if (d === pdu) return;                      // the PDU is the hub, not a source
+      if (d === pdu || (d.e && d.e.category === 'cablemgmt')) return;   // PDU is the hub; managers carry no power
       var spec = NS.data.rearSpec(d.e);
       var cnt = spec && spec.kind === 'psu' ? Math.min(spec.psus || 2, 4) : 1;   // one feed per PSU (UPS = 1)
       var y = yCenter(d);
       for (var c = 0; c < cnt; c++) {
-        var devT  = raceBase + 0.10 + rearHash(d.cid + 'a' + c) * 0.34;          // PSU inlet (left-ish)
-        var pduT  = raceBase + rearHash(d.cid + 'b' + c) * (1 - 2 * raceBase);   // a PDU outlet
-        var raceT = raceBase + (lane % 5) * 0.012;                               // fan the side raceway
+        var devT  = raceBase + 0.10 + rearHash(d.cid + 'a' + c) * (tidy ? 0.12 : 0.34);   // PSU inlet (left-ish)
+        var pduT  = tidy ? (raceBase + 0.02 + (lane % 4) * 0.012)                          // tidy column at PDU
+                         : (raceBase + rearHash(d.cid + 'b' + c) * (1 - 2 * raceBase));    // or a spread outlet
+        var raceT = tidy ? (raceBase + ((lane % 3) - 1) * 0.006)                           // one bundled lane
+                         : (raceBase + (lane % 5) * 0.012);
         var depth = off + (lane % 6) * 0.004;
         lane++;
         var pDev = pt(devT, y, depth), pR0 = pt(raceT, y, depth),

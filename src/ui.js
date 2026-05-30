@@ -1871,6 +1871,7 @@
       case 'gpu':    return 'GPU';
       case 'ups':    return 'UPS';
       case 'pdu':    return 'PDU';
+      case 'cablemgmt': return 'Cable Management';
       case 'cooling':return 'Cooling';
       case 'uplink': return 'Uplink';
       default:       return 'Other';
@@ -3111,18 +3112,38 @@
              ' ' + raceX.toFixed(1) + ' ' + ly.toFixed(1) + ' ' + lx.toFixed(1) + ' ' + ly.toFixed(1) +
              '" fill="none" stroke="#d39a3a" stroke-width="0.8" opacity="' + op.toFixed(2) + '" stroke-linecap="round"/>';
     }
+    // UI18: cable-management hardware tidies the run. With a manager in the
+    // rack the cables bundle into ONE raceway lane and land in a neat column at
+    // the PDU (instead of fanning to random outlets), and a duct connector at
+    // each manager row shows the cables gathered into it.
+    var mgrYs = devs.filter(function (d) { return d.cat === 'cablemgmt'; }).map(cy);
+    var tidy = mgrYs.length > 0, bundleX = stripW * 0.12;
     var paths = '', lane = 0, tgtY = cy(pdu);
     devs.forEach(function (d) {
-      if (d === pdu) return;                    // the PDU is the hub, not a cable source
+      if (d === pdu || d.cat === 'cablemgmt') return;   // PDU is the hub; managers carry no power
       var spec = deps.data.rearSpec(d.e);
       var cnt = spec.kind === 'psu' ? Math.min(spec.psus || 2, 4) : 1;   // one feed per PSU (UPS = 1)
       var y = cy(d);
       for (var c = 0; c < cnt; c++) {
-        var ox = stripW * (0.06 + rnd(d.cid + 'pa' + c) * 0.40);     // PSU side (left)
-        var lx = stripW * (0.05 + rnd(d.cid + 'pb' + c) * 0.88);     // a PDU outlet
-        paths += cable(ox, y, lx, tgtY, 4 + (lane++ % 8) * 1.5, 0.5 + rnd(d.cid + 'pc' + c) * 0.32);
+        if (tidy) {
+          var oxT = stripW * (0.06 + rnd(d.cid + 'pa' + c) * 0.10);   // PSU side, tight
+          var rxT = bundleX + ((lane % 3) - 1) * 1.0;                 // one bundled raceway lane
+          var lxT = bundleX + (lane % 4) * 1.4;                       // tidy column at the PDU
+          paths += cable(oxT, y, lxT, tgtY, rxT, 0.8);
+        } else {
+          var ox = stripW * (0.06 + rnd(d.cid + 'pa' + c) * 0.40);    // PSU side (left)
+          var lx = stripW * (0.05 + rnd(d.cid + 'pb' + c) * 0.88);    // a PDU outlet
+          paths += cable(ox, y, lx, tgtY, 4 + (lane % 8) * 1.5, 0.5 + rnd(d.cid + 'pc' + c) * 0.32);
+        }
+        lane++;
       }
     });
+    if (tidy && paths) {                          // cables gather into each manager's duct
+      mgrYs.forEach(function (my) {
+        paths += '<path d="M ' + bundleX.toFixed(1) + ' ' + my.toFixed(1) + ' L ' + (stripW * 0.5).toFixed(1) + ' ' + my.toFixed(1) +
+                 '" fill="none" stroke="#d39a3a" stroke-width="1.6" opacity="0.55" stroke-linecap="round"/>';
+      });
+    }
     if (!paths) return '';
     return '<svg class="hr-rack-cables" viewBox="0 0 ' + stripW + ' ' + H + '" width="' + stripW +
            '" height="' + H + '" preserveAspectRatio="none" aria-hidden="true">' + paths + '</svg>';
@@ -3434,6 +3455,7 @@
       case 'gpu':    return '#7d2f5c';
       case 'ups':    return '#594f24';
       case 'pdu':    return '#3d4654';
+      case 'cablemgmt': return '#44504a';
       default:       return '#506060';
     }
   }
@@ -3489,6 +3511,7 @@
       case 'nas':    return 'nas';
       case 'ups':    return 'ups';
       case 'pdu':    return 'pdu';
+      case 'cablemgmt': return 'cablemgmt';
       default:       return null;                      // fall back to colored bar
     }
   }
@@ -3510,6 +3533,7 @@
     if (face === 'nas')       return svgWrap(200, 24 * u, nasFace(entry, accent));
     if (face === 'ups')       return svgWrap(200, 24 * u, upsFace(u, accent));
     if (face === 'pdu')       return svgWrap(200, 24 * Math.max(1, u), pduFace(entry, accent));
+    if (face === 'cablemgmt') return svgWrap(200, 24 * Math.max(1, u), cablemgmtFace(entry, accent));
     return '';
   }
 
@@ -3720,6 +3744,29 @@
     return out;
   }
 
+  // UI18: cable-management hardware. Finger duct = a horizontal channel with
+  // rounded finger tabs; brush panel = a slotted brush strip; 0U vertical
+  // manager = a central column with D-ring tabs. Same look front + rear (it's
+  // passthrough). No LEDs/ports - it carries cables, not power or data.
+  function cablemgmtFace(entry, accent) {
+    var u = Math.max(1, entry.u || 1), H = 24 * u;
+    var vert = (entry.abilities || []).indexOf('vertical') >= 0;
+    var brush = /brush/i.test(entry.name || '');
+    var out = '<rect x="0" y="0" width="200" height="' + H + '" fill="rgba(0,0,0,0.18)"/>';
+    if (vert) {
+      out += '<rect x="92" y="2" width="16" height="' + (H - 4) + '" fill="rgba(0,0,0,0.32)" stroke="rgba(255,255,255,0.18)" stroke-width="0.5" rx="2"/>';
+      var rings = Math.max(3, Math.floor(H / 6));
+      for (var i = 0; i < rings; i++) { var yy = 4 + i * (H - 8) / (rings - 1 || 1); out += '<rect x="84" y="' + yy.toFixed(1) + '" width="32" height="2.4" fill="rgba(255,255,255,0.12)" rx="1"/>'; }
+    } else if (brush) {
+      out += '<rect x="6" y="' + (H / 2 - 5) + '" width="188" height="10" fill="rgba(0,0,0,0.34)" stroke="rgba(255,255,255,0.16)" stroke-width="0.4" rx="1.5"/>';
+      for (var b = 0; b < 60; b++) { var bx = 9 + b * 3.1; out += '<line x1="' + bx.toFixed(1) + '" y1="' + (H / 2 - 4) + '" x2="' + bx.toFixed(1) + '" y2="' + (H / 2 + 4) + '" stroke="rgba(255,255,255,0.13)" stroke-width="0.6"/>'; }
+    } else {
+      out += '<rect x="6" y="' + (H / 2 - 6) + '" width="188" height="12" fill="rgba(0,0,0,0.30)" stroke="rgba(255,255,255,0.16)" stroke-width="0.4" rx="1.5"/>';
+      for (var f = 0; f < 18; f++) { var fx = 10 + f * 10.4; out += '<rect x="' + fx.toFixed(1) + '" y="' + (H / 2 - 5) + '" width="6" height="10" fill="none" stroke="' + accent + '" stroke-width="0.6" rx="2.5" opacity="0.8"/>'; }
+    }
+    return out;
+  }
+
   // GPU box FRONT = a perforated air intake (the GPUs sit internally and
   // are NOT visible from the front, per reference/device-faces.md S3): a
   // control panel, a dense intake grille, a small NVMe bay row, and a
@@ -3773,10 +3820,14 @@
   }
   function renderDeviceRearFace(entry) {
     if (!entry) return '';
+    var art = deps.faces && deps.faces.rearArt && deps.faces.rearArt(entry.id);
+    if (art) return artFace(art);                      // UI17: real rear stencil art
     var u = Math.max(1, entry.u || 1), H = 24 * u;
     var accent = vendorAccent(entry);
+    // UI18: cable managers are passthrough - same face front and back.
+    if (entry.category === 'cablemgmt') return svgWrap(200, H, cablemgmtFace(entry, accent));
     var spec = deps.data.rearSpec(entry);
-    return svgWrap(200, H, rearFace(spec, accent, H));
+    return svgWrap(200, H, rearFace(spec, accent, H));   // procedural rear fallback
   }
   function rearFace(spec, accent, H) {
     var out = '<rect x="0" y="0" width="200" height="' + H + '" fill="rgba(0,0,0,0.20)"/>';   // darker "back" base

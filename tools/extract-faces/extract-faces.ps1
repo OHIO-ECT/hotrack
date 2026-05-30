@@ -39,6 +39,7 @@ param(
   [string]$Only,
   [string]$NormalizeOnly,
   [string]$Id,
+  [ValidateSet('front','rear')][string]$Side = 'front',   # which face to extract (UI16=front, UI17=rear)
   [int]$MaxWidth = 1000
 )
 
@@ -215,7 +216,7 @@ if ($List) {
 
 if ($NormalizeOnly) {
   if (-not $Id) { throw '-NormalizeOnly requires -Id' }
-  $out = Join-Path $OutDir "$Id-front.png"
+  $out = Join-Path $OutDir "$Id-$Side.png"
   $dim = Trim-Resize $NormalizeOnly $out $MaxWidth
   if ($dim) { "OK  $Id  ($dim)  <- $NormalizeOnly" } else { "BLANK image, skipped: $NormalizeOnly" }
   return
@@ -229,11 +230,13 @@ foreach ($prop in $map.PSObject.Properties) {
   if ($id -like '__*') { continue }                        # skip __doc__ etc.
   if ($Only -and $id -ne $Only) { continue }
   if ($m.manual) { Write-Host "SKIP (manual .vss) $id - export by hand, then -NormalizeOnly" -ForegroundColor DarkYellow; continue }
+  $masterName = if ($Side -eq 'rear') { $m.masterRear } else { $m.master }
+  if (-not $masterName) { Write-Host "SKIP  $id  (no $Side master mapped)" -ForegroundColor DarkYellow; continue }
   $zipPath = Join-Path $StencilDir $m.zip
   try {
     $h = Open-Nested $zipPath $m.vssx
-    $media = @(Get-MasterMedia $h.inner $m.master)
-    if (-not $media -or $media.Count -eq 0) { Write-Host "MISS  $id  (no media for master '$($m.master)')" -ForegroundColor Red; $h.inner.Dispose(); $h.outer.Dispose(); continue }
+    $media = @(Get-MasterMedia $h.inner $masterName)
+    if (-not $media -or $media.Count -eq 0) { Write-Host "MISS  $id  (no media for master '$masterName')" -ForegroundColor Red; $h.inner.Dispose(); $h.outer.Dispose(); continue }
     # materialize every layer (chassis + overlays) to a PNG
     $layerPngs = @(); $emfsToConvert = @(); $i = 0
     foreach ($src in $media) {
@@ -248,14 +251,14 @@ foreach ($prop in $map.PSObject.Properties) {
     if ($emfsToConvert.Count -gt 0) { $conv = Convert-Emf $emfsToConvert; $layerPngs += $conv.Values }
     if ($layerPngs.Count -eq 0) { Write-Host "MISS  $id  (EMF->PNG failed)" -ForegroundColor Red; continue }
     $best = Pick-BestLayer $layerPngs                      # largest content area = the full chassis
-    $out = Join-Path $OutDir "$id-front.png"
+    $out = Join-Path $OutDir "$id-$Side.png"
     $dim = Trim-Resize $best $out $MaxWidth
-    if ($dim) { Write-Host ("OK    {0}  ({1})  [{2}{3}]" -f $id, $dim, $m.master, $(if ($media.Count -gt 1) { ", $($media.Count) layers" } else { '' })) -ForegroundColor Green; $written += $id }
+    if ($dim) { Write-Host ("OK    {0}  ({1})  [{2}{3}]" -f $id, $dim, $masterName, $(if ($media.Count -gt 1) { ", $($media.Count) layers" } else { '' })) -ForegroundColor Green; $written += $id }
     else { Write-Host "BLANK $id  (trim found nothing)" -ForegroundColor Red }
   } catch {
     Write-Host "ERROR $id : $_" -ForegroundColor Red
   }
 }
 ""
-"Written ids (paste into src/faces.js FRONT_ART):"
+"Written ids (paste into src/faces.js $($Side.ToUpper())_ART):"
 ($written | ForEach-Object { "    '$_': 1," }) -join "`n"

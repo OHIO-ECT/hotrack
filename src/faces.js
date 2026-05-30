@@ -1,17 +1,18 @@
-/* Hotrack.faces - which catalog devices ship a real (Visio-stencil-derived)
-   front-panel image, and how to reach it.
+/* Hotrack.faces - which catalog devices ship real (Visio-stencil-derived)
+   panel images, and how to reach them.
 
-   HYBRID RULE: ids listed in FRONT_ART render images/faces/<id>-front.png in
-   the 2D rack view (src/ui.js renderDeviceFace short-circuits to an <img>);
-   every other device keeps its procedural SVG face. This list is the SINGLE
-   source of truth for "what art ships" - add an id ONLY after its PNG exists
-   under images/faces/, so there are never any 404s (the renderer trusts the
-   list rather than probing the filesystem).
+   HYBRID RULE: ids in FRONT_ART render images/faces/<id>-front.png on the 2D
+   front view; ids in REAR_ART render <id>-rear.png on the 2D Back view
+   (src/ui.js renderDeviceFace / renderDeviceRearFace short-circuit to an
+   <img>); every other device keeps its procedural SVG face. These lists are
+   the SINGLE source of truth for "what art ships" - add an id ONLY after its
+   PNG exists under images/faces/, so there are never any 404s (the renderer
+   trusts the list rather than probing the filesystem).
 
    The PNGs are distilled from the gitignored vendor Visio stencils by the
-   maintainer-side tool tools/extract-faces/ (NOT shipped, NOT run at deploy).
-   Front art only this pass; rear (-rear.png) is reserved for the queued UI13
-   rear view. See reference/device-faces.md and images/faces/ATTRIBUTION.md. */
+   maintainer-side tool tools/extract-faces/ (NOT shipped, NOT run at deploy;
+   front = default, rear = `-Side rear`). See reference/device-faces.md and
+   images/faces/ATTRIBUTION.md. */
 (function (NS) {
   'use strict';
 
@@ -40,9 +41,28 @@
     // NO SOURCE: dell-powerstore-500t (Dell-EMC stencil is legacy CX4/DD/NX4)
   };
 
+  // UI17: rear (power+data side) art. Only the masters that distil to a clean
+  // FULL-CHASSIS rear in one stencil layer are listed - the multi-layer rears
+  // (Dell R660/R760xa/XE9680, NetApp AFF C250) need layer compositing the tool
+  // doesn't do yet, so they keep the procedural rear face. Extracted via
+  // tools/extract-faces.ps1 -Side rear.
+  var REAR_ART = {
+    'dell-poweredge-r650': 1,
+    'dell-poweredge-r750': 1,
+    'lenovo-thinksystem-sr630-v3': 1,
+    'cisco-n9k-c93180yc-fx3': 1,
+    'juniper-qfx5120-48y': 1
+    // PENDING (multi-layer rear master - needs compositing in extract-faces):
+    //   dell-poweredge-r660, dell-poweredge-r760xa, dell-xe9680, netapp-aff-c250
+    // No rear master in stencil: qnap-ts-h2490fu (front "N bay" masters only)
+  };
+
   function frontArt(id) {
     return (id && FRONT_ART[id]) ? ('images/faces/' + id + '-front.png') : null;
   }
+  function rearArt(id) {
+    return (id && REAR_ART[id]) ? ('images/faces/' + id + '-rear.png') : null;
+  }
 
-  NS.faces = { FRONT_ART: FRONT_ART, frontArt: frontArt };
+  NS.faces = { FRONT_ART: FRONT_ART, REAR_ART: REAR_ART, frontArt: frontArt, rearArt: rearArt };
 })(window.Hotrack = window.Hotrack || {});
