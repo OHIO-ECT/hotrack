@@ -1309,6 +1309,16 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
      past fit. */
   margin: 0 auto;
   flex: 0 0 auto;
+  position: relative;                       /* anchor for the UI14 cable overlay */
+}
+/* UI14: cabling overlay drawn over (not inside) the .hr-rack-back mirror, so
+   cables aren't flipped. Sits above the device faces, below pointer targets. */
+.hr-rack-cables {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 3;
 }
 .hr-rack-strip-inner {
   display: grid;

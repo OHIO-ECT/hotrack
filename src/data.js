@@ -266,6 +266,33 @@
     }
   }
 
+  // ── UI13/UI17 rear-face spec (the power side) ─────────────────────────
+  // Distilled from reference/device-faces.md S4-5: per-class PSU-inlet counts +
+  // UPS/PDU output-receptacle banks. Pure + DOM-free so the 2D
+  // (ui.renderDeviceRearFace) and 3D rear faces draw to the SAME numbers.
+  // `kind` selects the renderer; counts are the receptacle/inlet glyphs to lay.
+  function rearSpec(e) {
+    if (!e || !e.category) return { kind: 'blank' };
+    var u = Math.max(1, e.u || 1);
+    switch (e.category) {
+      case 'server': return { kind: 'psu', psus: 2, form: 'c14' };
+      case 'switch': return { kind: 'psu', psus: 2, form: 'c14', fans: 3 };
+      case 'gpu':    return { kind: 'psu', psus: ((e.gpuCount || 0) >= 8 || u >= 6) ? 6 : (u >= 4 ? 4 : 2), form: 'c20' };
+      case 'nas':    return { kind: 'psu', psus: 2, form: 'c14', ctrls: 2 };
+      case 'ups':    return { kind: 'ups', c13: (u >= 6 ? 10 : (u >= 3 ? 8 : 6)), c19: (u >= 6 ? 4 : (u >= 3 ? 2 : 1)), input: e.plugStyle || '' };
+      case 'pdu':    return pduRearSpec(e, u);
+      default:       return { kind: 'blank' };
+    }
+  }
+  function pduRearSpec(e, u) {
+    if (u >= 1) return { kind: 'pdu', c13: 12, c19: 0, input: e.plugStyle || '', horiz: true };
+    var n = (e.name || '') + ' ' + (e.model || '');
+    var c13 = 21, c19 = 3;                                 // default 0U 30A strip
+    if (/raritan|px3|5470/i.test(n)) { c13 = 36; c19 = 6; }
+    else if (/eaton|epdu|60309/i.test(n)) { c13 = 20; c19 = 4; }
+    return { kind: 'pdu', c13: c13, c19: c19, input: e.plugStyle || '', horiz: false };
+  }
+
   // Pretty BTU = watts * 3.412 unless overridden.
   function btuOf(entry) {
     if (!entry) return 0;
@@ -280,6 +307,7 @@
     mergeCatalog: mergeCatalog,
     getEntry: getEntry,
     faceSpec: faceSpec,
+    rearSpec: rearSpec,
     btuOf: btuOf,
     isBuiltin: isBuiltin,
     loadCsvCatalog: loadCsvCatalog,

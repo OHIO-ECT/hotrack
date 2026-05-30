@@ -119,6 +119,83 @@
     v(0); v(1); v(2); v(0); v(2); v(3);
   }
 
+  // UI13: rear (power-side) detail on the device's BACK face - the rack is open
+  // front AND back (F7), so the back is visible. Lays PSU-inlet / receptacle
+  // boxes per data.rearSpec. Full rear data faces + rear art are UI17.
+  function pushDeviceRearFace(P, N, C, orient, band, by0, by1, e) {
+    var spec = NS.data.rearSpec(e); if (!spec || spec.kind === 'blank') return;
+    var h = by1 - by0, d = 0.012, rcol = [0.02, 0.02, 0.03];
+    function rearBox(u0, u1, yMin, yMax, col) {   // draw on the face OPPOSITE the open side
+      if (orient === 'N')      pushBox(P,N,C, band.x0+(band.x1-band.x0)*u0, yMin, band.z0-d, band.x0+(band.x1-band.x0)*u1, yMax, band.z0,   col);
+      else if (orient === 'S') pushBox(P,N,C, band.x0+(band.x1-band.x0)*u0, yMin, band.z1,   band.x0+(band.x1-band.x0)*u1, yMax, band.z1+d, col);
+      else if (orient === 'E') pushBox(P,N,C, band.x1,   yMin, band.z0+(band.z1-band.z0)*u0, band.x1+d, yMax, band.z0+(band.z1-band.z0)*u1, col);
+      else                     pushBox(P,N,C, band.x0-d, yMin, band.z0+(band.z1-band.z0)*u0, band.x0,   yMax, band.z0+(band.z1-band.z0)*u1, col);
+    }
+    if (spec.kind === 'psu') {
+      var n = Math.min(spec.psus || 2, 6), step = 0.8 / n, cw = step * 0.6;
+      for (var i = 0; i < n; i++) { var u0 = 0.1 + i * step; rearBox(u0, u0 + cw, by0 + h*0.32, by1 - h*0.32, rcol); }
+    } else {   // ups / pdu output receptacle bank
+      var tot = Math.min((spec.c13 || 0) + (spec.c19 || 0), 18), st = 0.84 / tot, rw = st * 0.55;
+      for (var k = 0; k < tot; k++) { var x0 = 0.08 + k * st; rearBox(x0, x0 + rw, by0 + h*0.3, by1 - h*0.3, rcol); }
+    }
+  }
+
+  // UI14 (3D): rear power cabling - one amber run per device PSU, from the
+  // device's rear PSU inlet down a side-edge raceway to the rack PDU. Mirrors
+  // the 2D back-of-rack rule (src/ui.js `rackCableOverlay`): cables exist ONLY
+  // when the rack has a PDU AND at least one other device; each starts AND ends
+  // on real equipment (device PSU -> a PDU outlet); endpoints are rack-level
+  // (the teaching point is "enough PDU outlets?", not per-receptacle precision).
+  // Front/network cabling is intentionally NOT drawn (matches the 2D redesign).
+  // Drawn on the rack's REAR plane (the face OPPOSITE the open/cold side, same
+  // side as pushDeviceRearFace), nudged a hair outside it so it reads from the
+  // back. Reuses pushPipe so runs look like round managed bundles, not flat bars.
+  var POWER_CAB = [0.83, 0.60, 0.23];   // amber, matches the 2D #d39a3a
+  function rearHash(seed) {             // stable [0,1) so a room resize doesn't reshuffle cables
+    var hh = 2166136261;
+    for (var i = 0; i < seed.length; i++) { hh ^= seed.charCodeAt(i); hh = Math.imul(hh, 16777619); }
+    return ((hh >>> 0) % 100000) / 100000;
+  }
+  function pushRearCables(P, N, C, devs, pdu, o, x0, z0, x1, z1) {
+    if (!devs.length || !pdu) return;             // need equipment AND a PDU to cable to
+    var zAxis = (o === 'N' || o === 'S');         // access axis: width runs along X (N/S) or Z (E/W)
+    var r = 0.008, seg = 5;
+    var wlo = zAxis ? x0 : z0, whi = zAxis ? x1 : z1, wspan = whi - wlo;
+    // rear plane = the face OPPOSITE the open side (see pushDeviceRearFace):
+    //   N -> z0, S -> z1, E -> x1, W -> x0; outSign points behind the rack.
+    var planeBase, outSign;
+    if (o === 'N')      { planeBase = z0; outSign = -1; }
+    else if (o === 'S') { planeBase = z1; outSign =  1; }
+    else if (o === 'E') { planeBase = x1; outSign =  1; }
+    else                { planeBase = x0; outSign = -1; }
+    function yCenter(d) { return (d.u + d.span / 2) * UNIT_H; }
+    // World point on the rear plane: t in [0,1] across the width; depth bundles
+    // each cable a touch farther out so a stack reads as a raceway, not one bar.
+    function pt(t, y, depth) {
+      var w = wlo + t * wspan, plane = planeBase + outSign * depth;
+      return zAxis ? [w, y, plane] : [plane, y, w];
+    }
+    var yPdu = yCenter(pdu), lane = 0, off = 0.025, raceBase = 0.06;
+    devs.forEach(function (d) {
+      if (d === pdu) return;                      // the PDU is the hub, not a source
+      var spec = NS.data.rearSpec(d.e);
+      var cnt = spec && spec.kind === 'psu' ? Math.min(spec.psus || 2, 4) : 1;   // one feed per PSU (UPS = 1)
+      var y = yCenter(d);
+      for (var c = 0; c < cnt; c++) {
+        var devT  = raceBase + 0.10 + rearHash(d.cid + 'a' + c) * 0.34;          // PSU inlet (left-ish)
+        var pduT  = raceBase + rearHash(d.cid + 'b' + c) * (1 - 2 * raceBase);   // a PDU outlet
+        var raceT = raceBase + (lane % 5) * 0.012;                               // fan the side raceway
+        var depth = off + (lane % 6) * 0.004;
+        lane++;
+        var pDev = pt(devT, y, depth), pR0 = pt(raceT, y, depth),
+            pR1 = pt(raceT, yPdu, depth), pPdu = pt(pduT, yPdu, depth);
+        pushPipe(P,N,C, pDev[0],pDev[1],pDev[2], pR0[0],pR0[1],pR0[2], r, seg, POWER_CAB);   // device -> raceway
+        pushPipe(P,N,C, pR0[0],pR0[1],pR0[2], pR1[0],pR1[1],pR1[2], r, seg, POWER_CAB);      // raceway riser
+        pushPipe(P,N,C, pR1[0],pR1[1],pR1[2], pPdu[0],pPdu[1],pPdu[2], r, seg, POWER_CAB);   // raceway -> PDU
+      }
+    });
+  }
+
   // ── tiny mat4 (column-major) ──────────────────────────────────────────
   function perspective(fovy, aspect, near, far) {
     var f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
@@ -382,12 +459,16 @@
       // opening): occupied slots fill the bay, empty slots show the dark
       // recessed interior so they read as open.
       var sIns = 0.06, slots = r.slots || [];
+      var rackDevs = [], rackPdu = null;   // UI14: collect for the rear power-cable pass
       for (var u = 0; u < slots.length; u++) {
         var sl = slots[u];
         if (!sl || !sl.cid) continue;
         var ent = NS.data.getEntry(sl.cid, st.customCatalog);
         if (!ent) continue;
         var span = ent.u || 1;
+        var devRec = { u: u, span: span, e: ent, cid: sl.cid };
+        rackDevs.push(devRec);
+        if (ent.category === 'pdu' && !rackPdu) rackPdu = devRec;
         var by0 = u * UNIT_H + 0.004, by1 = (u + span) * UNIT_H - 0.004;
         // Devices fill the FULL rack depth (front opening -> back wall) so the
         // rack reads as a solid packed unit, not thin plates floating in a
@@ -404,6 +485,7 @@
         } else {
           pushDeviceFace(P,N,C, o, band, by0, by1, ent);  // procedural face for everything else
         }
+        pushDeviceRearFace(P,N,C, o, band, by0, by1, ent);  // UI13: power-side detail on the open back
       }
       // Front bezel: metallic mounting rails framing the open (cold) face,
       // so devices sit recessed inside a rack frame like real gear. Posts at
@@ -423,6 +505,7 @@
         pushBox(P,N,C, xl,rh-bw,z0,  xh,rh,z1,    bzc);
         pushBox(P,N,C, xl,0,z0,      xh,bw,z1,    bzc);
       }
+      pushRearCables(P,N,C, rackDevs, rackPdu, o, x0, z0, x1, z1);   // UI14: rear power runs
     }
 
     // Overhead structure: thin cable-tray / ceiling-grid beams running the
@@ -947,9 +1030,7 @@
 
     // camera framed on the room (orbit default; walk/fly fields seeded so a
     // mode switch has sensible state even before the first move).
-    var W = st.widthTiles, H = st.heightTiles, span = Math.max(W, H);
-    cam = { mode: 'orbit', az: -0.9, el: 0.75, dist: span * 1.25, target: [W/2, 0.8, H/2],
-            eye: [W/2, EYE_H, H/2], yaw: 0, pitch: 0 };
+    cam = defaultCam(st);
     walkAabbs = rackFootprints(st);
 
     wireInput(canvas);
@@ -969,6 +1050,23 @@
     resize();
     on(window, 'resize', resize);
     render();
+  }
+
+  // The default orbit vantage framed on the room (used by open() and by
+  // resetView()). walk/fly fields are seeded so a mode switch has sane state.
+  function defaultCam(st) {
+    var W = st.widthTiles, H = st.heightTiles, span = Math.max(W, H);
+    return { mode: 'orbit', az: -0.9, el: 0.75, dist: span * 1.25, target: [W / 2, 0.8, H / 2],
+             eye: [W / 2, EYE_H, H / 2], yaw: 0, pitch: 0 };
+  }
+  // Reset the camera to the default vantage. Called when the user switches
+  // scenarios or starts a new build (via ui.setState) so 3D doesn't re-enter
+  // a stale 3D11 lastView from a different layout. Clears lastView (so the NEXT
+  // open() frames fresh) and, if 3D is currently open, snaps the live camera +
+  // redraws.
+  function resetView() {
+    lastView = null;
+    if (overlay && cam && curState) { cam = defaultCam(curState); render(); }
   }
 
   // Upload one mesh's four attribute arrays into GL buffers. Buffers are
@@ -1407,5 +1505,5 @@
     document.documentElement.classList.remove('hr-3d-active');
   }
 
-  NS.threed = { open: open, close: close };
+  NS.threed = { open: open, close: close, resetView: resetView };
 })(window.Hotrack = window.Hotrack || {});

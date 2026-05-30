@@ -113,6 +113,12 @@
   function setState(newState) {
     applyState(newState);
     resetUndo();
+    // Loading a fresh build (scenario switch / new build / pasted code) should
+    // drop any remembered 3D camera so 3D re-frames the new layout from the
+    // default vantage instead of a stale 3D11 view. (The 3D overlay blocks the
+    // 2D UI, so the edit-room / add-device setState calls can't fire while 3D
+    // is open - this only ever clears lastView for the next open.)
+    if (NS.threed && NS.threed.resetView) NS.threed.resetView();
   }
 
   function getState() { return state; }
@@ -3051,7 +3057,7 @@
                   ' style="--span:' + span + ';background:' + color + ';' +
                   'grid-row: span ' + span + '"' +
                   ' title="' + esc(describeEntry(e)) + (sl.locked ? ' (locked)' : '') + '">' +
-                  renderDeviceFace(e) +
+                  (reverse ? renderDeviceRearFace(e) : renderDeviceFace(e)) +
                   lockedBadge +
                   '<span class="hr-dev-u">U' + (u + 1) + (span > 1 ? '-U' + (u + span) : '') + '</span>' +
                   '<span class="hr-dev-name">' + esc(e.name) + '</span>' +
@@ -3066,8 +3072,60 @@
                 '" data-u="' + u + '"><span class="hr-slot-u">U' + (u + 1) + '</span></div>';
       }
     }
-    html += '</div></div>';
+    html += '</div>';
+    html += rackCableOverlay(r, n, rowH, stripW, reverse);   // UI14
+    html += '</div>';
     els.rackElev.innerHTML = html;
+  }
+
+  // ── UI14: rack-elevation cabling (back-of-rack / power side only) ─────
+  // Cables show ONLY in the Back view, and every cable runs from a device to
+  // the rack PDU - start AND end on a real piece of equipment (user rule). No
+  // PDU in the rack, or no equipment at all -> no cables. Each device feeds one
+  // cable per PSU, fanned to stable-random PDU-outlet x positions through a
+  // left-edge raceway, so it reads as managed power cabling. Drawn as an SVG
+  // overlay OUTSIDE the .hr-rack-back mirror so it isn't flipped.
+  // (Front/network cabling is intentionally not drawn, per user direction.)
+  function rackCableOverlay(r, n, rowH, stripW, back) {
+    if (!back) return '';                       // cables are a back-of-rack feature only
+    var devs = [], pdu = null;
+    for (var u = 0; u < r.slots.length && u < n; u++) {
+      var sl = r.slots[u];
+      if (sl && sl.cid) {
+        var e = deps.data.getEntry(sl.cid, state.customCatalog);
+        if (e) { var d = { u: u, span: e.u || 1, cat: e.category, e: e, cid: sl.cid }; devs.push(d); if (e.category === 'pdu' && !pdu) pdu = d; }
+      }
+    }
+    if (!devs.length || !pdu) return '';        // need equipment AND a PDU to cable to
+    var H = n * rowH;
+    function cy(d) { return (n - d.u - d.span / 2) * rowH; }   // device vertical center (px)
+    // Stable pseudo-random in [0,1) from a seed - cables look hand-routed to
+    // individual outlets but DON'T jump on re-render (zoom/select re-runs this).
+    function rnd(seed) {
+      var h = 2166136261;
+      for (var i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return ((h >>> 0) % 100000) / 100000;
+    }
+    function cable(ox, oy, lx, ly, raceX, op) {
+      return '<path d="M ' + ox.toFixed(1) + ' ' + oy.toFixed(1) + ' C ' + raceX.toFixed(1) + ' ' + oy.toFixed(1) +
+             ' ' + raceX.toFixed(1) + ' ' + ly.toFixed(1) + ' ' + lx.toFixed(1) + ' ' + ly.toFixed(1) +
+             '" fill="none" stroke="#d39a3a" stroke-width="0.8" opacity="' + op.toFixed(2) + '" stroke-linecap="round"/>';
+    }
+    var paths = '', lane = 0, tgtY = cy(pdu);
+    devs.forEach(function (d) {
+      if (d === pdu) return;                    // the PDU is the hub, not a cable source
+      var spec = deps.data.rearSpec(d.e);
+      var cnt = spec.kind === 'psu' ? Math.min(spec.psus || 2, 4) : 1;   // one feed per PSU (UPS = 1)
+      var y = cy(d);
+      for (var c = 0; c < cnt; c++) {
+        var ox = stripW * (0.06 + rnd(d.cid + 'pa' + c) * 0.40);     // PSU side (left)
+        var lx = stripW * (0.05 + rnd(d.cid + 'pb' + c) * 0.88);     // a PDU outlet
+        paths += cable(ox, y, lx, tgtY, 4 + (lane++ % 8) * 1.5, 0.5 + rnd(d.cid + 'pc' + c) * 0.32);
+      }
+    });
+    if (!paths) return '';
+    return '<svg class="hr-rack-cables" viewBox="0 0 ' + stripW + ' ' + H + '" width="' + stripW +
+           '" height="' + H + '" preserveAspectRatio="none" aria-hidden="true">' + paths + '</svg>';
   }
 
   // Right-pane editable form for a selected cool source. Edits apply
@@ -3696,6 +3754,90 @@
       if (px > 196) break;
       out += '<rect x="' + px.toFixed(1) + '" y="' + (H - 3.5) +
              '" width="2.6" height="2" fill="' + accent + '" opacity="0.9"/>';
+    }
+    return out;
+  }
+
+  // ── UI13: rear (power-side) faces ─────────────────────────────────────
+  // The Back view reads as the POWER side: each device shows its PSU inlets
+  // (IEC receptacles), UPS/PDU show their output-receptacle bank/strip. Full
+  // rear DATA detail (NICs / BMC / controllers / rear stencil art) is UI17.
+  // An IEC outlet/inlet glyph (C13 ~1.1:1, C19 ~1.4:1 - device-faces.md S4).
+  function iecRec(x, y, w, h, color) {
+    return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) +
+           '" height="' + h.toFixed(1) + '" fill="rgba(0,0,0,0.5)" stroke="' + color +
+           '" stroke-width="0.4" rx="0.8"/>' +
+           '<rect x="' + (x + w * 0.28).toFixed(1) + '" y="' + (y + h * 0.55).toFixed(1) +
+           '" width="' + (w * 0.44).toFixed(1) + '" height="' + Math.max(0.8, h * 0.22).toFixed(1) +
+           '" fill="' + color + '" opacity="0.5"/>';
+  }
+  function renderDeviceRearFace(entry) {
+    if (!entry) return '';
+    var u = Math.max(1, entry.u || 1), H = 24 * u;
+    var accent = vendorAccent(entry);
+    var spec = deps.data.rearSpec(entry);
+    return svgWrap(200, H, rearFace(spec, accent, H));
+  }
+  function rearFace(spec, accent, H) {
+    var out = '<rect x="0" y="0" width="200" height="' + H + '" fill="rgba(0,0,0,0.20)"/>';   // darker "back" base
+    if (spec.kind === 'pdu') return out + pduRearStrip(spec, accent, H);
+    if (spec.kind === 'ups') return out + upsRearFace(spec, accent, H);
+    if (spec.kind === 'blank') return out;
+    return out + psuRearFace(spec, accent, H);          // server / switch / gpu / nas
+  }
+  // Server/switch/gpu/nas rear: PSU modules (each with an IEC inlet) on the
+  // left + fan grilles (switch) / a controller seam (NAS) hint.
+  function psuRearFace(spec, accent, H) {
+    var n = spec.psus || 2, big = (spec.form === 'c20' || spec.form === 'c19');
+    var pw = big ? 30 : 22, ph = Math.min(H - 6, big ? 18 : 13);
+    var cols = Math.max(1, Math.min(n, Math.floor(120 / (pw + 5))));
+    var rows = Math.ceil(n / cols), out = '', drawn = 0;
+    for (var r = 0; r < rows && drawn < n; r++) {
+      for (var c = 0; c < cols && drawn < n; c++) {
+        var x = 6 + c * (pw + 5), y = 3 + r * (ph + 4);
+        out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + pw + '" height="' + ph.toFixed(1) +
+               '" fill="rgba(0,0,0,0.34)" stroke="rgba(255,255,255,0.16)" stroke-width="0.4" rx="1"/>';
+        out += iecRec(x + pw / 2 - 4, y + ph / 2 - 3.5, 8, 7, accent);
+        drawn++;
+      }
+    }
+    if (spec.fans) {                                    // switch: fan grilles on the right
+      var fr = Math.min(8, H / 2 - 3);
+      for (var f = 0; f < spec.fans; f++) {
+        var fx = 138 + f * 22;
+        out += '<circle cx="' + fx + '" cy="' + (H / 2).toFixed(1) + '" r="' + fr.toFixed(1) +
+               '" fill="rgba(0,0,0,0.25)" stroke="rgba(255,255,255,0.22)" stroke-width="0.6"/>';
+      }
+    }
+    if (spec.ctrls) {                                   // NAS: HA controller seam
+      out += '<line x1="100" y1="2" x2="100" y2="' + (H - 2) +
+             '" stroke="rgba(255,255,255,0.20)" stroke-width="0.5" stroke-dasharray="2 2"/>';
+    }
+    return out;
+  }
+  // UPS rear: input plug (round) at far left + output receptacle bank (C13 then C19).
+  function upsRearFace(spec, accent, H) {
+    var out = '<circle cx="12" cy="' + (H / 2).toFixed(1) + '" r="6" fill="rgba(0,0,0,0.5)" stroke="' +
+              accent + '" stroke-width="0.7"/>';
+    return out + recBank(spec, accent, H, 26, 196);
+  }
+  // PDU rear: 0U = a dense receptacle strip across the band; 1U = a single row.
+  function pduRearStrip(spec, accent, H) {
+    if (spec.horiz) {
+      var total = (spec.c13 || 0) + (spec.c19 || 0), gap = 184 / total, out = '';
+      for (var i = 0; i < total; i++) out += iecRec(8 + i * gap + gap / 2 - 3, H / 2 - 3, 6, 6, accent);
+      return out;
+    }
+    return recBank(spec, accent, H, 8, 196);
+  }
+  // A wrapped grid of receptacles (C13 then wider C19), x in [x0,x1].
+  function recBank(spec, accent, H, x0, x1) {
+    var total = (spec.c13 || 0) + (spec.c19 || 0);
+    var perRow = Math.max(1, Math.floor((x1 - x0) / 9));
+    var rows = Math.ceil(total / perRow), rh = Math.min((H - 4) / rows, 8), out = '';
+    for (var k = 0; k < total; k++) {
+      var col = k % perRow, row = Math.floor(k / perRow), c19 = k >= (spec.c13 || 0);
+      out += iecRec(x0 + col * 9, 2 + row * rh, c19 ? 9 : 6, rh - 1.6, c19 ? '#ffd24a' : accent);
     }
     return out;
   }
