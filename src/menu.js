@@ -1266,45 +1266,6 @@
     ].join('');
   }
 
-  function editRoomModal() {
-    menuOpen(false);
-    showModal(editRoomHtml());
-  }
-
-  function editRoomHtml() {
-    var st = NS.ui.getState();
-    var locked = (st.scenario && st.scenario.locked) || {};
-    function dis(key) { return (locked[key] != null) ? ' disabled' : ''; }
-    return [
-      '<h2>Edit Data Center Floor</h2>',
-      st.scenario ?
-        '<p class="hr-muted">Scenario: <b>' +
-        esc(st.scenario.title || st.scenario.id) +
-        '</b> - locked fields are read-only.</p>' : '',
-      '<label class="hr-field"><b>Width (tiles)</b>  <input type="number" min="2" max="80" id="hr-room-w" value="' + st.widthTiles + '"></label>',
-      '<label class="hr-field"><b>Height (tiles)</b> <input type="number" min="2" max="80" id="hr-room-h" value="' + st.heightTiles + '"></label>',
-      '<label class="hr-field"><b>Tile size (ft)</b> <input type="number" min="1" max="6" step="0.5" id="hr-room-tf" value="' + st.tileFeet + '"></label>',
-      '<label class="hr-field"><b>Cooling (BTU/hr)</b> <input type="number" min="0" id="hr-room-cb" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '></label>',
-      '<label class="hr-field"><b>Power (W)</b>      <input type="number" min="0" id="hr-room-pw" value="' + st.powerWatts + '"' + dis('powerWatts') + '></label>',
-      '<label class="hr-field"><b>Desired temp (&deg;F)</b> <input type="number" min="55" max="90" id="hr-room-dt" value="' +
-        ((st.desiredTempF != null) ? st.desiredTempF : 65) + '"></label>',
-      '<p class="hr-muted">Baseline cooling cost scales with room size and how far below 90&deg;F the desired temp sits. ' +
-        'Current empty-room cooling cost: <b>$' +
-        Math.round(NS.engine.baseCoolCost(st)).toLocaleString() + '</b>.</p>',
-      // E4: standby generator (0 kW = none). With enough capacity to carry the
-      // load AND a transfer time the UPS can bridge, the room rides a power cut
-      // indefinitely; otherwise it runs on UPS battery only.
-      '<label class="hr-field"><b>Generator (kW)</b> <input type="number" min="0" step="5" id="hr-room-gen" value="' +
-        ((st.generator && st.generator.capKw) || 0) + '" title="Standby generator capacity; 0 = none."></label>',
-      '<label class="hr-field"><b>Generator transfer (s)</b> <input type="number" min="0" max="600" step="1" id="hr-room-gents" value="' +
-        ((st.generator && st.generator.transferSec != null) ? st.generator.transferSec : 10) + '" title="Seconds to come online after a cut; the UPS must bridge this gap."></label>',
-      '<div class="hr-modal-actions">',
-        '<button data-act="apply-room">Apply</button>',
-        '<button data-act="modal-close">Cancel</button>',
-      '</div>'
-    ].join('');
-  }
-
   function addCustomHtml() {
     return [
       '<h2>Add Custom Device</h2>',
@@ -1487,27 +1448,6 @@
     if (act === 'hivis') { toggleHiVis(); return; }
     if (act === 'hide-notes') { toggleHideNotes(); return; }
     if (act === 'toggle-extended-cat') { toggleExtended(); return; }
-    if (act === 'edit-room') {
-      editRoomModal();
-      return;
-    }
-    if (act === 'apply-room') {
-      var st2 = NS.ui.getState();
-      var locked = (st2.scenario && st2.scenario.locked) || {};
-      var patch = {
-        widthTiles:  +$('hr-room-w').value,
-        heightTiles: +$('hr-room-h').value,
-        tileFeet:    +$('hr-room-tf').value,
-        desiredTempF: +$('hr-room-dt').value
-      };
-      if (locked.coolingBtu == null) patch.coolingBtu = +$('hr-room-cb').value;
-      if (locked.powerWatts == null) patch.powerWatts = +$('hr-room-pw').value;
-      patch.generator = { capKw: +$('hr-room-gen').value || 0, transferSec: +$('hr-room-gents').value || 0 };   // E4
-      NS.room.editRoom(st2, patch);
-      closeModal();
-      NS.ui.setState(st2);
-      return;
-    }
     if (act === 'add-custom') { menuOpen(false); showModal(addCustomHtml()); return; }
     if (act === 'apply-custom') {
       var st3 = NS.ui.getState();
@@ -1685,7 +1625,6 @@
     reopenNotes: reopenNotes,
     showScenarioBuilder: showScenarioBuilder,
     closeScenarioBuilder: closeScenarioBuilder,
-    editRoomModal: editRoomModal,
     init: init
   };
 })(window.Hotrack = window.Hotrack || {});
