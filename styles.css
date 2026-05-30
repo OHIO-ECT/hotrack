@@ -864,6 +864,17 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   border-radius: 0; min-width: 0; box-shadow: none;
 }
 .hr-tco-report { max-width: 1120px; margin: 0 auto; }
+/* Full-screen TCO close: fixed to the window's upper-right corner. */
+.hr-tco-close {
+  position: fixed; top: 12px; right: 16px; z-index: 10;
+  width: 34px; height: 34px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.5rem; line-height: 1;
+  background: var(--hr-surface); color: var(--hr-ink);
+  border: 1px solid var(--hr-line); border-radius: 50%;
+  cursor: pointer;
+}
+.hr-tco-close:hover { border-color: var(--hr-accent); color: var(--hr-accent); }
 .hr-tco-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 28px; align-items: start; }
 @media (max-width: 820px) { .hr-tco-grid { grid-template-columns: 1fr; } }
 .hr-tco-grid { stroke: var(--hr-line); stroke-width: 0.5; opacity: 0.55; }
@@ -1315,6 +1326,32 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   50%      { box-shadow: 0 0 0 2px rgba(255,255,255,0.9), 0 0 18px 8px var(--hr-rack-sel); }
 }
 .hr-rack-err { border-color: var(--hr-rack-err); background: #6b1f1c; }
+/* Multi-rack rubber-band selection rectangle (drawn over the racks). */
+.hr-marquee {
+  position: absolute;
+  z-index: 8;
+  pointer-events: none;
+  border: 1px dashed var(--hr-rack-sel, var(--hr-accent));
+  background: rgba(170, 138, 0, 0.16);
+  border-radius: 2px;
+}
+/* Ghostly landing outline shown while dragging rack(s) (one per moving rack). */
+.hr-rack-ghost {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 2px dashed var(--hr-rack-sel, var(--hr-accent));
+  background: rgba(170, 138, 0, 0.18);
+  border-radius: 2px;
+}
+.hr-rack-ghost-bad {
+  border-color: var(--hr-rack-err, #c0392b);
+  background: rgba(192, 57, 43, 0.22);
+}
+/* Lower-right pane note when several racks are selected (no single elevation). */
+.hr-multi-note { padding: 14px 16px; line-height: 1.5; }
+.hr-multi-note p { margin: 0 0 10px; }
 .hr-rack-label-overlay {
   font-size: 0.7rem;
   font-weight: 700;

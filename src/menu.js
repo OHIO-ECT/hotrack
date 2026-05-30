@@ -491,13 +491,13 @@
         '</div>'
       : '<p class="hr-muted">Add equipment to see a cost projection.</p>';
     return [
+      '<button type="button" class="hr-tco-close" data-act="modal-close" aria-label="Close" title="Close">&times;</button>',
       '<div class="hr-tco-report">',
         '<h2>Total Cost of Ownership</h2>',
         '<p class="hr-muted">Capex is the one-time build cost; opex recurs every year (electricity + ISP). The lowest-capex build often loses once it runs - watch where the lines cross.</p>',
         '<div class="hr-tco-horizon"><span class="hr-muted">Horizon:</span> ' + hbtn(1) + hbtn(3) + hbtn(5) + '</div>',
         figs,
         body,
-        '<div class="hr-modal-actions"><button data-act="modal-close">Close</button></div>',
       '</div>'
     ].join('');
   }

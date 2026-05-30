@@ -399,7 +399,12 @@
         var rackEl = ev.target.closest('.hr-rack-tile');
         if (rackEl) {
           var id = rackEl.dataset.rackId;
-          select({ kind: 'rack', rackId: id });
+          // Ctrl/Cmd-click toggles this rack in/out of the selection (no drag).
+          if (ev.ctrlKey || ev.metaKey) { toggleRackInSelection(id); return; }
+          // Grabbing a rack that is NOT already part of the selection selects
+          // it alone; grabbing one that IS keeps the whole group so the drag
+          // moves them all together.
+          if (!isRackSelected(id)) select({ kind: 'rack', rackId: id });
           // start drag (3px threshold inside startRackDrag move)
           startRackDrag(id, ev);
           return;
@@ -451,8 +456,10 @@
           }
         }
       } else {
-        // click empty space clears selection
-        select({ kind: 'none' });
+        // Rack layer: left-drag on empty floor rubber-band-selects racks; a
+        // bare click (no drag) clears. Other layers just clear on click.
+        if (layer === 'rack') startMarquee(ev);
+        else select({ kind: 'none' });
       }
     });
 
@@ -2165,11 +2172,26 @@
     return nb.demandRaw > nb.cap;
   }
 
+  // The pixel footprint of a rack in the overhead view. The 0.5-tile body
+  // extends in the hot (orientation) direction, so the cold face stays flush
+  // with gridCell. Shared by renderRacks + the marquee hit-test.
+  function rackPixelRect(r, px) {
+    var x = r.gridCell[0] * px, y = r.gridCell[1] * px, w = px, h = px;
+    switch (r.orientation) {
+      case 'N': y = (r.gridCell[1] - 0.5) * px; h = 1.5 * px; break;
+      case 'S': h = 1.5 * px; break;
+      case 'E': w = 1.5 * px; break;
+      case 'W': x = (r.gridCell[0] - 0.5) * px; w = 1.5 * px; break;
+    }
+    return { x: x, y: y, w: w, h: h };
+  }
+
   function renderRacks() {
     var W = state.widthTiles, H = state.heightTiles, px = ui.cellPx;
     var html = '';
-    var selRack = (ui.selection.kind === 'rack' || ui.selection.kind === 'device')
-                  ? ui.selection.rackId : null;
+    // Highlight every selected rack (single 'rack'/'device' or multi 'racks').
+    var selIds = {}, sel = selectedRackIds();
+    for (var si = 0; si < sel.length; si++) selIds[sel[si]] = 1;
     for (var i = 0; i < state.racks.length; i++) {
       var r = state.racks[i];
       var s = deps.engine.summarizeRack(r, state);
@@ -2177,28 +2199,17 @@
       var label = deps.room.labelFor(state, r);
       var coldSide = oppositeOf(r.orientation);
       var cls = 'hr-rack-tile' +
-                (selRack === r.id ? ' hr-rack-sel' : '') +
+                (selIds[r.id] ? ' hr-rack-sel' : '') +
                 (hasErr ? ' hr-rack-err' : '');
       var bg = r.color ? ('background:' + r.color + ';') : '';
       var tip = r.description ? (esc(label) + ' — ' + esc(r.description)) : esc(label);
       // R2: 2 ft × 3 ft footprint. With tileFeet = 2, the rack is 1 tile
-      // wide × 1.5 tile deep. The 0.5 tile extension reaches in the hot
-      // direction (orientation), so the cold face is flush with gridCell
-      // and the body extends behind toward the hot aisle.
-      var rectX = r.gridCell[0] * px;
-      var rectY = r.gridCell[1] * px;
-      var rectW = px;
-      var rectH = px;
-      switch (r.orientation) {
-        case 'N': rectY = (r.gridCell[1] - 0.5) * px; rectH = 1.5 * px; break;
-        case 'S': rectH = 1.5 * px; break;
-        case 'E': rectW = 1.5 * px; break;
-        case 'W': rectX = (r.gridCell[0] - 0.5) * px; rectW = 1.5 * px; break;
-      }
+      // wide × 1.5 tile deep.
+      var pr = rackPixelRect(r, px);
       html += '<div class="' + cls + '" data-rack-id="' + r.id +
               '" title="' + tip + '"' +
-              ' style="' + bg + 'left:' + rectX + 'px;top:' + rectY +
-              'px;width:' + rectW + 'px;height:' + rectH + 'px">' +
+              ' style="' + bg + 'left:' + pr.x + 'px;top:' + pr.y +
+              'px;width:' + pr.w + 'px;height:' + pr.h + 'px">' +
                 '<span class="hr-rack-label-overlay">' + esc(label) + '</span>' +
                 '<span class="hr-cold hr-cold-' + coldSide + '"></span>' +
               '</div>';
@@ -3032,6 +3043,7 @@
     if (ui.selection.kind === 'coolSource') { renderCoolEditPane(); return; }
     if (ui.selection.kind === 'uplink')     { renderUplinkEditPane(); return; }
     if (ui.selection.kind === 'floor')      { renderRoomEditPane(); return; }
+    if (ui.selection.kind === 'racks')      { renderMultiRackPane(); return; }
     // Selected link / connection port (Connections layer). A selected rack
     // in conn mode shows its connections in the LEFT details pane; the
     // right pane falls through to the layer instructions below.
@@ -4205,6 +4217,8 @@
         html += '<p class="hr-muted">' + (locked ? 'Unlock to edit. ' : '') +
                 'Use Edit Properties for U-height, vendor, and abilities.</p>';
       }
+    } else if (ui.selection.kind === 'racks') {
+      html += multiRackSummaryHtml(ui.selection.ids);
     } else if (ui.selection.kind === 'rack') {
       var r2 = selectedRack();
       if (r2 && ui.armed === 'connections') {
@@ -4424,6 +4438,8 @@
         }
         if (a === 'rotate-rack') rotateSelectedRack();
         if (a === 'remove-rack') removeSelectedRack();
+        if (a === 'rotate-racks') rotateSelectedRacks();
+        if (a === 'remove-racks') removeSelectedRacks();
         if (a === 'show-notes' && NS.menu && NS.menu.reopenNotes) NS.menu.reopenNotes();
         if (a === 'tco-report' && NS.menu && NS.menu.showTcoModal) { NS.menu.showTcoModal(); return; }
         if (a === 'threed-view') { if (NS.threed) NS.threed.open(state); return; }
@@ -4499,6 +4515,34 @@
 
   // ── selection & actions ───────────────────────────────────────────────
 
+  // ── multi-rack selection helpers ────────────────────────────────────────
+  // A single rack stays kind:'rack' (keeps the rich device editor); two or
+  // more become kind:'racks' with an `ids` array. Selection is transient UI
+  // state and never enters the share code (invariant 1).
+  function selectedRackIds() {
+    if (ui.selection.kind === 'rack' || ui.selection.kind === 'device') {
+      return ui.selection.rackId ? [ui.selection.rackId] : [];
+    }
+    if (ui.selection.kind === 'racks') return ui.selection.ids.slice();
+    return [];
+  }
+  function isRackSelected(id) { return selectedRackIds().indexOf(id) >= 0; }
+  function setRackSelection(ids) {
+    var seen = {}, clean = [];
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      if (!seen[id] && deps.room.findRack(state, id)) { seen[id] = 1; clean.push(id); }
+    }
+    if (clean.length === 0)      select({ kind: 'none' });
+    else if (clean.length === 1) select({ kind: 'rack', rackId: clean[0] });
+    else                         select({ kind: 'racks', ids: clean });
+  }
+  function toggleRackInSelection(id) {
+    var ids = selectedRackIds(), i = ids.indexOf(id);
+    if (i >= 0) ids.splice(i, 1); else ids.push(id);
+    setRackSelection(ids);
+  }
+
   function select(sel) {
     ui.selection = sel || { kind: 'none' };
     renderRacks(); renderRack(); renderDetails();
@@ -4506,11 +4550,20 @@
   }
 
   function rotateSelectedRack() {
+    if (ui.selection.kind === 'racks') { rotateSelectedRacks(); return; }
     if (ui.selection.kind === 'none') return;
     var id = ui.selection.rackId;
     if (!id) return;
     var res = deps.room.rotateRack(state, id);
     if (res.ok) { renderRacks(); renderDetails(); mutated(); }
+  }
+
+  function rotateSelectedRacks() {
+    var ids = selectedRackIds();
+    if (ids.length < 2) { if (ids.length) { deps.room.rotateRack(state, ids[0]); renderRacks(); renderDetails(); mutated(); } return; }
+    var any = false;
+    for (var i = 0; i < ids.length; i++) { if (deps.room.rotateRack(state, ids[i]).ok) any = true; }
+    if (any) { renderRoom(); renderDetails(); mutated(); }
   }
 
   function removeSelectedRack() {
@@ -4521,7 +4574,17 @@
     renderRoom(); renderRack(); renderDetails(); mutated();
   }
 
+  function removeSelectedRacks() {
+    var ids = selectedRackIds();
+    if (ids.length < 2) { removeSelectedRack(); return; }
+    if (!window.confirm('Remove ' + ids.length + ' racks and all their equipment?')) return;
+    for (var i = 0; i < ids.length; i++) deps.room.removeRack(state, ids[i]);
+    select({ kind: 'none' });
+    renderRoom(); renderRack(); renderDetails(); mutated();
+  }
+
   function removeSelected() {
+    if (ui.selection.kind === 'racks') { removeSelectedRacks(); return; }
     if (ui.selection.kind === 'device') {
       var res = deps.room.removeDevice(state, ui.selection.rackId, ui.selection.uStart);
       if (!res.ok && res.reason === 'locked') { toast('Device is locked - unlock first.'); return; }
@@ -4530,6 +4593,64 @@
     } else if (ui.selection.kind === 'rack') {
       removeSelectedRack();
     }
+  }
+
+  // Lower-LEFT (details) pane content for a multi-rack selection: aggregate
+  // totals across the selected racks + a per-rack list + group actions.
+  function multiRackSummaryHtml(ids) {
+    var n = ids.length;
+    var agg = { uUsed: 0, uMax: 0, watts: 0, maxWatts: 0, btu: 0, devices: 0, cost: 0, vm: 0, gpu: 0, tb: 0, bw: 0 };
+    var list = '';
+    for (var i = 0; i < ids.length; i++) {
+      var r = deps.room.findRack(state, ids[i]);
+      if (!r) continue;
+      var s = deps.engine.summarizeRack(r, state);
+      agg.uUsed += s.uUsed; agg.uMax += s.uMax;
+      agg.watts += s.watts; agg.maxWatts += s.maxWatts; agg.btu += s.btu;
+      agg.devices += s.deviceCount; agg.cost += s.cost || 0;
+      agg.vm += s.vmCapacity; agg.gpu += s.gpuCount; agg.tb += s.storageTB; agg.bw += s.bwUpBps;
+      list += '<span class="hr-kv-pair">' + esc(deps.room.labelFor(state, r)) +
+              ' <span class="hr-note-dim">(' + r.gridCell[0] + ',' + r.gridCell[1] + ')</span></span>';
+    }
+    var html = '<div class="hr-detail-h-row">' +
+                 '<h3 class="hr-h">' + n + ' Racks Selected</h3>' +
+                 '<div class="hr-detail-actions">' +
+                   '<button data-act-det="rotate-racks" title="Rotate each (R)">Rotate</button>' +
+                   '<button data-act-det="remove-racks">Remove All</button>' +
+                 '</div>' +
+               '</div>';
+    var pairs = [
+      ['U',       agg.uUsed + '/' + agg.uMax],
+      ['Power',   Math.round(agg.watts) + '/' + agg.maxWatts + ' W'],
+      ['Heat',    Math.round(agg.btu) + ' BTU/hr'],
+      ['Devices', agg.devices],
+      ['Cost',    '$' + Math.round(agg.cost).toLocaleString()]
+    ];
+    if (agg.vm)  pairs.push(['VMs', agg.vm]);
+    if (agg.gpu) pairs.push(['GPUs', agg.gpu]);
+    if (agg.tb)  pairs.push(['Storage', agg.tb + ' TB']);
+    if (agg.bw)  pairs.push(['Up', prettyBps(agg.bw)]);
+    html += '<div class="hr-kv-pairs">';
+    for (var p = 0; p < pairs.length; p++) html += '<span class="hr-kv-pair"><b>' + pairs[p][0] + '</b> ' + pairs[p][1] + '</span>';
+    html += '</div>';
+    html += '<p class="hr-muted">Drag any selected rack to move them all together. Ctrl-click a rack to add or remove it; click a single rack to edit it.</p>';
+    html += '<h4 class="hr-h2">Racks</h4><div class="hr-kv-pairs">' + list + '</div>';
+    return html;
+  }
+
+  // Lower-RIGHT (rack elevation) pane for a multi-rack selection: there is no
+  // single elevation to show, so explain the gesture instead.
+  function renderMultiRackPane() {
+    var n = selectedRackIds().length;
+    els.rackLabel.style.borderLeft = ''; els.rackLabel.style.paddingLeft = '';
+    els.rackLabel.textContent = n + ' racks selected';
+    els.rackReadout.textContent = '';
+    els.rackReadout.className = 'hr-readout';
+    els.rackElev.innerHTML =
+      '<div class="hr-multi-note">' +
+        '<p><b>' + n + ' racks selected.</b></p>' +
+        '<p class="hr-muted">Drag any selected rack in the room to move them all together, or use Rotate / Remove All in the left pane. Click a single rack to edit its devices here.</p>' +
+      '</div>';
   }
 
   // ── drag/drop ─────────────────────────────────────────────────────────
@@ -4581,10 +4702,63 @@
   function startRackDrag(rackId, ev) {
     var r = deps.room.findRack(state, rackId);
     if (!r) return;
-    ui.drag = { kind: 'rack', rackId: rackId, startX: ev.clientX, startY: ev.clientY, moved: false };
+    // When the grabbed rack is part of a multi-selection, carry the whole
+    // group so the drop moves them all by the same tile delta.
+    var grp = (isRackSelected(rackId) && selectedRackIds().length > 1) ? selectedRackIds() : null;
+    ui.drag = { kind: 'rack', rackId: rackId, groupIds: grp,
+                origCell: [r.gridCell[0], r.gridCell[1]],
+                startX: ev.clientX, startY: ev.clientY, moved: false };
     document.addEventListener('pointermove', onDragMove);
     document.addEventListener('pointerup',   onDragEnd, { once: true });
     document.addEventListener('pointercancel', cancelDrag, { once: true });
+  }
+
+  // ── rubber-band (marquee) rack selection ────────────────────────────────
+  function ensureMarqueeEl() {
+    var el = els.room.querySelector('.hr-marquee');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'hr-marquee';
+      el.style.display = 'none';
+      els.room.appendChild(el);
+    }
+    return el;
+  }
+  // Left-drag on empty floor draws a selection rectangle and selects every
+  // rack it touches on release. Shift keeps the current selection and adds to
+  // it; a bare click (no drag past the threshold) clears.
+  function startMarquee(ev) {
+    var box = ensureMarqueeEl();
+    var base = ev.shiftKey ? selectedRackIds() : [];
+    var st = { sx: ev.clientX, sy: ev.clientY, moved: false, rect: null };
+    function move(e) {
+      if (!st.moved && Math.abs(e.clientX - st.sx) < 4 && Math.abs(e.clientY - st.sy) < 4) return;
+      st.moved = true;
+      var rr = els.room.getBoundingClientRect();
+      var x0 = st.sx - rr.left, y0 = st.sy - rr.top, x1 = e.clientX - rr.left, y1 = e.clientY - rr.top;
+      var L = Math.min(x0, x1), T = Math.min(y0, y1), Wd = Math.abs(x1 - x0), Hd = Math.abs(y1 - y0);
+      st.rect = { L: L, T: T, R: L + Wd, B: T + Hd };
+      box.style.cssText = 'left:' + L + 'px;top:' + T + 'px;width:' + Wd + 'px;height:' + Hd + 'px;display:block';
+    }
+    function up() {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      box.style.display = 'none';
+      if (!st.moved || !st.rect) { select({ kind: 'none' }); return; }   // a click = clear
+      var ids = base.slice(), hit = racksInRect(st.rect);
+      for (var i = 0; i < hit.length; i++) if (ids.indexOf(hit[i]) < 0) ids.push(hit[i]);
+      setRackSelection(ids);
+    }
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+  }
+  function racksInRect(rect) {
+    var px = ui.cellPx, ids = [];
+    for (var i = 0; i < state.racks.length; i++) {
+      var r = state.racks[i], pr = rackPixelRect(r, px);
+      if (pr.x < rect.R && pr.x + pr.w > rect.L && pr.y < rect.B && pr.y + pr.h > rect.T) ids.push(r.id);
+    }
+    return ids;
   }
 
   function startDoorDrag(ev) {
@@ -4684,9 +4858,13 @@
         }
       }
     } else if (ui.drag.kind === 'rack') {
-      // top-pane drag: highlight target cell
+      // Ghostly outline at the landing spot (one per rack for a group move),
+      // accent when legal / red when it would collide or leave the floor.
       var cell = pointToCell(ev.clientX, ev.clientY);
-      if (cell) previewRackCell(cell.x, cell.y);
+      if (cell) {
+        var gids = (ui.drag.groupIds && ui.drag.groupIds.length > 1) ? ui.drag.groupIds : [ui.drag.rackId];
+        previewRackMove(gids, cell.x - ui.drag.origCell[0], cell.y - ui.drag.origCell[1]);
+      }
     } else if (ui.drag.kind === 'door') {
       ui.drag.moved = true;
       // Compute snap target and live-preview the door at that spot.
@@ -4752,7 +4930,7 @@
   }
 
   function clearHighlights() {
-    var ghosts = document.querySelectorAll('.hr-preview-ghost, .hr-place-preview');
+    var ghosts = document.querySelectorAll('.hr-preview-ghost, .hr-place-preview, .hr-rack-ghost');
     for (var k = 0; k < ghosts.length; k++) ghosts[k].parentNode.removeChild(ghosts[k]);
     var cells = document.querySelectorAll('.hr-cell-hi, .hr-cell-bad');
     for (var j = 0; j < cells.length; j++) cells[j].classList.remove('hr-cell-hi', 'hr-cell-bad');
@@ -4850,10 +5028,28 @@
     return null;
   }
 
-  function previewRackCell(x, y) {
-    // Indicate via a transient outline on the racks layer
-    var ghost = document.createElement('div');
-    // not used currently; we just rely on the live drag visual.
+  function clearRackGhosts() {
+    var g = els.room.querySelectorAll('.hr-rack-ghost');
+    for (var i = 0; i < g.length; i++) g[i].parentNode.removeChild(g[i]);
+  }
+  // Ghostly landing outline for a rack drag: one dashed rectangle per moving
+  // rack at its target footprint. Accent when the whole move is legal, red
+  // when it would collide with another rack or run off the floor (the drop
+  // is rejected in that case). Pointer-events:none so it never blocks the
+  // drag hit-test.
+  function previewRackMove(ids, dx, dy) {
+    clearRackGhosts();
+    var px = ui.cellPx;
+    var ok = deps.room.checkMoveRacks(state, ids, dx, dy).ok;
+    for (var i = 0; i < ids.length; i++) {
+      var r = deps.room.findRack(state, ids[i]);
+      if (!r) continue;
+      var pr = rackPixelRect({ gridCell: [r.gridCell[0] + dx, r.gridCell[1] + dy], orientation: r.orientation }, px);
+      var g = document.createElement('div');
+      g.className = 'hr-rack-ghost' + (ok ? '' : ' hr-rack-ghost-bad');
+      g.style.cssText = 'left:' + pr.x + 'px;top:' + pr.y + 'px;width:' + pr.w + 'px;height:' + pr.h + 'px';
+      els.room.appendChild(g);
+    }
   }
 
   function onDragEnd(ev) {
@@ -4907,10 +5103,23 @@
       if (d.moved) {
         var cell = pointToCell(ev.clientX, ev.clientY);
         if (cell) {
-          var mr = deps.room.moveRack(state, d.rackId, [cell.x, cell.y]);
-          if (mr.ok) { renderRoom(); mutated(); }
-          else if (mr.reason === 'occupied') toast('That tile is taken.');
+          if (d.groupIds && d.groupIds.length > 1) {
+            // Move the whole selected group by the dragged rack's tile delta.
+            var dx = cell.x - d.origCell[0], dy = cell.y - d.origCell[1];
+            var mg = deps.room.moveRacks(state, d.groupIds, dx, dy);
+            if (mg.ok && mg.moved) { renderRoom(); mutated(); }
+            else if (mg.reason === 'occupied') toast('Those racks would collide with others.');
+            else if (mg.reason === 'out-of-bounds') toast('That move runs off the floor.');
+          } else {
+            var mr = deps.room.moveRack(state, d.rackId, [cell.x, cell.y]);
+            if (mr.ok) { renderRoom(); mutated(); }
+            else if (mr.reason === 'occupied') toast('That tile is taken.');
+          }
         }
+      } else if (d.groupIds) {
+        // A click (no drag) on a rack that was part of a multi-selection
+        // collapses the selection to just that rack (so its editor opens).
+        select({ kind: 'rack', rackId: d.rackId });
       }
     } else if (d.kind === 'coolSource') {
       if (d.moved) {

@@ -199,6 +199,51 @@
     return { ok: true };
   }
 
+  // Validate (WITHOUT committing) moving a group of racks by the same tile
+  // delta: every rack's new footprint must be in bounds + clear of all
+  // NON-moving racks. Returns { ok, reason, moved, targets:[{r,cell}] }. The
+  // moving racks keep their relative positions, so they never self-collide.
+  // Used both for the drag-preview ghost (read-only) and the commit below.
+  function checkMoveRacks(room, ids, dx, dy) {
+    dx = dx | 0; dy = dy | 0;
+    if (!ids || !ids.length) return { ok: false, reason: 'empty' };
+    var moving = {};
+    for (var a = 0; a < ids.length; a++) moving[ids[a]] = true;
+    var targets = [];
+    for (var i = 0; i < ids.length; i++) {
+      var r = findRack(room, ids[i]);
+      if (!r) return { ok: false, reason: 'missing' };
+      var nx = (r.gridCell[0] | 0) + dx, ny = (r.gridCell[1] | 0) + dy;
+      var d = hotDir(r.orientation);
+      var tiles = [[nx, ny], [nx + d[0], ny + d[1]]];
+      for (var k = 0; k < tiles.length; k++) {
+        var t = tiles[k];
+        if (!inBounds(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
+        for (var m = 0; m < room.racks.length; m++) {
+          var o = room.racks[m];
+          if (moving[o.id]) continue;                 // ignore racks that are moving with us
+          var ot = rackFootprintTiles(o);
+          for (var n = 0; n < ot.length; n++) {
+            if (ot[n][0] === t[0] && ot[n][1] === t[1]) return { ok: false, reason: 'occupied' };
+          }
+        }
+      }
+      targets.push({ r: r, cell: [nx, ny] });
+    }
+    return { ok: true, moved: !(dx === 0 && dy === 0), targets: targets };
+  }
+
+  // Move a GROUP of racks by the same tile delta (multi-select drag). Atomic:
+  // the whole group is validated via checkMoveRacks BEFORE any commit, so a
+  // partial move never leaves the group split.
+  function moveRacks(room, ids, dx, dy) {
+    var v = checkMoveRacks(room, ids, dx, dy);
+    if (!v.ok) return v;
+    if (!v.moved) return { ok: true, moved: false };
+    for (var p = 0; p < v.targets.length; p++) v.targets[p].r.gridCell = v.targets[p].cell;
+    return { ok: true, moved: true };
+  }
+
   function rotateRack(room, rackId) {
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
@@ -825,6 +870,8 @@
     addRack: addRack,
     removeRack: removeRack,
     moveRack: moveRack,
+    moveRacks: moveRacks,
+    checkMoveRacks: checkMoveRacks,
     rotateRack: rotateRack,
     setRackPort: setRackPort,
     editRack: editRack,
