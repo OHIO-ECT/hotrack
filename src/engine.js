@@ -14,6 +14,19 @@
 
   var data = NS.data;
 
+  // E3: a UPS's backup capacity. `vaCapacity` (VA) is an editable per-device
+  // field; when absent it falls back to the VA rating parsed from the name
+  // (e.g. "3 kVA", "3000VA", "16kVA"). Watts = VA x ~0.9 power factor
+  // (VA != W, a teaching point). Returns 0 if neither source yields a rating.
+  var UPS_POWER_FACTOR = 0.9;
+  function upsCapacityVA(e) {
+    if (e && e.vaCapacity > 0) return e.vaCapacity;
+    var m = /(\d+(?:\.\d+)?)\s*(k?)\s*VA/i.exec((e && e.name) || '');
+    if (!m) return 0;
+    return parseFloat(m[1]) * (m[2] ? 1000 : 1);
+  }
+  function upsCapacityW(e) { return Math.round(upsCapacityVA(e) * UPS_POWER_FACTOR); }
+
   // ---- per-rack summary ------------------------------------------------
 
   function summarizeRack(rack, catalog) {
@@ -22,6 +35,8 @@
     var abilities = Object.create(null);
     var vmCapacity = 0, gpuCount = 0, storageTB = 0, cost = 0;
     var deviceCount = 0;
+    // E3: UPS runtime accumulators.
+    var upsCount = 0, upsCapW = 0, upsEnergyWmin = 0, protectedW = 0, criticalCount = 0;
     var slots = rack && rack.slots ? rack.slots : [];
     var uMax = (rack && rack.rackUnits) || 48;
     var maxW = (rack && rack.maxWatts) || 10000;
@@ -44,12 +59,27 @@
       storageTB  += isSwitch ? 0 : (e.storageTB || 0);
       cost       += e.cost || 0;
       deviceCount++;
+      // E3: UPS supplies; everything else is load the UPS must back.
+      if (e.category === 'ups') {
+        var cw = upsCapacityW(e);
+        upsCount++; upsCapW += cw; upsEnergyWmin += cw * (e.runtimeMinAtLoad || 0);
+      } else {
+        protectedW += e.watts || 0;
+        if (isSwitch || e.category === 'server' || e.category === 'gpu' || e.category === 'nas') criticalCount++;
+      }
       if (e.abilities) {
         for (var a = 0; a < e.abilities.length; a++) {
           abilities[e.abilities[a]] = (abilities[e.abilities[a]] || 0) + 1;
         }
       }
     }
+    // Runtime scales inversely with load: battery energy (W*min) is fixed, so
+    // runtime = energy / load (half the load ~ double the runtime). Overload =
+    // load exceeds combined UPS capacity (the UPS can't even carry it).
+    var upsOverload = upsCount > 0 && upsCapW > 0 && protectedW > upsCapW;
+    var runtimeMin = (upsCount > 0 && upsEnergyWmin > 0)
+      ? (protectedW > 0 ? upsEnergyWmin / protectedW : Infinity)
+      : 0;
     return {
       uUsed: uUsed, uMax: uMax,
       watts: watts, maxWatts: maxW, btu: btu,
@@ -57,7 +87,9 @@
       abilities: abilities,
       vmCapacity: vmCapacity, gpuCount: gpuCount, storageTB: storageTB,
       cost: cost, deviceCount: deviceCount,
-      overU: uUsed > uMax, overWatts: watts > maxW
+      overU: uUsed > uMax, overWatts: watts > maxW,
+      ups: { count: upsCount, capW: upsCapW, protectedW: protectedW,
+             runtimeMin: runtimeMin, overload: upsOverload, hasCritical: criticalCount > 0 }
     };
   }
 
@@ -111,7 +143,8 @@
     return {
       watts: watts, btu: btu,
       powerCost: powerCost(watts),    // E9: escalating electricity opex (recurring; not in capex budget)
-      ispCostMo: ispCostMo,           // N7: recurring monthly ISP fee (opex; not in capex budget)
+      ispCostMo: ispCostMo,           // N7: recurring flat monthly ISP fee (opex; not in capex budget)
+      ispUsage: ispUsage(room, catalog),   // E10: usage-based ISP opex at a progressive rate (recurring)
       bwUpBps: bwUp, bwDownBps: bwDn,
       vmCapacity: vm, gpuCount: gpu, storageTB: storage,
       cost: cost, equipCost: equipCost, coolCost: coolCost,
@@ -146,6 +179,19 @@
           location: { kind: 'rack', rackId: r.id },
           message: r.label + ' draws ' + Math.round(s.watts) +
             ' W (max ' + s.maxWatts + ').' });
+      }
+      // E3: UPS coverage. Warn when a rack has powered compute/network gear but
+      // no UPS (loses everything on a power cut), or when the UPS is undersized
+      // for the load it must carry (it would trip, not ride through).
+      if (s.ups && s.ups.hasCritical && s.ups.count === 0) {
+        out.push({ severity: 'warn', code: 'RACK_NO_UPS',
+          location: { kind: 'rack', rackId: r.id },
+          message: r.label + ' has powered equipment but no UPS - it drops on a power cut.' });
+      } else if (s.ups && s.ups.overload) {
+        out.push({ severity: 'warn', code: 'RACK_UPS_OVER',
+          location: { kind: 'rack', rackId: r.id },
+          message: r.label + ' load ' + Math.round(s.ups.protectedW) +
+            ' W exceeds its UPS capacity ' + Math.round(s.ups.capW) + ' W (would trip on transfer).' });
       }
       // slot overlap check
       var occ = new Array(r.rackUnits || 48);
@@ -580,6 +626,48 @@
     };
   }
 
+  // E10: usage-based ISP transit cost. The marginal $/Gbps-month RISES as a
+  // link is pushed harder (mirrors burstable / 95th-percentile transit billing:
+  // the cheap, small uplink run hot lands in pricey bands and bursting past the
+  // committed cap is penalised), so a cheap-uplink build can cost MORE per month
+  // than a right-sized one carrying the same traffic. Keyed off connInfo's
+  // per-uplink load/cap. Opex (recurring), separate from capex; folds into TCO.
+  var ISP_TIERS = [                    // marginal $/Gbps-month per band of link UTILISATION
+    { uptoUtil: 0.5,      usdPerGbps: 50 },
+    { uptoUtil: 0.8,      usdPerGbps: 90 },
+    { uptoUtil: 1.0,      usdPerGbps: 160 },
+    { uptoUtil: Infinity, usdPerGbps: 400 }    // burst beyond the committed cap
+  ];
+  function ispCost(usedBps, capBps) {
+    var usedG = Math.max(0, (usedBps || 0) / 1e9), capG = Math.max(0, (capBps || 0) / 1e9);
+    var top = ISP_TIERS[ISP_TIERS.length - 1].usdPerGbps;
+    if (usedG <= 0) return { usedGbps: 0, capGbps: capG, usdPerMonth: 0, usdPerYear: 0, marginalUsdPerGbps: ISP_TIERS[0].usdPerGbps, util: 0, overCap: false };
+    if (capG <= 0) { var c = usedG * top;   // no committed cap -> everything is burst-rate
+      return { usedGbps: usedG, capGbps: 0, usdPerMonth: c, usdPerYear: c * 12, marginalUsdPerGbps: top, util: Infinity, overCap: true }; }
+    var prevTopG = 0, mo = 0, marginal = ISP_TIERS[0].usdPerGbps;
+    for (var i = 0; i < ISP_TIERS.length; i++) {
+      var t = ISP_TIERS[i];
+      var bandTopG = (t.uptoUtil === Infinity) ? Infinity : t.uptoUtil * capG;
+      var bandG = Math.min(usedG, bandTopG) - prevTopG;
+      if (bandG > 0) { mo += bandG * t.usdPerGbps; marginal = t.usdPerGbps; }
+      prevTopG = bandTopG;
+      if (usedG <= bandTopG) break;
+    }
+    return { usedGbps: usedG, capGbps: capG, usdPerMonth: mo, usdPerYear: mo * 12,
+             marginalUsdPerGbps: marginal, util: usedG / capG, overCap: usedG > capG };
+  }
+  // Total usage-based ISP opex across every uplink (uses connInfo's loads).
+  function ispUsage(room, catalog) {
+    var ci = connInfo(room, catalog || room);
+    var mo = 0, over = false;
+    for (var i = 0; i < ci.uplinks.length; i++) {
+      var c = ispCost(ci.uplinks[i].load, ci.uplinks[i].cap);
+      mo += c.usdPerMonth;
+      if (c.overCap && ci.uplinks[i].load > 0) over = true;
+    }
+    return { usdPerMonth: mo, usdPerYear: mo * 12, overCap: over };
+  }
+
   // Teaching estimate of average room temperature. Baseline is the
   // room's desired temp (what the baseline cooling is paid to hold);
   // the room rises 10°F for every 1.0 ratio of equipment heat to
@@ -742,6 +830,10 @@
     totalCoolBtu: totalCoolBtu,
     baseCoolCost: baseCoolCost,
     powerCost: powerCost,
+    upsCapacityVA: upsCapacityVA,     // E3: UPS backup VA (editable field or name-parse)
+    upsCapacityW: upsCapacityW,
+    ispCost: ispCost,                // E10: usage-based ISP transit rate
+    ispUsage: ispUsage,
     roomAreaSqFt: roomAreaSqFt,
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,

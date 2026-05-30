@@ -1902,6 +1902,13 @@
     return b + ' bps';
   }
 
+  // E3: UPS backup runtime as a compact label (e.g. "12 min", "1h 5m", "∞").
+  function fmtRuntime(min) {
+    if (!isFinite(min)) return '∞';
+    if (min >= 90) return Math.floor(min / 60) + 'h ' + Math.round(min % 60) + 'm';
+    return (min >= 10 ? Math.round(min) : Math.round(min * 10) / 10) + ' min';
+  }
+
   // ── overhead room view ────────────────────────────────────────────────
 
   // Returns the cell-pixel size that fits the room into the available
@@ -2708,12 +2715,20 @@
         '≈ $' + Math.round(pc.usdPerYear).toLocaleString() + '/yr">' +
         '⚡ $' + Math.round(pc.usdPerMonth).toLocaleString() + '/mo</span>');
     }
-    // N7: recurring ISP service fee (opex), summed across every uplink's
-    // monthly cost. Surfaced separately from capex, beside the power opex.
-    if (s.ispCostMo > 0) {
-      line2.push('<span class="hr-isp-cost" title="ISP service - recurring monthly fee across all uplinks. ' +
-        '≈ $' + Math.round(s.ispCostMo * 12).toLocaleString() + '/yr">' +
-        '🌐 $' + Math.round(s.ispCostMo).toLocaleString() + '/mo</span>');
+    // N7 + E10: recurring ISP opex = a flat monthly fee (N7) PLUS usage-based
+    // transit at a progressive rate that climbs with link utilisation (E10).
+    // Surfaced as one monthly figure beside the power opex; ⚠ when any uplink
+    // is bursting past its committed cap (the pricey top band).
+    var ispUse = (s.ispUsage && s.ispUsage.usdPerMonth) || 0;
+    var ispTotal = (s.ispCostMo || 0) + ispUse;
+    if (ispTotal > 0) {
+      var ispOver = !!(s.ispUsage && s.ispUsage.overCap);
+      var ispTip = 'ISP opex per month: $' + Math.round(s.ispCostMo || 0).toLocaleString() + ' flat fee + $' +
+        Math.round(ispUse).toLocaleString() + ' usage (progressive transit - the $/Gbps climbs as a link is pushed harder' +
+        (ispOver ? '; you are bursting PAST a committed cap into the top band' : '') + '). ≈ $' +
+        Math.round(ispTotal * 12).toLocaleString() + '/yr';
+      line2.push('<span class="hr-isp-cost' + (ispOver ? ' hr-isp-over' : '') + '" title="' + ispTip + '">' +
+        '🌐 $' + Math.round(ispTotal).toLocaleString() + '/mo' + (ispOver ? ' ⚠' : '') + '</span>');
     }
     // Room temperature estimate replaces the uplink readout. Always
     // shown; F / C.
@@ -3198,6 +3213,18 @@
     els.rackLabel.textContent = uplinkLabel(u.id) + ' (ISP)';
     els.rackReadout.textContent = '';
     els.rackReadout.className = 'hr-readout';
+    // E10: this uplink's current usage-based transit cost, from its live load.
+    var upLoad = 0, upCap = u.maxBps || 0, upInfo = deps.engine.connInfo(state, state);
+    for (var qi = 0; qi < upInfo.uplinks.length; qi++) { if (upInfo.uplinks[qi].id === u.id) { upLoad = upInfo.uplinks[qi].load; upCap = upInfo.uplinks[qi].cap; } }
+    var usage = deps.engine.ispCost(upLoad, upCap);
+    var utilPct = upCap > 0 ? Math.round(upLoad / upCap * 100) : (upLoad > 0 ? 999 : 0);
+    var usageLine =
+      '<div class="hr-field-note' + (usage.overCap && upLoad > 0 ? ' hr-isp-over' : '') + '">' +
+        '<b>ISP usage:</b> $' + Math.round(usage.usdPerMonth).toLocaleString() + '/mo' +
+        ' (' + prettyBps(upLoad) + ' of ' + prettyBps(upCap) + ', ' + utilPct + '% util' +
+        (usage.overCap && upLoad > 0 ? ' - bursting past cap' : '') + ')' +
+        '<br><span class="hr-note-dim">progressive transit: next Gbps @ $' + usage.marginalUsdPerGbps + '/mo; wire more racks in to raise it, or right-size the link to lower it.</span>' +
+      '</div>';
     els.rackElev.innerHTML =
       '<div class="hr-edit-pane">' +
         '<label class="hr-field"><b>Network Gbps</b><input type="number" min="0" step="1" data-edit-up="maxGbps" value="' + ((u.maxBps || 0) / 1e9) + '"></label>' +
@@ -3205,6 +3232,7 @@
         '<label class="hr-field"><b>Cost (one-time) $</b><input type="number" min="0" step="100" data-edit-up="cost" value="' + (u.cost || 0) + '"></label>' +
         '<label class="hr-field"><b>Watts</b><input type="number" min="0" step="10" data-edit-up="watts" value="' + (u.watts || 0) + '"></label>' +
         '<label class="hr-field"><b>Intra-rack % (all racks)</b><input type="number" min="0" max="100" step="5" data-edit-room="intraPct" value="' + Math.round((state.intraRackPct != null ? state.intraRackPct : 0.5) * 100) + '"></label>' +
+        usageLine +
         '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-up-del="1">Delete</button></div>' +
       '</div>';
     els.rackElev.querySelectorAll('[data-edit-up]').forEach(function (inp) {
@@ -3965,6 +3993,8 @@
     UPLINK_OVER:        'Uplink',
     RACK_NO_UPLINK:     'No uplink',
     RACK_SWITCH_OVER:   'Switch',
+    RACK_NO_UPS:        'No UPS',
+    RACK_UPS_OVER:      'UPS load',
     SLOT_OVERLAP:       'Overlap',
     MISSING_DEVICE_DEF: 'Missing',
     BW_NEG:             'BW'
@@ -4069,13 +4099,24 @@
         html += '<label class="hr-field">Name <input data-edit-dev="name" value="' + esc(e.name) + '"' + dis + '></label>';
         html += '<label class="hr-field">Cost $ <input type="number" min="0" step="100" data-edit-dev="cost" value="' + (e.cost || 0) + '"' + dis + '></label>';
         html += '<label class="hr-field">Power W <input type="number" min="0" step="10" data-edit-dev="watts" value="' + (e.watts || 0) + '"' + dis + '></label>';
-        // A switch is a network device - no VMs/GPUs/storage (just Network).
-        if (e.category !== 'switch') {
+        // E3: a UPS backs power - its spec is backup capacity (kVA) + the rated
+        // runtime at full load; runtime then scales inversely with the actual
+        // rack load. (No VMs/GPUs/storage/network - those fields are hidden.)
+        if (e.category === 'ups') {
+          var kva = Math.round(deps.engine.upsCapacityVA(e) / 100) / 10;
+          html += '<label class="hr-field">Backup kVA <input type="number" min="0" step="0.5" data-edit-dev="kva" value="' + kva + '"' + dis + ' title="Backup capacity. Watts backed = kVA x 1000 x 0.9 power factor."></label>';
+          html += '<label class="hr-field">Runtime @ full load (min) <input type="number" min="0" step="1" data-edit-dev="runtimeMinAtLoad" value="' + (e.runtimeMinAtLoad || 0) + '"' + dis + ' title="Rated minutes at full load; runtime scales inversely with the actual load."></label>';
+        }
+        // A switch is a network device - no VMs/GPUs/storage; a UPS is power-
+        // only (handled above). Compute fields show for everything else.
+        if (e.category !== 'switch' && e.category !== 'ups') {
           html += '<label class="hr-field">VMs <input type="number" min="0" step="1" data-edit-dev="vmCapacity" value="' + (e.vmCapacity || 0) + '"' + dis + '></label>';
           html += '<label class="hr-field">GPUs <input type="number" min="0" step="1" data-edit-dev="gpuCount" value="' + (e.gpuCount || 0) + '"' + dis + '></label>';
           html += '<label class="hr-field">Storage TB <input type="number" min="0" step="1" data-edit-dev="storageTB" value="' + (e.storageTB || 0) + '"' + dis + '></label>';
         }
-        html += '<label class="hr-field">Network Gbps <input type="number" min="0" step="1" data-edit-dev="netGbps" value="' + ((e.bwUpBps || 0) / 1e9) + '"' + dis + '></label>';
+        if (e.category !== 'ups') {
+          html += '<label class="hr-field">Network Gbps <input type="number" min="0" step="1" data-edit-dev="netGbps" value="' + ((e.bwUpBps || 0) / 1e9) + '"' + dis + '></label>';
+        }
         html += '<p class="hr-muted">' + (locked ? 'Unlock to edit. ' : '') +
                 'Use Edit Properties for U-height, vendor, and abilities.</p>';
       }
@@ -4123,6 +4164,16 @@
         if (s.gpuCount)   rackPairs.push(['GPUs',    s.gpuCount]);
         if (s.storageTB)  rackPairs.push(['Storage', s.storageTB + ' TB']);
         if (s.bwUpBps)    rackPairs.push(['Up',      prettyBps(s.bwUpBps)]);
+        // E3: UPS backup runtime (scales inversely with load), or a warning
+        // when the rack has powered gear but no UPS / an undersized one.
+        var up = s.ups || {};
+        if (up.count > 0) {
+          rackPairs.push(['UPS', up.overload
+            ? '<span class="hr-isp-over" title="Load ' + Math.round(up.protectedW) + ' W exceeds UPS capacity ' + Math.round(up.capW) + ' W">overloaded</span>'
+            : (fmtRuntime(up.runtimeMin) + ' <span class="hr-note-dim">@ ' + Math.round(up.protectedW).toLocaleString() + ' W</span>')]);
+        } else if (up.hasCritical) {
+          rackPairs.push(['UPS', '<span class="hr-isp-over">none</span>']);
+        }
         html += '<div class="hr-kv-pairs">';
         for (var ri = 0; ri < rackPairs.length; ri++) {
           html += '<span class="hr-kv-pair"><b>' + rackPairs[ri][0] + '</b> ' + rackPairs[ri][1] + '</span>';
@@ -4246,6 +4297,7 @@
         var k = inp.dataset.editDev, patch = {};
         if (k === 'name')         patch.name = inp.value;
         else if (k === 'netGbps') { var bps = Math.max(0, +inp.value || 0) * 1e9; patch.bwUpBps = bps; patch.bwDownBps = bps; }
+        else if (k === 'kva')     patch.vaCapacity = Math.max(0, +inp.value || 0) * 1000;   // E3: UPS backup capacity
         else                      patch[k] = Math.max(0, +inp.value || 0);
         var res = deps.room.editDeviceProperties(state, ui.selection.rackId, ui.selection.uStart, patch);
         if (!res.ok) { if (res.reason === 'locked') toast('Device is locked - unlock first.'); return; }

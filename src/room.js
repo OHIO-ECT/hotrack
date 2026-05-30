@@ -344,7 +344,7 @@
     'name', 'category', 'u', 'cost', 'watts', 'btu',
     'bwUpBps', 'bwDownBps',
     'vmCapacity', 'gpuCount', 'storageTB',
-    'plugStyle', 'runtimeMinAtLoad', 'vendor', 'model', 'abilities'
+    'plugStyle', 'runtimeMinAtLoad', 'vaCapacity', 'vendor', 'model', 'abilities'
   ];
   var REQUIRED_FIELDS = { name: true, category: true, u: true };
 

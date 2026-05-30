@@ -835,8 +835,13 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 /* E9: recurring electricity opex token (marigold), distinct from the
    capex equipment/cooling colors above. */
 .hr-power-cost { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
-/* N7: recurring ISP service fee (opex), beside the power opex token. */
+/* N7 + E10: recurring ISP opex (flat fee + usage transit), beside the power
+   opex token. .hr-isp-over flags bursting past a committed cap (top band). */
 .hr-isp-cost { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
+.hr-isp-over { color: var(--hr-bad, #c0392b); font-weight: 700; }
+/* E10: read-only ISP usage note in the uplink edit pane. */
+.hr-field-note { font-size: 0.85em; line-height: 1.35; padding: 4px 2px; }
+.hr-note-dim { opacity: 0.72; }
 /* Armed-mode prompt sits on its own line beneath the readout, kept
    right-aligned so the two readout lines + the armed prompt read as a
    single right-justified block in the top toolbar. */
