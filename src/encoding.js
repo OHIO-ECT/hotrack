@@ -104,6 +104,10 @@
       if (ln.length) out.ln = ln;
     }
     if (state.scenario) out.sc = state.scenario;
+    // E4: standby generator (only when present).
+    if (state.generator && state.generator.capKw > 0) {
+      out.gen = { kw: state.generator.capKw, ts: state.generator.transferSec | 0 };
+    }
     // Door: encode only if user has moved it off the default
     // (south wall, centered on current width).
     if (state.door) {
@@ -227,6 +231,7 @@
       racks: [],
       customCatalog: s.cc ? s.cc.slice() : [],
       scenario: s.sc || null,
+      generator: s.gen ? { capKw: +s.gen.kw || 0, transferSec: s.gen.ts | 0 } : null,
       door: s.d ? { wall: s.d.w, pos: s.d.p | 0 } : null,
       coolSources: s.cs ? s.cs.map(function (c) {
         var kind = c.k === 'f' ? 'floor' : 'overhead';

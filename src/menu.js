@@ -1291,6 +1291,13 @@
       '<p class="hr-muted">Baseline cooling cost scales with room size and how far below 90&deg;F the desired temp sits. ' +
         'Current empty-room cooling cost: <b>$' +
         Math.round(NS.engine.baseCoolCost(st)).toLocaleString() + '</b>.</p>',
+      // E4: standby generator (0 kW = none). With enough capacity to carry the
+      // load AND a transfer time the UPS can bridge, the room rides a power cut
+      // indefinitely; otherwise it runs on UPS battery only.
+      '<label class="hr-field"><b>Generator (kW)</b> <input type="number" min="0" step="5" id="hr-room-gen" value="' +
+        ((st.generator && st.generator.capKw) || 0) + '" title="Standby generator capacity; 0 = none."></label>',
+      '<label class="hr-field"><b>Generator transfer (s)</b> <input type="number" min="0" max="600" step="1" id="hr-room-gents" value="' +
+        ((st.generator && st.generator.transferSec != null) ? st.generator.transferSec : 10) + '" title="Seconds to come online after a cut; the UPS must bridge this gap."></label>',
       '<div class="hr-modal-actions">',
         '<button data-act="apply-room">Apply</button>',
         '<button data-act="modal-close">Cancel</button>',
@@ -1495,6 +1502,7 @@
       };
       if (locked.coolingBtu == null) patch.coolingBtu = +$('hr-room-cb').value;
       if (locked.powerWatts == null) patch.powerWatts = +$('hr-room-pw').value;
+      patch.generator = { capKw: +$('hr-room-gen').value || 0, transferSec: +$('hr-room-gents').value || 0 };   // E4
       NS.room.editRoom(st2, patch);
       closeModal();
       NS.ui.setState(st2);

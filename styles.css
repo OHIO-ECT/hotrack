@@ -791,22 +791,12 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   cursor: pointer;
 }
 .hr-ctx-color-reset:hover { color: var(--hr-ink); background: var(--hr-line-soft); }
-.hr-room-edit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px; height: 22px;
-  padding: 0;
-  border: 1px solid var(--hr-line);
-  background: var(--hr-surface);
-  color: var(--hr-ink-muted);
-  border-radius: 4px;
-  cursor: pointer;
-}
-.hr-room-edit:hover {
-  color: var(--hr-accent);
-  border-color: var(--hr-accent);
-}
+/* The Data Center Floor title doubles as the select-to-edit control (the
+   inline editor opens in the right pane). Reads as clickable; highlights when
+   the floor is the active selection. */
+.hr-floor-title { cursor: pointer; border-radius: 4px; padding: 1px 4px; margin: 0 -4px; }
+.hr-floor-title:hover { color: var(--hr-accent); }
+.hr-floor-title-on { color: var(--hr-accent); box-shadow: inset 0 -2px 0 var(--hr-accent); }
 .hr-room-notes-btn {
   margin-left: auto;
   border: 1px solid var(--hr-accent-dk);
@@ -839,6 +829,11 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
    opex token. .hr-isp-over flags bursting past a committed cap (top band). */
 .hr-isp-cost { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
 .hr-isp-over { color: var(--hr-bad, #c0392b); font-weight: 700; }
+/* E4: power-cut resilience token. ok = on generator (green); base = on UPS
+   battery (marigold, finite); bad = unprotected / generator can't help (red). */
+.hr-resil    { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
+.hr-resil-ok { color: #2e9e57; font-weight: 600; }
+.hr-resil-bad{ color: var(--hr-bad, #c0392b); font-weight: 700; }
 /* E10: read-only ISP usage note in the uplink edit pane. */
 .hr-field-note { font-size: 0.85em; line-height: 1.35; padding: 4px 2px; }
 .hr-note-dim { opacity: 0.72; }

@@ -145,6 +145,7 @@
       powerCost: powerCost(watts),    // E9: escalating electricity opex (recurring; not in capex budget)
       ispCostMo: ispCostMo,           // N7: recurring flat monthly ISP fee (opex; not in capex budget)
       ispUsage: ispUsage(room, catalog),   // E10: usage-based ISP opex at a progressive rate (recurring)
+      resilience: powerResilience(room, catalog),   // E4: power-cut posture (generator / UPS-only / off)
       bwUpBps: bwUp, bwDownBps: bwDn,
       vmCapacity: vm, gpuCount: gpu, storageTB: storage,
       cost: cost, equipCost: equipCost, coolCost: coolCost,
@@ -239,6 +240,22 @@
       out.push({ severity: 'warn', code: 'BW_NEG',
         location: { kind: 'room' },
         message: 'Negative bandwidth aggregate (data error).' });
+    }
+    // E4: standby-generator coverage. An undersized generator can't carry the
+    // load; a transfer time longer than the UPS runtime means the load goes
+    // dark before the generator comes online (the UPS can't bridge the gap).
+    var rez = rs.resilience;
+    if (rez && rez.genUndersized) {
+      out.push({ severity: 'warn', code: 'ROOM_GEN_UNDERSIZED',
+        location: { kind: 'room' },
+        message: 'Generator ' + Math.round(rez.genCapW) + ' W can\'t carry the ' +
+          Math.round(rez.totalEquipW) + ' W load.' });
+    } else if (rez && rez.genTransferGap) {
+      out.push({ severity: 'warn', code: 'ROOM_GEN_TRANSFER',
+        location: { kind: 'room' },
+        message: 'UPS runtime (' + (Math.round(rez.runtimeMin * 10) / 10) +
+          ' min) is shorter than the ' + rez.transferSec +
+          ' s generator transfer - load drops before the generator starts.' });
     }
     // N6: intra-rack switching capacity. Every non-switch device's traffic
     // must land on the rack's switch ports (east-west included, so the full
@@ -668,6 +685,49 @@
     return { usdPerMonth: mo, usdPerYear: mo * 12, overCap: over };
   }
 
+  // E4: room power resilience. Rolls the per-rack UPS picture ([[E3]]) together
+  // with the standby generator into one posture for a utility power cut:
+  //   'generator' - the UPS bridges the transfer gap AND the generator can carry
+  //                 the whole equipment load -> rides through indefinitely (fuel).
+  //   'ups'       - battery-only: protected load runs for a finite runtime, then
+  //                 dark (no generator, or one that can't carry / can't be reached
+  //                 before the UPS dies).
+  //   'off'       - powered load with no UPS to ride a cut at all.
+  // Blended room UPS runtime = total battery energy / total protected load.
+  function powerResilience(room, catalog) {
+    var cat = catalog || room, racks = (room && room.racks) || [];
+    var totalEquipW = 0, protectedW = 0, upsEnergyWmin = 0, unprotectedW = 0;
+    for (var i = 0; i < racks.length; i++) {
+      var u = summarizeRack(racks[i], cat).ups || {};
+      var load = u.protectedW || 0;
+      totalEquipW += load;                                   // non-UPS rack draw = the load to back
+      if (u.count > 0 && !u.overload && load > 0) {
+        protectedW += load;
+        upsEnergyWmin += load * (u.runtimeMin || 0);         // recovers the rack's battery energy
+      } else if (u.hasCritical) {
+        unprotectedW += load;
+      }
+    }
+    var runtimeMin = protectedW > 0 ? upsEnergyWmin / protectedW : 0;
+    var gen = room && room.generator;
+    var genCapW = gen ? (gen.capKw || 0) * 1000 : 0;
+    var transferSec = gen ? (gen.transferSec || 0) : 0;
+    var genAdequate = !!gen && totalEquipW > 0 && genCapW >= totalEquipW;
+    var transferBridged = runtimeMin * 60 >= transferSec;
+    var tier;
+    if (totalEquipW <= 0)                             tier = 'none';
+    else if (protectedW <= 0)                         tier = 'off';
+    else if (genAdequate && transferBridged)          tier = 'generator';
+    else                                              tier = 'ups';
+    return {
+      tier: tier, runtimeMin: runtimeMin,
+      totalEquipW: totalEquipW, protectedW: protectedW, unprotectedW: unprotectedW,
+      hasGen: !!gen, genCapW: genCapW, transferSec: transferSec,
+      genUndersized: !!gen && totalEquipW > 0 && genCapW < totalEquipW,
+      genTransferGap: !!gen && genAdequate && !transferBridged
+    };
+  }
+
   // Teaching estimate of average room temperature. Baseline is the
   // room's desired temp (what the baseline cooling is paid to hold);
   // the room rises 10°F for every 1.0 ratio of equipment heat to
@@ -834,6 +894,7 @@
     upsCapacityW: upsCapacityW,
     ispCost: ispCost,                // E10: usage-based ISP transit rate
     ispUsage: ispUsage,
+    powerResilience: powerResilience,  // E4: generator + UPS power-cut posture
     roomAreaSqFt: roomAreaSqFt,
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,

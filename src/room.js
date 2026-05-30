@@ -55,7 +55,8 @@
       door: opts.door || null,             // null = default (south wall, center)
       coolSources: [],                      // E8: per-tile cool-air sources
       uplinks: [],                          // N1: ISP uplink objects (single upload port)
-      links: []                             // N4: directed edges {from, to} (rack OUT → rack IN / ISP)
+      links: [],                            // N4: directed edges {from, to} (rack OUT → rack IN / ISP)
+      generator: opts.generator || null     // E4: standby generator {capKw, transferSec} | null
     };
   }
 
@@ -771,6 +772,13 @@
     if (patch.powerWatts  != null) room.powerWatts  = Math.max(0, patch.powerWatts | 0);
     if (patch.desiredTempF != null) room.desiredTempF = patch.desiredTempF | 0;
     if (patch.intraRackPct != null) room.intraRackPct = Math.max(0, Math.min(1, +patch.intraRackPct));
+    // E4: standby generator. A capacity of 0 (or absent) clears it.
+    if (patch.generator !== undefined) {
+      var g = patch.generator;
+      room.generator = (g && (+g.capKw || 0) > 0)
+        ? { capKw: Math.max(0, +g.capKw || 0), transferSec: Math.max(0, +g.transferSec || 0) }
+        : null;
+    }
 
     // Drop any rack whose cell is now outside the room.
     room.racks = room.racks.filter(function (r) {

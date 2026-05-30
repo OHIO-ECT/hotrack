@@ -2730,6 +2730,33 @@
       line2.push('<span class="hr-isp-cost' + (ispOver ? ' hr-isp-over' : '') + '" title="' + ispTip + '">' +
         '🌐 $' + Math.round(ispTotal).toLocaleString() + '/mo' + (ispOver ? ' ⚠' : '') + '</span>');
     }
+    // E4: power-cut resilience posture - generator (rides indefinitely), UPS
+    // only (finite battery runtime), or off (no backup). Red when on UPS-only
+    // with a problem (gen can't help / unprotected load) or fully unprotected.
+    var rez = s.resilience;
+    if (rez && rez.tier !== 'none') {
+      var rtxt, rcls, rtip;
+      if (rez.tier === 'generator') {
+        rtxt = '🔌 Generator'; rcls = 'hr-resil-ok';
+        rtip = 'Rides a power cut indefinitely (fuel permitting): the UPS bridges the ' + rez.transferSec +
+          ' s transfer and the ' + Math.round(rez.genCapW / 1000) + ' kW generator carries the ' +
+          Math.round(rez.totalEquipW) + ' W load.';
+      } else if (rez.tier === 'ups') {
+        var bad = rez.genTransferGap || rez.genUndersized || rez.unprotectedW > 0;
+        rtxt = '🔋 ' + fmtRuntime(rez.runtimeMin) + (bad ? ' ⚠' : '');
+        rcls = bad ? 'hr-resil-bad' : 'hr-resil';
+        rtip = 'On UPS battery only - about ' + fmtRuntime(rez.runtimeMin) + ' on a power cut, then dark. ' +
+          (!rez.hasGen ? 'No generator.'
+            : rez.genUndersized ? 'The generator is too small to carry the load.'
+            : rez.genTransferGap ? 'The generator transfer is longer than the UPS runtime - load drops before it starts.'
+            : '') +
+          (rez.unprotectedW > 0 ? ' ' + Math.round(rez.unprotectedW) + ' W is unprotected (no UPS).' : '');
+      } else {   // off
+        rtxt = '⚠ No backup'; rcls = 'hr-resil-bad';
+        rtip = 'Powered equipment with no UPS - it all drops on a power cut.';
+      }
+      line2.push('<span class="' + rcls + '" title="' + rtip + '">' + rtxt + '</span>');
+    }
     // Room temperature estimate replaces the uplink readout. Always
     // shown; F / C.
     var temp = deps.engine.estimateRoomTemp(state, state);
@@ -2986,9 +3013,10 @@
   }
 
   function renderRack() {
-    // Selected cool source / uplink → editable form in this (right) pane.
+    // Selected cool source / uplink / floor → editable form in this (right) pane.
     if (ui.selection.kind === 'coolSource') { renderCoolEditPane(); return; }
     if (ui.selection.kind === 'uplink')     { renderUplinkEditPane(); return; }
+    if (ui.selection.kind === 'floor')      { renderRoomEditPane(); return; }
     // Selected link / connection port (Connections layer). A selected rack
     // in conn mode shows its connections in the LEFT details pane; the
     // right pane falls through to the layer instructions below.
@@ -3010,15 +3038,10 @@
     }
     var r = selectedRack();
     if (!r) {
-      els.rackLabel.textContent = '';
-      els.rackReadout.textContent = '';
-      els.rackReadout.className = 'hr-readout';
-      els.rackElev.innerHTML =
-        '<div class="hr-layer-panel">' +
-          '<h4 class="hr-h2">Racks layer</h4>' +
-          '<p class="hr-layer-help">Click a rack in the room (or use + Rack) to begin. ' +
-            'Drag a rack to reposition it; click one to edit its devices here.</p>' +
-        '</div>';
+      // Racks layer, nothing selected → the Data Center Floor editor is the
+      // default here (always visible, no click needed); a hint inside it covers
+      // adding/selecting racks.
+      renderRoomEditPane();
       return;
     }
     els.rackLabel.style.borderLeft = '';
@@ -3201,6 +3224,51 @@
       deps.room.removeCoolSource(state, ui.selection.csId);
       select({ kind: 'none' });
       renderCoolSources(); mutated();
+    });
+  }
+
+  // Right-pane editable form for the Data Center Floor (selected via the floor
+  // header pencil). Replaces the old Edit-Room modal: same room fields, edited
+  // live in place. Scenario-locked power/cooling caps stay read-only.
+  function renderRoomEditPane() {
+    var st = state;
+    var locked = (st.scenario && st.scenario.locked) || {};
+    function dis(key) { return (locked[key] != null) ? ' disabled' : ''; }
+    var gen = st.generator || {};
+    els.rackLabel.style.borderLeft = '';
+    els.rackLabel.style.paddingLeft = '';
+    els.rackLabel.textContent = 'Data Center Floor';
+    els.rackReadout.textContent = '';
+    els.rackReadout.className = 'hr-readout';
+    els.rackElev.innerHTML =
+      '<div class="hr-edit-pane">' +
+        '<label class="hr-field"><b>Width (tiles)</b><input type="number" min="2" max="80" data-edit-floor="widthTiles" value="' + st.widthTiles + '"></label>' +
+        '<label class="hr-field"><b>Height (tiles)</b><input type="number" min="2" max="80" data-edit-floor="heightTiles" value="' + st.heightTiles + '"></label>' +
+        '<label class="hr-field"><b>Tile size (ft)</b><input type="number" min="1" max="6" step="0.5" data-edit-floor="tileFeet" value="' + st.tileFeet + '"></label>' +
+        '<label class="hr-field"><b>Cooling (BTU/hr)</b><input type="number" min="0" step="1000" data-edit-floor="coolingBtu" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '></label>' +
+        '<label class="hr-field"><b>Power (W)</b><input type="number" min="0" step="500" data-edit-floor="powerWatts" value="' + st.powerWatts + '"' + dis('powerWatts') + '></label>' +
+        '<label class="hr-field"><b>Desired temp (°F)</b><input type="number" min="55" max="90" data-edit-floor="desiredTempF" value="' + ((st.desiredTempF != null) ? st.desiredTempF : 65) + '"></label>' +
+        '<label class="hr-field"><b>Generator (kW)</b><input type="number" min="0" step="5" data-edit-floor="genKw" value="' + (gen.capKw || 0) + '" title="Standby generator capacity; 0 = none."></label>' +
+        '<label class="hr-field"><b>Generator transfer (s)</b><input type="number" min="0" max="600" step="1" data-edit-floor="genTs" value="' + ((gen.transferSec != null) ? gen.transferSec : 10) + '" title="Seconds to come online after a cut; the UPS must bridge this gap."></label>' +
+        '<p class="hr-note-dim">Baseline cooling cost: $' + Math.round(deps.engine.baseCoolCost(st)).toLocaleString() +
+          (st.scenario ? '. Scenario-locked fields are read-only.' : '.') +
+          ' Use <b>+ Rack</b> to add a rack, then click one to edit its devices.</p>' +
+      '</div>';
+    els.rackElev.querySelectorAll('[data-edit-floor]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var k = inp.dataset.editFloor, v = +inp.value || 0, patch = {};
+        if (k === 'genKw' || k === 'genTs') {
+          var g = state.generator || {};
+          patch.generator = { capKw: (k === 'genKw') ? v : (g.capKw || 0),
+                              transferSec: (k === 'genTs') ? v : (g.transferSec || 0) };
+        } else if ((k === 'coolingBtu' || k === 'powerWatts') && locked[k] != null) {
+          return;                                  // scenario-locked: ignore
+        } else {
+          patch[k] = v;
+        }
+        deps.room.editRoom(state, patch);
+        renderRoom(); renderRack(); renderDetails(); mutated();
+      });
     });
   }
 
@@ -3995,6 +4063,8 @@
     RACK_SWITCH_OVER:   'Switch',
     RACK_NO_UPS:        'No UPS',
     RACK_UPS_OVER:      'UPS load',
+    ROOM_GEN_UNDERSIZED:'Generator',
+    ROOM_GEN_TRANSFER:  'Gen transfer',
     SLOT_OVERLAP:       'Overlap',
     MISSING_DEVICE_DEF: 'Missing',
     BW_NEG:             'BW'
@@ -4225,17 +4295,14 @@
       var rs = ui.lastSummary || deps.engine.summarizeRoom(state, state);
       var roomMeta = state.scenario && deps.scenarios.getMeta(state.scenario.id);
       var hasNotes = !!(roomMeta && roomMeta.notes);
+      // The title itself selects the floor and opens the inline editor in the
+      // right pane (no separate pencil - editing is in-place now).
       html += '<div class="hr-detail-h-row">' +
-                '<h3 class="hr-h">Data Center Floor</h3>' +
-                '<button type="button" class="hr-room-edit" data-act-det="edit-room" ' +
-                        'title="Edit floor settings (size, cooling, power)" aria-label="Edit floor settings">' +
-                  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" ' +
-                       'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
-                       'stroke-linejoin="round" aria-hidden="true">' +
-                    '<path d="M12 20h9"/>' +
-                    '<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' +
-                  '</svg>' +
-                '</button>' +
+                '<h3 class="hr-h hr-floor-title' + (ui.selection.kind === 'floor' ? ' hr-floor-title-on' : '') +
+                    '" data-act-det="edit-room" role="button" tabindex="0" ' +
+                    'title="Click to edit the floor (size, power, cooling, generator) in the right pane">' +
+                  'Data Center Floor' +
+                '</h3>' +
                 (hasNotes ?
                   '<button type="button" class="hr-room-notes-btn" data-act-det="show-notes" ' +
                           'title="Re-open the scenario notes window">Notes</button>' : '') +
@@ -4326,7 +4393,7 @@
         if (a === 'rotate-rack') rotateSelectedRack();
         if (a === 'remove-rack') removeSelectedRack();
         if (a === 'show-notes' && NS.menu && NS.menu.reopenNotes) NS.menu.reopenNotes();
-        if (a === 'edit-room' && NS.menu && NS.menu.showModal && NS.menu.editRoomModal) NS.menu.editRoomModal();
+        if (a === 'edit-room') { select({ kind: 'floor' }); return; }
         if (a === 'rack-desc-edit' && ui.selection.kind === 'rack') {
           var box = els.details.querySelector('.hr-rack-desc');
           if (box) {
