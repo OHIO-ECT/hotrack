@@ -133,12 +133,25 @@
     }
     if (spec.kind === 'psu') {
       var n = Math.min(spec.psus || 2, 6), step = 0.8 / n, cw = step * 0.6;
-      for (var i = 0; i < n; i++) { var u0 = 0.1 + i * step; rearBox(u0, u0 + cw, by0 + h*0.32, by1 - h*0.32, rcol); }
+      for (var i = 0; i < n; i++) { var u0 = 0.1 + i * step; rearBox(u0, u0 + cw, by0 + h*0.42, by1 - h*0.18, rcol); }
+      // UI17: a thin DATA I/O row low on the face - a few NIC cages (media
+      // colour) + a distinct green BMC/mgmt port. Keeps the 3D rear legible
+      // when zoomed without faking per-port precision.
+      if (spec.data) {
+        var dd = spec.data, ncol = NIC_RGB[dd.nicType] || NIC_RGB.rj45;
+        var dy0 = by0 + h*0.14, dy1 = by0 + h*0.34;
+        var dn = Math.min(dd.host || dd.nics || 0, 6), ds = 0.58 / Math.max(dn, 1), dw = ds * 0.55;
+        for (var di = 0; di < dn; di++) { var du = 0.12 + di * ds; rearBox(du, du + dw, dy0, dy1, ncol); }
+        if (dd.mgmt) rearBox(0.80, 0.87, dy0, dy1, [0.37, 1.0, 0.37]);
+      }
     } else {   // ups / pdu output receptacle bank
       var tot = Math.min((spec.c13 || 0) + (spec.c19 || 0), 18), st = 0.84 / tot, rw = st * 0.55;
       for (var k = 0; k < tot; k++) { var x0 = 0.08 + k * st; rearBox(x0, x0 + rw, by0 + h*0.3, by1 - h*0.3, rcol); }
     }
   }
+  // Rear NIC cage colours by media (mirror ui.js portColorFor): 1G rj45 blue,
+  // 25G sfp28 teal, 40/100G qsfp purple.
+  var NIC_RGB = { rj45: [0.23, 0.65, 0.89], sfp28: [0.27, 0.70, 0.62], 'sfp+': [1.0, 0.62, 0.25], qsfp: [0.63, 0.44, 0.82], qsfp28: [0.63, 0.44, 0.82] };
 
   // UI14 (3D): rear power cabling - one amber run per device PSU, from the
   // device's rear PSU inlet down a side-edge raceway to the rack PDU. Mirrors

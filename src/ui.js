@@ -3812,23 +3812,73 @@
     if (spec.ctrls) {                                   // NAS: HA controller seam
       out += '<line x1="100" y1="2" x2="100" y2="' + (H - 2) +
              '" stroke="rgba(255,255,255,0.20)" stroke-width="0.5" stroke-dasharray="2 2"/>';
+      // UI17: a data block (NICs + mgmt) per controller, one each side of the seam.
+      if (spec.data) {
+        out += rearDataBlock(spec.data, accent, H, 56, 98);
+        out += rearDataBlock(spec.data, accent, H, 102, 194);
+      }
+    } else if (spec.data) {                             // server / gpu: NICs + OCP + BMC right of the PSUs
+      out += rearDataBlock(spec.data, accent, H, 62, 196);
     }
     return out;
   }
-  // UPS rear: input plug (round) at far left + output receptacle bank (C13 then C19).
+  // UI17: the rear DATA side - a row of embedded NIC cages (coloured by media),
+  // an optional wider OCP slot, and a dedicated BMC/mgmt port that reads as the
+  // management jack (distinct green link LED). Drawn in x range [x0,x1].
+  function rearDataBlock(data, accent, H, x0, x1) {
+    var out = '', cy = H / 2, ph = Math.min(7, H - 6);
+    var nics = data.host ? data.host : (data.nics || 0);   // NAS uses host-port count per controller
+    var x = x0;
+    var col = portColorFor(data.nicType);
+    for (var i = 0; i < nics && x < x1 - 6; i++) {
+      out += '<rect x="' + x.toFixed(1) + '" y="' + (cy - ph / 2).toFixed(1) + '" width="6" height="' + ph.toFixed(1) +
+             '" fill="' + col + '" opacity="0.85" stroke="rgba(0,0,0,0.4)" stroke-width="0.3" rx="0.6"/>';
+      x += 8;
+    }
+    if (data.ocp && x < x1 - 14) {                         // OCP mezzanine slot (wider)
+      out += '<rect x="' + x.toFixed(1) + '" y="' + (cy - ph / 2).toFixed(1) + '" width="13" height="' + ph.toFixed(1) +
+             '" fill="rgba(0,0,0,0.45)" stroke="' + col + '" stroke-width="0.5" stroke-dasharray="2 1.5" rx="0.6"/>';
+      x += 16;
+    }
+    if (data.mgmt && x < x1 - 5) {                         // dedicated BMC / mgmt port + link LED
+      out += '<rect x="' + x.toFixed(1) + '" y="' + (cy - ph / 2).toFixed(1) + '" width="5.5" height="' + ph.toFixed(1) +
+             '" fill="rgba(0,0,0,0.55)" stroke="#5fff5f" stroke-width="0.6" rx="0.6"/>';
+      out += '<rect x="' + (x + 0.8).toFixed(1) + '" y="' + (cy - ph / 2 + 0.8).toFixed(1) +
+             '" width="1.4" height="1.4" fill="#5fff5f"/>';
+    }
+    return out;
+  }
+  // UPS rear: input plug (round) at far left + output receptacle bank (C13 then
+  // C19) + (UI17) an SNMP / network management card slot at the right edge.
   function upsRearFace(spec, accent, H) {
     var out = '<circle cx="12" cy="' + (H / 2).toFixed(1) + '" r="6" fill="rgba(0,0,0,0.5)" stroke="' +
               accent + '" stroke-width="0.7"/>';
-    return out + recBank(spec, accent, H, 26, 196);
+    var mgmt = spec.data && spec.data.mgmt, x1 = mgmt ? 178 : 196;
+    out += recBank(spec, accent, H, 26, x1);
+    if (mgmt) {                                         // SNMP / network mgmt card
+      out += '<rect x="182" y="' + (H / 2 - 4).toFixed(1) + '" width="14" height="8" fill="rgba(0,0,0,0.55)" stroke="#5fff5f" stroke-width="0.6" rx="0.8"/>';
+      out += '<rect x="184" y="' + (H / 2 - 1).toFixed(1) + '" width="4" height="2.4" fill="#5fff5f" opacity="0.8"/>';
+    }
+    return out;
   }
   // PDU rear: 0U = a dense receptacle strip across the band; 1U = a single row.
+  // Metered / intelligent models (UI17) get an LCD glyph at the left.
   function pduRearStrip(spec, accent, H) {
+    var x0 = spec.lcd ? 22 : 8;
+    var lcd = spec.lcd ? lcdGlyph(3, H / 2 - 4, 16, 8, accent) : '';
     if (spec.horiz) {
-      var total = (spec.c13 || 0) + (spec.c19 || 0), gap = 184 / total, out = '';
-      for (var i = 0; i < total; i++) out += iecRec(8 + i * gap + gap / 2 - 3, H / 2 - 3, 6, 6, accent);
+      var total = (spec.c13 || 0) + (spec.c19 || 0), gap = (192 - x0) / total, out = lcd;
+      for (var i = 0; i < total; i++) out += iecRec(x0 + i * gap + gap / 2 - 3, H / 2 - 3, 6, 6, accent);
       return out;
     }
-    return recBank(spec, accent, H, 8, 196);
+    return lcd + recBank(spec, accent, H, x0, 196);
+  }
+  // A small metered/intelligent LCD readout glyph (UI17).
+  function lcdGlyph(x, y, w, h, accent) {
+    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="rgba(0,0,0,0.6)" stroke="' +
+           accent + '" stroke-width="0.6" rx="1"/>' +
+           '<rect x="' + (x + 1.5) + '" y="' + (y + 1.5) + '" width="' + (w - 3) + '" height="1.2" fill="#5fff5f" opacity="0.7"/>' +
+           '<rect x="' + (x + 1.5) + '" y="' + (y + 4) + '" width="' + ((w - 3) * 0.6).toFixed(1) + '" height="1.2" fill="#5fff5f" opacity="0.5"/>';
   }
   // A wrapped grid of receptacles (C13 then wider C19), x in [x0,x1].
   function recBank(spec, accent, H, x0, x1) {

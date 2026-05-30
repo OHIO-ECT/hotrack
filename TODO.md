@@ -49,13 +49,29 @@ the app has no build step, so Ctrl+Shift+R is required to pick up `src/*.js`).
   plane (face opposite the open side). Stable `rearHash` so a resize doesn't
   reshuffle. **Verified (headless Edge, swiftshader):** N + E orientations render
   device -> raceway -> PDU runs on the open rack rear; no-PDU rack draws none.
+- **UI17 procedural DATA detail** (part 1 of 2) - the rear faces now carry the
+  DATA side, not just power. `data.rearSpec` ([src/data.js](src/data.js)) gained a
+  `data` block per class (server: NICs + OCP + BMC; gpu: dense QSFP NIC field +
+  BMC; nas: SFP28 host + mgmt per controller; ups: SNMP card; pdu: metered LCD).
+  **2D** `rearDataBlock` + `lcdGlyph` ([src/ui.js](src/ui.js)) draw media-coloured
+  NIC cages (`portColorFor`), a dashed OCP slot, and a distinct green BMC/mgmt
+  port right of the PSUs; switch rear stays power+airflow only (correct).
+  **3D** `pushDeviceRearFace` ([src/threed.js](src/threed.js)) adds a thin NIC +
+  green-BMC row below the PSU row (`NIC_RGB` media colours). **Verified (headless
+  Edge):** 2D Back across switch/server-1U/server-2U/gpu/nas/metered-PDU shows the
+  right ports; 3D rear shows the data row + green mgmt LEDs. **STILL TODO (part 2):**
+  rear **stencil art** `-rear.png` (extract via [tools/extract-faces/](tools/extract-faces/)
+  `... Rear` masters -> `REAR_ART` in [src/faces.js](src/faces.js)) + the
+  `.hr-rack-back` `scaleX(-1)` mirror review for rear `<img>` art.
 
 **Next, in order (classifier recovered - smoke harness available again):**
 
-1. **UI17** - enrich rear faces with DATA detail (NICs/BMC/controllers) + extract
-   **rear stencil art** `-rear.png` via [tools/extract-faces/](tools/extract-faces/)
-   (LibreOffice; `... Rear` masters) into a `REAR_ART` set in
-   [src/faces.js](src/faces.js); rework the `.hr-rack-back` `scaleX(-1)` mirror.
+1. **UI17 part 2** - rear **stencil art** `-rear.png` via
+   [tools/extract-faces/](tools/extract-faces/) (LibreOffice; `... Rear` masters)
+   into a `REAR_ART` set in [src/faces.js](src/faces.js); `renderDeviceRearFace`
+   short-circuit to the rear `<img>`; rework the `.hr-rack-back` `scaleX(-1)`
+   mirror so authored-rear art isn't flipped. (Procedural rear data detail is done
+   - see above.)
 2. **SC2** - re-encode all 15 scenarios in `files/scenarios.csv` to the rack-fill
    convention via the browser (decode -> reorder slots -> re-`encodePayload`);
    verify each decodes + rehydrates.
@@ -69,7 +85,7 @@ serve repo with `python -m http.server 8848`, launch headless Edge with
 `window.Hotrack.ui`. See [CLAUDE.md](CLAUDE.md) verification harness section.
 
 **Touched (uncommitted):** `src/ui.js`, `src/threed.js`, `src/data.js`,
-`styles.css`, `TODO.md`. (UI13/UI14-2D+3D/spread/camera-reset/UI18-backlog.)
+`styles.css`, `TODO.md`. (UI13/UI14-2D+3D/UI17-rear-data/spread/camera-reset/UI18-backlog.)
 
 ---
 
@@ -82,7 +98,7 @@ outstanding; prerequisites already shipped to Done are omitted).
 | ID | Feature | PreReq | Tier | Notes |
 | --- | --- | --- | --- | --- |
 | U1 | Faculty read-only viewer toggle | - | S | Hamburger toggle that opens a code-bearing URL in a non-editing mode (drag/drop disabled, palette hidden, all mutators no-op). Used by faculty grading student build codes without accidentally changing them. **Hook**: a `state.viewOnly` flag set on load, gated in `room.placeDevice`/`moveDevice`/`addRack` and in `ui.mount`. No share-code schema change (flag stays UI-local). |
-| UI17 | Back view should show the real REAR of the equipment (not a front mirror) | - | M | **User-reported:** the Front/Back toggle in the rack-elevation pane (`rack-front`/`rack-back` buttons, [src/ui.js](src/ui.js) ~352) shows the **same front faces** for both - "Back" just adds `.hr-rack-strip-inner.hr-rack-back`, a CSS `transform: scaleX(-1)` left-right mirror ([styles.css](styles.css) 1323-1324); `renderDeviceFace` still draws the FRONT face either way, so the rear is just the front flipped. **Make Back render the real rear of each device:** PSU inlets, rear NICs + BMC (iDRAC/iLO/XCC), rear NVMe, NAS/array controllers - per the rear specs already distilled in [reference/device-faces.md](reference/device-faces.md) §3-5. With [[UI16]] done, the cleanest path is **rear stencil art** at `images/faces/<id>-rear.png` (the `-rear.png` namespace is already reserved; the stencils carry `... Rear` masters, e.g. `R650 2xPCI Rear`, `AFF C250 Rear`, `XE9680 Rear`) extracted via [tools/extract-faces/](tools/extract-faces/) (front-art allow-list pattern, mirrored as a `REAR_ART` set in [src/faces.js](src/faces.js)), with a procedural rear fallback for the rest. **Also rework the `scaleX(-1)` mirror** so rear faces (authored rear-facing) aren't double-flipped - the [[UI16]] `<img>` art currently gets mirrored on Back too. Coordinates with [[UI13]] (the 0U PDU receptacle strips + power-rail side of the same rear view) and [[UI14]] (rear power cabling lands on these rear faces). |
+| UI17 | Back view: rear **stencil art** `-rear.png` (procedural rear DATA detail DONE) | - | M | **Part 1 DONE (2026-05-29):** the original complaint (Back just mirrored the front) was fixed by [[UI13]] (Back calls `renderDeviceRearFace`), and the rear faces now carry the full DATA side procedurally - PSU inlets + rear NICs (media-coloured), OCP slot, BMC/mgmt (iDRAC/iLO/XCC), NAS HA controllers + host/mgmt, UPS SNMP card, metered-PDU LCD - in `data.rearSpec` ([src/data.js](src/data.js)) + `rearDataBlock`/`lcdGlyph` ([src/ui.js](src/ui.js)) + 3D `pushDeviceRearFace` ([src/threed.js](src/threed.js)), per [reference/device-faces.md](reference/device-faces.md) §3-5. **Part 2 REMAINING:** ship **rear stencil art** at `images/faces/<id>-rear.png` for allow-listed ids (the `-rear.png` namespace is reserved; stencils carry `... Rear` masters, e.g. `R650 2xPCI Rear`, `AFF C250 Rear`, `XE9680 Rear`) extracted via [tools/extract-faces/](tools/extract-faces/) into a `REAR_ART` set in [src/faces.js](src/faces.js); `renderDeviceRearFace` short-circuits to the rear `<img>` (procedural stays the fallback). **Also rework the `.hr-rack-back` `scaleX(-1)` mirror** ([styles.css](styles.css) ~1333) so authored-rear `<img>` art isn't double-flipped on Back. Coordinates with [[UI14]] (rear power cabling lands on these faces). |
 | UI18 | Cable-management equipment (front + back) used by the cable-draping system | - | M | User request (2026-05-29): add **cable-management hardware** as placeable rack equipment - horizontal cable managers (1U/2U finger ducts / brush panels) and 0U vertical cable managers - usable on the **front AND back** of racks. Then the [[UI14]] cable-draping system must **route through them**: when rear (power) cables are applied and the rack has cable managers, the cables drape through/along the manager's U position (tidy bundles snapping to the raceway at the manager) instead of free-curving down the edge; front network cabling likewise. Needs: new catalog entries (a `cablemgmt` category or `abilities` flag, with `layers` front/back), front + rear face rendering, and a routing pass in `rackCableOverlay` ([src/ui.js](src/ui.js)) + the 3D cable runs that snaps cable lanes to manager rows. Procedural. |
 | E2 | PDU plug-style and power-feed validation | - | M | Surface `plugStyle` on PDU catalog entries and add a per-rack `feedPlug`. `validateBuild` flags `PDU_PLUG_MISMATCH` when a PDU's style doesn't match the rack feed. Lays groundwork for [[MCP1]] scenario authoring of receptacle-constrained labs. |
 | E3 | UPS runtime curve + load-aware estimate | - | M | UPS entries already reserve `runtimeMinAtLoad`. Use that plus the rack's downstream watts to compute per-rack runtime, surfaced in the rack details pane. Adds a `RACK_NO_UPS` warning when a rack has compute but no UPS coverage. |

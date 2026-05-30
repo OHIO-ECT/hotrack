@@ -275,22 +275,32 @@
     if (!e || !e.category) return { kind: 'blank' };
     var u = Math.max(1, e.u || 1);
     switch (e.category) {
-      case 'server': return { kind: 'psu', psus: 2, form: 'c14' };
-      case 'switch': return { kind: 'psu', psus: 2, form: 'c14', fans: 3 };
-      case 'gpu':    return { kind: 'psu', psus: ((e.gpuCount || 0) >= 8 || u >= 6) ? 6 : (u >= 4 ? 4 : 2), form: 'c20' };
-      case 'nas':    return { kind: 'psu', psus: 2, form: 'c14', ctrls: 2 };
-      case 'ups':    return { kind: 'ups', c13: (u >= 6 ? 10 : (u >= 3 ? 8 : 6)), c19: (u >= 6 ? 4 : (u >= 3 ? 2 : 1)), input: e.plugStyle || '' };
+      // `data` (UI17) is the rear DATA side the renderers draw alongside the
+      // PSU inlets: embedded NICs (count + media), an OCP slot, a dedicated
+      // BMC/mgmt port (iDRAC/iLO/XCC), HA controllers, an SNMP card. Counts
+      // follow device-faces.md S3+S5's dominant per-class pattern.
+      case 'server': return { kind: 'psu', psus: 2, form: 'c14',
+                              data: { nics: (u >= 2 ? 4 : 2), nicType: 'rj45', ocp: u >= 2, mgmt: true } };
+      case 'switch': return { kind: 'psu', psus: 2, form: 'c14', fans: 3 };   // ToR: rear is power + airflow only
+      case 'gpu':    return { kind: 'psu', psus: ((e.gpuCount || 0) >= 8 || u >= 6) ? 6 : (u >= 4 ? 4 : 2), form: 'c20',
+                              data: { nics: (u >= 4 ? 8 : 4), nicType: 'qsfp', mgmt: true } };
+      case 'nas':    return { kind: 'psu', psus: 2, form: 'c14', ctrls: 2,
+                              data: { nics: 2, nicType: 'sfp28', host: 2, mgmt: true, perCtrl: true } };
+      case 'ups':    return { kind: 'ups', c13: (u >= 6 ? 10 : (u >= 3 ? 8 : 6)), c19: (u >= 6 ? 4 : (u >= 3 ? 2 : 1)), input: e.plugStyle || '',
+                              data: { mgmt: true } };   // SNMP / network card slot
       case 'pdu':    return pduRearSpec(e, u);
       default:       return { kind: 'blank' };
     }
   }
   function pduRearSpec(e, u) {
-    if (u >= 1) return { kind: 'pdu', c13: 12, c19: 0, input: e.plugStyle || '', horiz: true };
     var n = (e.name || '') + ' ' + (e.model || '');
+    // metered / switched / intelligent models carry an LCD + per-outlet relays.
+    var lcd = /meter|switch|intellig|managed|px3|ap89|epdu/i.test(n);
+    if (u >= 1) return { kind: 'pdu', c13: 12, c19: 0, input: e.plugStyle || '', horiz: true, lcd: lcd };
     var c13 = 21, c19 = 3;                                 // default 0U 30A strip
     if (/raritan|px3|5470/i.test(n)) { c13 = 36; c19 = 6; }
     else if (/eaton|epdu|60309/i.test(n)) { c13 = 20; c19 = 4; }
-    return { kind: 'pdu', c13: c13, c19: c19, input: e.plugStyle || '', horiz: false };
+    return { kind: 'pdu', c13: c13, c19: c19, input: e.plugStyle || '', horiz: false, lcd: lcd };
   }
 
   // Pretty BTU = watts * 3.412 unless overridden.
