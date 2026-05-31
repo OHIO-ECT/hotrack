@@ -33,7 +33,7 @@
     var uUsed = 0, watts = 0, btu = 0;
     var bwUp = 0, bwDn = 0;
     var abilities = Object.create(null);
-    var vmCapacity = 0, gpuCount = 0, storageTB = 0, cost = 0;
+    var vmCapacity = 0, gpuCount = 0, storageTB = 0, cost = 0, rentMo = 0;
     var deviceCount = 0;
     // E3: UPS runtime accumulators.
     var upsCount = 0, upsCapW = 0, upsEnergyWmin = 0, protectedW = 0, criticalCount = 0;
@@ -57,7 +57,10 @@
       vmCapacity += isSwitch ? 0 : (e.vmCapacity || 0);
       gpuCount   += isSwitch ? 0 : (e.gpuCount || 0);
       storageTB  += isSwitch ? 0 : (e.storageTB || 0);
-      cost       += e.cost || 0;
+      // E12: a leased device's purchase price stays out of capex; its monthly
+      // rate joins opex instead. A bought device contributes its purchase price.
+      if (s.rent) rentMo += data.rentOf(e);
+      else        cost   += e.cost || 0;
       deviceCount++;
       // E3: UPS supplies; everything else is load the UPS must back.
       if (e.category === 'ups') {
@@ -86,7 +89,7 @@
       bwUpBps: bwUp, bwDownBps: bwDn,
       abilities: abilities,
       vmCapacity: vmCapacity, gpuCount: gpuCount, storageTB: storageTB,
-      cost: cost, deviceCount: deviceCount,
+      cost: cost, rentMo: rentMo, deviceCount: deviceCount,
       overU: uUsed > uMax, overWatts: watts > maxW,
       ups: { count: upsCount, capW: upsCapW, protectedW: protectedW,
              runtimeMin: runtimeMin, overload: upsOverload, hasCritical: criticalCount > 0 }
@@ -98,7 +101,7 @@
   function summarizeRoom(room, catalog) {
     var perRack = [];
     var watts = 0, btu = 0, bwUp = 0, bwDn = 0;
-    var vm = 0, gpu = 0, storage = 0, cost = 0, devices = 0;
+    var vm = 0, gpu = 0, storage = 0, cost = 0, rentMo = 0, devices = 0;
     var abilities = Object.create(null);
 
     for (var i = 0; i < room.racks.length; i++) {
@@ -108,7 +111,7 @@
       watts += s.watts; btu += s.btu;
       bwUp += s.bwUpBps; bwDn += s.bwDownBps;
       vm   += s.vmCapacity; gpu += s.gpuCount; storage += s.storageTB;
-      cost += s.cost; devices += s.deviceCount;
+      cost += s.cost; rentMo += s.rentMo || 0; devices += s.deviceCount;
       for (var k in s.abilities) {
         abilities[k] = (abilities[k] || 0) + s.abilities[k];
       }
@@ -144,6 +147,7 @@
       watts: watts, btu: btu,
       powerCost: powerCost(watts),    // E9: escalating electricity opex (recurring; not in capex budget)
       ispCostMo: ispCostMo,           // N7: recurring flat monthly ISP fee (opex; not in capex budget)
+      rentCostMo: rentMo,             // E12: monthly lease cost of leased equipment (opex; excluded from capex)
       ispUsage: ispUsage(room, catalog),   // E10: usage-based ISP opex at a progressive rate (recurring)
       resilience: powerResilience(room, catalog),   // E4: power-cut posture (generator / UPS-only / off)
       bwUpBps: bwUp, bwDownBps: bwDn,
@@ -741,12 +745,13 @@
     var capex = s.cost || 0;
     var powerYr = (s.powerCost && s.powerCost.usdPerYear) || 0;
     var ispYr = ((s.ispCostMo || 0) * 12) + ((s.ispUsage && s.ispUsage.usdPerYear) || 0);
-    var opexYr = powerYr + ispYr;
+    var leaseYr = (s.rentCostMo || 0) * 12;   // E12: leased equipment recurs as opex
+    var opexYr = powerYr + ispYr + leaseYr;
     var series = [];
     for (var y = 0; y <= years; y++) series.push({ year: y, cumulative: capex + y * opexYr });
     return {
       years: years, capex: capex, opexPerYear: opexYr,
-      opex: { power: powerYr, isp: ispYr },
+      opex: { power: powerYr, isp: ispYr, lease: leaseYr },
       total: capex + years * opexYr, series: series,
       crossoverYears: opexYr > 0 ? (capex / opexYr) : Infinity   // year when accumulated opex == capex
     };
@@ -805,16 +810,30 @@
     var F = new Float32Array(S);
     var Fp = new Float32Array(N);
     var loss = 0.92, src = 0.08;
+    // E11: the room walls are INSULATING, not open. Two effects:
+    //  (1) Reflecting (no-flux) boundary - a neighbor past the perimeter
+    //      mirrors back the cell's own value, so heat never diffuses OUT
+    //      through a wall; it concentrates against it. A rack pushed against
+    //      a wall therefore runs hotter than the same rack in open floor.
+    //  (2) Wall TRAP - a wall also retards dissipation, so the more walls
+    //      bounding a cell (edge = 1, corner = 2) the less heat it sheds
+    //      (effective loss closer to 1). This turns "don't crowd the walls /
+    //      corners" into a visible teaching signal. WALL_TRAP is the per-wall
+    //      retention bonus (capped below 1 so the field still converges).
+    var WALL_TRAP = 0.02;
     for (var it = 0; it < iters; it++) {
       for (var y = 0; y < H; y++) {
         for (var x = 0; x < W; x++) {
           var p = y * W + x;
           var c = F[p];
-          var n = (y > 0)     ? F[p - W] : c;
-          var s = (y < H - 1) ? F[p + W] : c;
-          var w = (x > 0)     ? F[p - 1] : c;
-          var e = (x < W - 1) ? F[p + 1] : c;
-          Fp[p] = ((n + s + w + e + c) * 0.2) * loss + S[p] * src;
+          var atW = (x === 0), atE = (x === W - 1), atN = (y === 0), atS = (y === H - 1);
+          var n = atN ? c : F[p - W];           // reflecting: missing neighbor = self
+          var s = atS ? c : F[p + W];
+          var w = atW ? c : F[p - 1];
+          var e = atE ? c : F[p + 1];
+          var walls = (atW ? 1 : 0) + (atE ? 1 : 0) + (atN ? 1 : 0) + (atS ? 1 : 0);
+          var cellLoss = loss + walls * WALL_TRAP;   // edge 0.94, corner 0.96 (vs 0.92 interior)
+          Fp[p] = ((n + s + w + e + c) * 0.2) * cellLoss + S[p] * src;
         }
       }
       // swap F and Fp

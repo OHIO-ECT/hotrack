@@ -889,6 +889,7 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 .hr-tco-crosslbl { fill: var(--hr-bad, #c0392b); font-size: 9px; }
 .hr-tco-bar { display: flex; height: 26px; border-radius: 4px; overflow: hidden; margin: 10px 0 6px; border: 1px solid var(--hr-line); }
 .hr-tco-seg-capex { background: #3a7c69; }
+.hr-tco-seg-lease { background: #7d2f5c; }
 .hr-tco-seg-power { background: #aa8a00; }
 .hr-tco-seg-isp   { background: #3aa6e3; }
 .hr-tco-legends { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.85rem; margin-bottom: 10px; }
@@ -1614,6 +1615,18 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 /* R3+R4: per-rack Properties (description + color) in the details pane. */
 .hr-field-row { flex-wrap: wrap; }
 .hr-field-label { color: var(--hr-ink-muted); font-weight: 600; min-width: 110px; font-size: 0.9rem; }
+/* E12: Buy / Lease acquisition toggle + the dimmed inactive price field. */
+.hr-acq-toggle { display: inline-flex; border: 1px solid var(--hr-line); border-radius: 4px; overflow: hidden; }
+.hr-acq-btn {
+  border: 0; background: var(--hr-panel); color: var(--hr-ink);
+  padding: 4px 14px; font: inherit; font-size: 0.9rem; cursor: pointer;
+}
+.hr-acq-btn + .hr-acq-btn { border-left: 1px solid var(--hr-line); }
+.hr-acq-btn.hr-on { background: var(--hr-accent); color: var(--hr-surface); font-weight: 600; }
+.hr-acq-btn:disabled { opacity: 0.5; cursor: default; }
+.hr-field-dim { opacity: 0.5; }
+/* E12: indented per-option add-on price fields under a count field. */
+.hr-subfield { margin-left: 16px; font-size: 0.88rem; opacity: 0.92; }
 .hr-rack-swatches { display: flex; gap: 4px; flex-wrap: wrap; flex: 1 1 auto; }
 .hr-rack-swatch {
   width: 22px; height: 22px;

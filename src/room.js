@@ -379,6 +379,20 @@
     return { ok: true, locked: !!sl.locked };
   }
 
+  // E12: set (or toggle) a placed device's acquisition mode. rent=true LEASES
+  // it - its purchase price drops out of capex and its monthly rate joins opex;
+  // rent=false (default, flag absent) BUYS it. Mirrors setDeviceLocked's
+  // slot-flag pattern; rides the share code as `r:1` (default-elided).
+  function setDeviceAcq(room, rackId, uStart, rent) {
+    var r = findRack(room, rackId);
+    if (!r) return { ok: false };
+    var sl = r.slots[uStart];
+    if (!sl || !sl.cid) return { ok: false, reason: 'no-slot' };
+    if (rent == null) rent = !sl.rent;
+    if (rent) sl.rent = true; else delete sl.rent;
+    return { ok: true, rent: !!sl.rent };
+  }
+
   // UI10: edit a placed device's per-instance specs. Refuses on locked
   // slots; refuses u-height changes whose new span doesn't fit at the
   // current uStart. Builtin entries (still resolving to BUILTIN_INDEX)
@@ -390,7 +404,9 @@
     'name', 'category', 'u', 'cost', 'watts', 'btu',
     'bwUpBps', 'bwDownBps',
     'vmCapacity', 'gpuCount', 'storageTB',
-    'plugStyle', 'runtimeMinAtLoad', 'vaCapacity', 'vendor', 'model', 'abilities'
+    'plugStyle', 'runtimeMinAtLoad', 'vaCapacity', 'vendor', 'model', 'abilities',
+    // E12: per-device lease rate + per-option unit prices (purchase + lease).
+    'rentUsdMo', 'gpuUnitUsd', 'gpuUnitRentMo', 'storageTbUsd', 'storageTbRentMo'
   ];
   var REQUIRED_FIELDS = { name: true, category: true, u: true };
 
@@ -880,6 +896,7 @@
     moveDevice: moveDevice,
     removeDevice: removeDevice,
     setDeviceLocked: setDeviceLocked,
+    setDeviceAcq: setDeviceAcq,
     editDeviceProperties: editDeviceProperties,
     findSlot: findSlot,
     slotsFree: slotsFree,

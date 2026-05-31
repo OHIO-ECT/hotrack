@@ -94,6 +94,7 @@
     if (row.model)               entry.model            = row.model;
     if (row.cfm)                 entry.cfm              = num(row.cfm);
     if (row.supply_temp_f)       entry.supplyTempF      = num(row.supply_temp_f);
+    if (row.rent_usd_mo)         entry.rentUsdMo        = num(row.rent_usd_mo);   // E12: monthly lease rate
     return entry;
   }
 
@@ -316,6 +317,36 @@
     return (entry.watts || 0) * 3.412;
   }
 
+  // E12: monthly lease rate for a device. An explicit `rentUsdMo` (from the
+  // catalog or a per-device edit) wins; otherwise derive it from the purchase
+  // price as a ~36-month operating lease with light financing. This is only a
+  // fallback - the catalog ships an explicit rent_usd_mo for every row.
+  function rentOf(entry) {
+    if (!entry) return 0;
+    if (typeof entry.rentUsdMo === 'number') return entry.rentUsdMo;
+    return Math.round((entry.cost || 0) * 1.05 / 36);
+  }
+
+  // E12: the marginal price of adding ONE more of an option (a GPU or a TB of
+  // storage) - both its one-time purchase $ and its monthly lease $. Explicit
+  // per-device overrides (gpuUnitUsd/gpuUnitRentMo/storageTbUsd/storageTbRentMo)
+  // win; otherwise a sensible flat default (lease derived as a ~36-mo lease).
+  // Editing the count by N applies N x this to the device's cost + rentUsdMo;
+  // a unit price of 0 = a free/donated option.
+  var OPTION_UNIT_USD = { gpu: 7500, storage: 125 };
+  function optionUnit(entry, kind) {
+    entry = entry || {};
+    var usd, rent;
+    if (kind === 'gpu') {
+      usd  = (entry.gpuUnitUsd    != null) ? entry.gpuUnitUsd    : OPTION_UNIT_USD.gpu;
+      rent = (entry.gpuUnitRentMo != null) ? entry.gpuUnitRentMo : Math.round(usd * 1.05 / 36);
+    } else {
+      usd  = (entry.storageTbUsd     != null) ? entry.storageTbUsd     : OPTION_UNIT_USD.storage;
+      rent = (entry.storageTbRentMo  != null) ? entry.storageTbRentMo  : Math.round(usd * 1.05 / 36);
+    }
+    return { usd: usd, rentMo: rent };
+  }
+
   NS.data = {
     CATEGORIES: CATEGORIES,
     BUILTIN_CATALOG: BUILTIN_CATALOG,
@@ -325,6 +356,8 @@
     faceSpec: faceSpec,
     rearSpec: rearSpec,
     btuOf: btuOf,
+    rentOf: rentOf,
+    optionUnit: optionUnit,
     isBuiltin: isBuiltin,
     loadCsvCatalog: loadCsvCatalog,
     onCatalogLoad: onCatalogLoad

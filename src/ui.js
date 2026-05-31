@@ -2774,12 +2774,14 @@
     var tcoCapex = s.cost || 0;
     var tcoPowerYr = (s.powerCost && s.powerCost.usdPerYear) || 0;
     var tcoIspYr = ((s.ispCostMo || 0) * 12) + ((s.ispUsage && s.ispUsage.usdPerYear) || 0);
-    var tcoOpexYr = tcoPowerYr + tcoIspYr;
+    var tcoLeaseYr = (s.rentCostMo || 0) * 12;   // E12: leased equipment opex
+    var tcoOpexYr = tcoPowerYr + tcoIspYr + tcoLeaseYr;
     var tco3 = tcoCapex + 3 * tcoOpexYr;
     if (tco3 > 0) {
       var tcoTip = '3-year TCO: $' + Math.round(tco3).toLocaleString() + ' = capex $' +
         Math.round(tcoCapex).toLocaleString() + ' + 3 x annual opex $' + Math.round(tcoOpexYr).toLocaleString() +
         ' (power $' + Math.round(tcoPowerYr).toLocaleString() + ' + ISP $' + Math.round(tcoIspYr).toLocaleString() +
+        (tcoLeaseYr > 0 ? ' + lease $' + Math.round(tcoLeaseYr).toLocaleString() : '') +
         ' / yr). Menu - TCO Report for charts.';
       line2.push('<span class="hr-tco-token" title="' + tcoTip + '">💰 3yr $' + Math.round(tco3).toLocaleString() + '</span>');
     }
@@ -4169,6 +4171,8 @@
       var e  = sl ? deps.data.getEntry(sl.cid, state.customCatalog) : null;
       if (e) {
         var locked = !!(sl && sl.locked);
+        var rent = !!(sl && sl.rent);                 // E12: leased vs bought
+        var rentMo = deps.data.rentOf(e);
         html += '<div class="hr-detail-h-row">' +
                   '<h3 class="hr-h">' + esc(e.name) +
                   (locked ? ' <span class="hr-lock-badge" title="Locked">🔒</span>' : '') +
@@ -4184,6 +4188,10 @@
         // derived from Power, so it stays read-only and tracks edits.
         html += '<div class="hr-kv"><b>Category</b> ' + e.category + '</div>';
         html += '<div class="hr-kv"><b>Size</b> ' + e.u + 'U</div>';
+        html += '<div class="hr-kv"><b>Acquisition</b> ' +
+                  (rent ? ('Lease - $' + Math.round(rentMo).toLocaleString() + '/mo <span class="hr-note-dim">(opex)</span>')
+                        : ('Buy - $' + (e.cost || 0).toLocaleString() + ' <span class="hr-note-dim">(capex)</span>')) +
+                '</div>';
         html += '<div class="hr-kv"><b>Heat</b> ' + Math.round((e.btu != null ? e.btu : (e.watts || 0) * 3.412)) + ' BTU/hr</div>';
         if (e.abilities && e.abilities.length) {
           html += '<div class="hr-kv"><b>Abilities</b> ' + e.abilities.join(', ') + '</div>';
@@ -4194,7 +4202,17 @@
         var dis = locked ? ' disabled' : '';
         html += '<h4 class="hr-h2">Edit</h4>';
         html += '<label class="hr-field">Name <input data-edit-dev="name" value="' + esc(e.name) + '"' + dis + '></label>';
-        html += '<label class="hr-field">Cost $ <input type="number" min="0" step="100" data-edit-dev="cost" value="' + (e.cost || 0) + '"' + dis + '></label>';
+        // E12: acquisition toggle - Buy (purchase price -> capex) vs Lease
+        // (monthly rate -> opex). The active mode's price field is highlighted.
+        html += '<div class="hr-field hr-field-row">' +
+                  '<span class="hr-field-label">Acquisition</span>' +
+                  '<div class="hr-acq-toggle">' +
+                    '<button type="button" class="hr-acq-btn' + (rent ? '' : ' hr-on') + '" data-act-det="acq-buy"' + (locked ? ' disabled' : '') + '>Buy</button>' +
+                    '<button type="button" class="hr-acq-btn' + (rent ? ' hr-on' : '') + '" data-act-det="acq-lease"' + (locked ? ' disabled' : '') + '>Lease</button>' +
+                  '</div>' +
+                '</div>';
+        html += '<label class="hr-field' + (rent ? ' hr-field-dim' : '') + '">Purchase $ <input type="number" min="0" step="100" data-edit-dev="cost" value="' + (e.cost || 0) + '"' + dis + ' title="One-time purchase price (capex) - used when this device is bought."></label>';
+        html += '<label class="hr-field' + (rent ? '' : ' hr-field-dim') + '">Rental $/mo <input type="number" min="0" step="10" data-edit-dev="rentUsdMo" value="' + Math.round(rentMo) + '"' + dis + ' title="Monthly lease rate (opex) - used when this device is leased. Set to 0 for a free/donated unit."></label>';
         html += '<label class="hr-field">Power W <input type="number" min="0" step="10" data-edit-dev="watts" value="' + (e.watts || 0) + '"' + dis + '></label>';
         // E3: a UPS backs power - its spec is backup capacity (kVA) + the rated
         // runtime at full load; runtime then scales inversely with the actual
@@ -4208,8 +4226,20 @@
         // only (handled above). Compute fields show for everything else.
         if (e.category !== 'switch' && e.category !== 'ups') {
           html += '<label class="hr-field">VMs <input type="number" min="0" step="1" data-edit-dev="vmCapacity" value="' + (e.vmCapacity || 0) + '"' + dis + '></label>';
-          html += '<label class="hr-field">GPUs <input type="number" min="0" step="1" data-edit-dev="gpuCount" value="' + (e.gpuCount || 0) + '"' + dis + '></label>';
-          html += '<label class="hr-field">Storage TB <input type="number" min="0" step="1" data-edit-dev="storageTB" value="' + (e.storageTB || 0) + '"' + dis + '></label>';
+          html += '<label class="hr-field">GPUs <input type="number" min="0" step="1" data-edit-dev="gpuCount" value="' + (e.gpuCount || 0) + '"' + dis + ' title="Raising this adds the per-GPU price below to Purchase + Rental."></label>';
+          // E12: per-GPU add-on price - raising the GPU count bumps cost + rent
+          // by this; set to 0 for free/donated GPUs.
+          if (e.category === 'gpu' || (e.gpuCount || 0) > 0) {
+            var gu = deps.data.optionUnit(e, 'gpu');
+            html += '<label class="hr-field hr-subfield">+ Per-GPU $ <input type="number" min="0" step="100" data-edit-dev="gpuUnitUsd" value="' + gu.usd + '"' + dis + ' title="Purchase cost added per GPU. 0 = free GPUs."></label>';
+            html += '<label class="hr-field hr-subfield">+ Per-GPU $/mo <input type="number" min="0" step="5" data-edit-dev="gpuUnitRentMo" value="' + gu.rentMo + '"' + dis + ' title="Lease added per GPU. 0 = free GPUs."></label>';
+          }
+          html += '<label class="hr-field">Storage TB <input type="number" min="0" step="1" data-edit-dev="storageTB" value="' + (e.storageTB || 0) + '"' + dis + ' title="Raising this adds the per-TB price below to Purchase + Rental."></label>';
+          if (e.category === 'nas' || (e.storageTB || 0) > 0) {
+            var su = deps.data.optionUnit(e, 'storage');
+            html += '<label class="hr-field hr-subfield">+ Per-TB $ <input type="number" min="0" step="10" data-edit-dev="storageTbUsd" value="' + su.usd + '"' + dis + ' title="Purchase cost added per TB. 0 = free storage."></label>';
+            html += '<label class="hr-field hr-subfield">+ Per-TB $/mo <input type="number" min="0" step="1" data-edit-dev="storageTbRentMo" value="' + su.rentMo + '"' + dis + ' title="Lease added per TB. 0 = free storage."></label>';
+          }
         }
         if (e.category !== 'ups') {
           html += '<label class="hr-field">Network Gbps <input type="number" min="0" step="1" data-edit-dev="netGbps" value="' + ((e.bwUpBps || 0) / 1e9) + '"' + dis + '></label>';
@@ -4353,7 +4383,9 @@
       // 'Cost' pair above). The full charts live in the TCO Report (button below).
       var dPowerYr = (rs.powerCost && rs.powerCost.usdPerYear) || 0;
       var dIspYr = ((rs.ispCostMo || 0) * 12) + ((rs.ispUsage && rs.ispUsage.usdPerYear) || 0);
-      var dOpexYr = dPowerYr + dIspYr;
+      var dLeaseYr = (rs.rentCostMo || 0) * 12;   // E12: leased equipment opex
+      var dOpexYr = dPowerYr + dIspYr + dLeaseYr;
+      if (dLeaseYr > 0) pairs.push(['Lease/yr', '$' + Math.round(dLeaseYr).toLocaleString()]);
       if (dOpexYr > 0 || rs.cost > 0) {
         pairs.push(['Opex/yr', '$' + Math.round(dOpexYr).toLocaleString()]);
         pairs.push(['TCO 3yr', '$' + Math.round((rs.cost || 0) + 3 * dOpexYr).toLocaleString()]);
@@ -4411,6 +4443,19 @@
         if (k === 'name')         patch.name = inp.value;
         else if (k === 'netGbps') { var bps = Math.max(0, +inp.value || 0) * 1e9; patch.bwUpBps = bps; patch.bwDownBps = bps; }
         else if (k === 'kva')     patch.vaCapacity = Math.max(0, +inp.value || 0) * 1000;   // E3: UPS backup capacity
+        else if (k === 'gpuCount' || k === 'storageTB') {
+          // E12: adding/removing an option bumps Purchase + Rental by
+          // delta x the per-option unit price (which itself is editable, and
+          // 0 for a free/donated option).
+          var r0 = selectedRack(), sl0 = r0 && r0.slots[ui.selection.uStart];
+          var e0 = sl0 && deps.data.getEntry(sl0.cid, state.customCatalog);
+          var newN = Math.max(0, Math.round(+inp.value || 0));
+          var oldN = (e0 && e0[k]) || 0, dN = newN - oldN;
+          var u = deps.data.optionUnit(e0 || {}, k === 'gpuCount' ? 'gpu' : 'storage');
+          patch[k] = newN;
+          patch.cost      = Math.max(0, ((e0 && e0.cost) || 0) + dN * u.usd);
+          patch.rentUsdMo = Math.max(0, deps.data.rentOf(e0 || {}) + dN * u.rentMo);
+        }
         else                      patch[k] = Math.max(0, +inp.value || 0);
         var res = deps.room.editDeviceProperties(state, ui.selection.rackId, ui.selection.uStart, patch);
         if (!res.ok) { if (res.reason === 'locked') toast('Device is locked - unlock first.'); return; }
@@ -4431,6 +4476,11 @@
           if (ui.selection.kind !== 'device') return;
           deps.room.setDeviceLocked(state, ui.selection.rackId, ui.selection.uStart);
           renderRack(); renderDetails(); mutated();
+        }
+        if (a === 'acq-buy' || a === 'acq-lease') {
+          if (ui.selection.kind !== 'device') return;
+          deps.room.setDeviceAcq(state, ui.selection.rackId, ui.selection.uStart, a === 'acq-lease');
+          renderRack(); renderDetails(); mutated();   // re-render: capex/opex shifts, field highlight flips
         }
         if (a === 'edit-device-properties') {
           if (ui.selection.kind !== 'device') return;

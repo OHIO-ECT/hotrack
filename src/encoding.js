@@ -39,6 +39,7 @@
       if (s && s.cid) {
         var entry = { u: s.u, cid: s.cid };   // deviceId omitted (regenerated on rehydrate)
         if (s.locked) entry.l = 1;
+        if (s.rent) entry.r = 1;               // E12: leased (default buy = omitted)
         slots.push(entry);
       }
     }
@@ -191,6 +192,7 @@
         if (s && s.cid != null && s.u >= 0 && s.u < rackUnits) {
           var rec = { u: s.u, deviceId: room.nextId('d'), cid: s.cid };
           if (s.l) rec.locked = true;
+          if (s.r) rec.rent = true;            // E12: leased
           slots[s.u] = rec;
         }
       }

@@ -462,8 +462,10 @@
     var total = Math.max(t.total, 1);
     function seg(cls, val) { var f = val / total; return f > 0 ? '<div class="' + cls + '" style="width:' + (f * 100).toFixed(2) + '%"></div>' : ''; }
     function lg(cls, label, val) { return '<span class="hr-tco-legend"><i class="' + cls + '"></i>' + label + ' ' + tcoUsd(val) + ' (' + Math.round(val / total * 100) + '%)</span>'; }
-    return '<div class="hr-tco-bar">' + seg('hr-tco-seg-capex', t.capex) + seg('hr-tco-seg-power', t.opex.power * t.years) + seg('hr-tco-seg-isp', t.opex.isp * t.years) + '</div>' +
+    var leaseN = (t.opex.lease || 0) * t.years;   // E12: leased equipment over the horizon
+    return '<div class="hr-tco-bar">' + seg('hr-tco-seg-capex', t.capex) + seg('hr-tco-seg-lease', leaseN) + seg('hr-tco-seg-power', t.opex.power * t.years) + seg('hr-tco-seg-isp', t.opex.isp * t.years) + '</div>' +
       '<div class="hr-tco-legends">' + lg('hr-tco-seg-capex', 'Capex', t.capex) +
+      (leaseN > 0 ? lg('hr-tco-seg-lease', 'Lease ' + t.years + 'yr', leaseN) : '') +
       lg('hr-tco-seg-power', 'Power ' + t.years + 'yr', t.opex.power * t.years) +
       lg('hr-tco-seg-isp', 'ISP ' + t.years + 'yr', t.opex.isp * t.years) + '</div>';
   }
