@@ -1783,6 +1783,66 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
   padding: 6px 10px;
   margin: 2px 0;
 }
+
+/* UI5: faculty grade rubric - live acceptance checklist in the details pane.
+   Met criteria read green (✓), unmet are muted (✗); the header tallies
+   met/total and the whole card gets a green tint + PASS badge when all pass. */
+.hr-rubric {
+  margin: 8px 0 2px;
+  border: 1px solid var(--hr-line);
+  border-left: 3px solid var(--hr-ink-muted);
+  border-radius: 0 4px 4px 0;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--hr-ink-muted) 6%, transparent);
+}
+.hr-rubric-pass {
+  border-left-color: #2e9e57;
+  background: color-mix(in srgb, #2e9e57 10%, transparent);
+}
+.hr-rubric-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  margin-bottom: 4px;
+}
+.hr-rubric-score {
+  font-variant-numeric: tabular-nums;
+  color: var(--hr-ink-muted);
+  font-weight: 600;
+}
+.hr-rubric-pass .hr-rubric-score { color: #2e9e57; }
+.hr-rubric-badge {
+  margin-left: auto;
+  background: #2e9e57;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 8px;
+  border-radius: 10px;
+}
+.hr-rubric-list { list-style: none; margin: 0; padding: 0; }
+.hr-rubric-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.88rem;
+  padding: 1px 0;
+}
+.hr-rubric-mark { flex: 0 0 auto; width: 1em; font-weight: 700; text-align: center; }
+.hr-rubric-ok  { color: var(--hr-ink); }
+.hr-rubric-ok  .hr-rubric-mark { color: #2e9e57; }
+.hr-rubric-no  { color: var(--hr-ink-muted); }
+.hr-rubric-no  .hr-rubric-mark { color: var(--hr-err-fg); }
+.hr-rubric-label  { flex: 1 1 auto; }
+.hr-rubric-detail {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+  color: var(--hr-ink-muted);
+}
 .hr-muted { color: var(--hr-ink-muted); font-size: 0.85rem; }
 .hr-err { color: var(--hr-err-fg); margin: 6px 0; font-size: 0.9rem; min-height: 1.1em; }
 

@@ -926,7 +926,8 @@
 
     var live = NS.ui.getState();
     if (!live) return;
-    var prevLocked = (live.scenario && live.scenario.locked) || {};
+    var prevScenario = live.scenario || {};
+    var prevLocked = prevScenario.locked || {};
     var locked = {};
     if (f.budget.value  !== '') locked.budgetUsd  = +f.budget.value  || 0;
     if (f.cooling.value !== '') locked.coolingBtu = +f.cooling.value || 0;
@@ -940,6 +941,9 @@
       goalText: f.goalText.value || '',
       locked: locked
     };
+    // UI5: carry forward a loaded scenario's grade rubric (the builder has no
+    // field for it - it's CSV/code-authored - so don't silently drop it).
+    if (prevScenario.acceptance) live.scenario.acceptance = prevScenario.acceptance;
     // Encode the now-updated live state for the library row, then apply
     // it to the room so the two stay in lock-step.
     var code = NS.encoding.encodePayload({}, live);
@@ -1056,17 +1060,22 @@
     var live = NS.ui.getState();
     if (!live) return '';
     var clone = JSON.parse(JSON.stringify(live));
+    var prevScenario = clone.scenario || {};
+    var prevLocked = prevScenario.locked || {};
     var f = builderState.fields;
     var locked = {};
     if (f.budget.value  !== '') locked.budgetUsd  = +f.budget.value  || 0;
     if (f.cooling.value !== '') locked.coolingBtu = +f.cooling.value || 0;
     if (f.power.value   !== '') locked.powerWatts = +f.power.value   || 0;
+    if (prevLocked.allowedCategories) locked.allowedCategories = prevLocked.allowedCategories;
     clone.scenario = {
       id: f.name.value || 'unnamed',
       title: f.title.value || f.name.value || 'Unnamed',
       goalText: f.goalText.value || '',
       locked: locked
     };
+    // UI5: preserve a loaded scenario's acceptance rubric through the encode.
+    if (prevScenario.acceptance) clone.scenario.acceptance = prevScenario.acceptance;
     return NS.encoding.encodePayload({}, clone);
   }
 

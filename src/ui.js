@@ -4264,6 +4264,32 @@
     return html;
   }
 
+  // UI5: faculty grade rubric. Renders the scenario's `acceptance` criteria as
+  // a live checklist (✓ green when met, ✗ muted when not), with a header that
+  // tallies met/total and turns green when every criterion passes. Returns ''
+  // when the scenario has no acceptance block, so non-graded scenarios are
+  // unaffected.
+  function renderRubricBlock() {
+    var rubric = deps.engine.evaluateAcceptance(state, state);
+    if (!rubric || !rubric.total) return '';
+    var html = '<div class="hr-rubric' + (rubric.passed ? ' hr-rubric-pass' : '') + '">';
+    html += '<div class="hr-rubric-head">Acceptance ' +
+            '<span class="hr-rubric-score">' + rubric.metCount + ' / ' + rubric.total + '</span>' +
+            (rubric.passed ? '<span class="hr-rubric-badge">PASS</span>' : '') +
+            '</div>';
+    html += '<ul class="hr-rubric-list">';
+    for (var i = 0; i < rubric.rows.length; i++) {
+      var r = rubric.rows[i];
+      html += '<li class="hr-rubric-row ' + (r.ok ? 'hr-rubric-ok' : 'hr-rubric-no') + '">' +
+                '<span class="hr-rubric-mark" aria-hidden="true">' + (r.ok ? '✓' : '✗') + '</span>' +
+                '<span class="hr-rubric-label">' + esc(r.label) + '</span>' +
+                '<span class="hr-rubric-detail">' + esc(r.detail) + '</span>' +
+              '</li>';
+    }
+    html += '</ul></div>';
+    return html;
+  }
+
   function renderDetails() {
     var html = '';
     if (ui.selection.kind === 'device') {
@@ -4527,6 +4553,10 @@
         if (lk.powerWatts != null) lockList.push('power ' + lk.powerWatts + ' W');
         if (lk.allowedCategories) lockList.push('categories: ' + lk.allowedCategories.join(', '));
         if (lockList.length) html += '<div class="hr-kv"><b>Locked</b> ' + lockList.join('  ·  ') + '</div>';
+        // UI5: faculty grade rubric. When the scenario carries an `acceptance`
+        // block, show a live checklist that flips green as each criterion is
+        // met - the student's running scorecard against the assignment.
+        html += renderRubricBlock();
         // Notes lives at the top of this pane next to the floor edit
         // icon (rendered above); no separate button needed here.
       }

@@ -788,6 +788,87 @@
     };
   }
 
+  // UI5: faculty grade rubric. A scenario may carry an `acceptance` block in
+  // state.scenario (rides inside the share code like `locked`); each key is a
+  // pass/fail criterion checked against the LIVE build. evaluateAcceptance
+  // returns one row per criterion - { key, label, ok, detail } - plus an
+  // overall `passed`/`metCount`/`total`. The details pane renders these as a
+  // checklist that flips green as the student's build satisfies each one.
+  //
+  // Supported keys (all optional; unknown keys are ignored):
+  //   minVms / maxVms              VM-equivalent compute
+  //   minGpus / maxGpus            GPU count
+  //   minStorageTb / maxStorageTb  storage (TB)
+  //   minRacks / maxRacks          rack count
+  //   maxBudget                    total cost (capex) <= $N
+  //   maxWatts                     room draw <= N W
+  //   maxBtu                       heat output <= N BTU/hr
+  //   maxPue                       PUE <= N (cooling efficiency)
+  //   minUplinkGbps                aggregate uplink rate >= N Gbps
+  //   mustHaveUps  (true)          no rack with critical gear left unprotected
+  //   mustHaveGenerator (true)     room rides a cut on a generator
+  //   noErrors    (true)           validateBuild emits no error-severity findings
+  var ACCEPTANCE_SPEC = {
+    minVms:       { label: function (v) { return '≥ ' + v + ' VMs'; },          get: function (s) { return s.vmCapacity || 0; },           ok: function (a, v) { return a >= v; }, fmt: function (s) { return (s.vmCapacity || 0) + ' VM'; } },
+    maxVms:       { label: function (v) { return '≤ ' + v + ' VMs'; },          get: function (s) { return s.vmCapacity || 0; },           ok: function (a, v) { return a <= v; }, fmt: function (s) { return (s.vmCapacity || 0) + ' VM'; } },
+    minGpus:      { label: function (v) { return '≥ ' + v + ' GPUs'; },         get: function (s) { return s.gpuCount || 0; },             ok: function (a, v) { return a >= v; }, fmt: function (s) { return (s.gpuCount || 0) + ' GPU'; } },
+    maxGpus:      { label: function (v) { return '≤ ' + v + ' GPUs'; },         get: function (s) { return s.gpuCount || 0; },             ok: function (a, v) { return a <= v; }, fmt: function (s) { return (s.gpuCount || 0) + ' GPU'; } },
+    minStorageTb: { label: function (v) { return '≥ ' + v + ' TB'; },           get: function (s) { return s.storageTB || 0; },            ok: function (a, v) { return a >= v; }, fmt: function (s) { return (s.storageTB || 0) + ' TB'; } },
+    maxStorageTb: { label: function (v) { return '≤ ' + v + ' TB'; },           get: function (s) { return s.storageTB || 0; },            ok: function (a, v) { return a <= v; }, fmt: function (s) { return (s.storageTB || 0) + ' TB'; } },
+    minRacks:     { label: function (v) { return '≥ ' + v + ' racks'; },        get: function (s) { return s.rackCount || 0; },            ok: function (a, v) { return a >= v; }, fmt: function (s) { return (s.rackCount || 0) + ' racks'; } },
+    maxRacks:     { label: function (v) { return '≤ ' + v + ' racks'; },        get: function (s) { return s.rackCount || 0; },            ok: function (a, v) { return a <= v; }, fmt: function (s) { return (s.rackCount || 0) + ' racks'; } },
+    maxBudget:    { label: function (v) { return '≤ $' + Number(v).toLocaleString(); }, get: function (s) { return s.cost || 0; },        ok: function (a, v) { return a <= v; }, fmt: function (s) { return '$' + Math.round(s.cost || 0).toLocaleString(); } },
+    maxWatts:     { label: function (v) { return '≤ ' + Number(v).toLocaleString() + ' W'; }, get: function (s) { return s.watts || 0; },  ok: function (a, v) { return a <= v; }, fmt: function (s) { return Math.round(s.watts || 0).toLocaleString() + ' W'; } },
+    maxBtu:       { label: function (v) { return '≤ ' + Number(v).toLocaleString() + ' BTU'; }, get: function (s) { return s.btu || 0; },  ok: function (a, v) { return a <= v; }, fmt: function (s) { return Math.round(s.btu || 0).toLocaleString() + ' BTU'; } },
+    minUplinkGbps:{ label: function (v) { return '≥ ' + v + ' Gbps uplink'; },  get: function (s) { return (s.bwUpBps || 0) / 1e9; },      ok: function (a, v) { return a >= v; }, fmt: function (s) { return Math.round((s.bwUpBps || 0) / 1e9) + ' Gbps'; } }
+  };
+
+  function evaluateAcceptance(room, catalog) {
+    var acc = room && room.scenario && room.scenario.acceptance;
+    if (!acc || typeof acc !== 'object') return null;
+    var s = summarizeRoom(room, catalog || room);
+    var rows = [];
+    // Numeric / threshold criteria from the spec table.
+    for (var key in ACCEPTANCE_SPEC) {
+      if (!Object.prototype.hasOwnProperty.call(acc, key)) continue;
+      var v = acc[key];
+      if (v == null) continue;
+      var spec = ACCEPTANCE_SPEC[key];
+      var actual = spec.get(s);
+      rows.push({ key: key, label: spec.label(v), ok: !!spec.ok(actual, v), detail: spec.fmt(s) });
+    }
+    // maxPue (needs the pue() helper, not a plain summary field).
+    if (acc.maxPue != null) {
+      var p = pue(room, catalog || room);
+      rows.push({ key: 'maxPue', label: '≤ PUE ' + acc.maxPue,
+        ok: p.itW > 0 && p.pue > 0 && p.pue <= acc.maxPue,
+        detail: p.itW > 0 ? ('PUE ' + p.pue.toFixed(2)) : 'no load' });
+    }
+    // mustHaveUps: every rack with critical gear is UPS-protected (resilience
+    // isn't 'off', and nothing is left unprotected).
+    if (acc.mustHaveUps) {
+      var rez = s.resilience || {};
+      var upsOk = rez.tier !== 'off' && (rez.unprotectedW || 0) <= 0 && rez.totalEquipW > 0;
+      rows.push({ key: 'mustHaveUps', label: 'All critical gear on UPS', ok: !!upsOk,
+        detail: rez.totalEquipW > 0 ? (upsOk ? 'protected' : 'unprotected load') : 'no load' });
+    }
+    // mustHaveGenerator: rides a cut indefinitely on a generator.
+    if (acc.mustHaveGenerator) {
+      var rz = s.resilience || {};
+      rows.push({ key: 'mustHaveGenerator', label: 'Generator-backed', ok: rz.tier === 'generator',
+        detail: rz.tier === 'generator' ? 'generator' : (rz.tier === 'ups' ? 'UPS only' : 'no backup') });
+    }
+    // noErrors: validateBuild reports no error-severity findings.
+    if (acc.noErrors) {
+      var errs = findings(room, catalog || room).filter(function (f) { return f.severity === 'error'; });
+      rows.push({ key: 'noErrors', label: 'No build errors', ok: errs.length === 0,
+        detail: errs.length ? (errs.length + ' error' + (errs.length > 1 ? 's' : '')) : 'clean' });
+    }
+    var met = 0;
+    for (var i = 0; i < rows.length; i++) if (rows[i].ok) met++;
+    return { rows: rows, metCount: met, total: rows.length, passed: rows.length > 0 && met === rows.length };
+  }
+
   // Teaching estimate of average room temperature. Baseline is the
   // room's desired temp (what the baseline cooling is paid to hold);
   // the room rises 10°F for every 1.0 ratio of equipment heat to
@@ -971,6 +1052,7 @@
     powerResilience: powerResilience,  // E4: generator + UPS power-cut posture
     tco: tco,                          // E5: capex + multi-year opex (cost of ownership)
     pue: pue,                          // E15: Power Usage Effectiveness (cooling overhead)
+    evaluateAcceptance: evaluateAcceptance,   // UI5: faculty grade rubric (live pass/fail)
     roomAreaSqFt: roomAreaSqFt,
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,
