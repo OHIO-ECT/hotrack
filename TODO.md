@@ -164,10 +164,8 @@ outstanding; prerequisites already shipped to Done are omitted).
 
 | ID | Feature | PreReq | Tier | Notes |
 | --- | --- | --- | --- | --- |
-| E2 | PDU plug-style and power-feed validation | - | M | Surface `plugStyle` on PDU catalog entries and add a per-rack `feedPlug`. `validateBuild` flags `PDU_PLUG_MISMATCH` when a PDU's style doesn't match the rack feed. Lays groundwork for [[MCP1]] scenario authoring of receptacle-constrained labs. |
 | UI5 | Faculty grade rubric overlay | - | M | When a scenario defines an `acceptance` block (e.g. `{minVms:30, maxBudget:50000, mustHaveUps:true}`), display a checklist in the details pane that flips green as each criterion is met. Code only. |
 | MCP1 | **MCP server for faculty to create assignments** | UI5 | L | A Model Context Protocol server (`mcp/hotrack-assign/`) that exposes tools for faculty agents: `make_scenario(constraints, prompt)` → returns a scenario JSON + share-code; `validate_scenario(code)` → runs `engine.validateBuild` server-side to confirm the assignment is solvable; `list_solutions(code, count)` → enumerates a small set of legal builds for a rubric. Implementation: thin Node wrapper around `src/engine.js`, `src/room.js`, `src/encoding.js` (the modules are already DOM-free and importable via a CommonJS shim - add it). Stdio transport per MCP spec; configured in faculty's Claude Desktop / Code via `mcp.json`. Reuses [[UI5]] acceptance schema and writes to the [[SC1]] CSV. Reference: hostbound has no MCP yet; this is a new pattern for the Izzy tools. |
-| E6 | IPv6 / VLAN tagging on devices and switches | - | L | Layer the network side onto the build: switches advertise port speed and VLAN trunking; devices declare VLAN membership and uplink count. Aggregate uplink becomes per-VLAN. Borrows IPv4/IPv6 math from ENE's `Util` module. |
 | L1 | Multi-room data centers | - | L | Allow a build to contain N rooms with inter-room links (fiber, distance). Heat field is per-room; share-code becomes a `rooms[]` array. Doubles surface area; defer until v1 sees real classroom use. |
 
 ## Deferred
@@ -177,6 +175,8 @@ outstanding; prerequisites already shipped to Done are omitted).
 | X1 | HTML5 native drag-and-drop API | Pointer events match hostbound and avoid the long tail of Firefox dragstart quirks. |
 | X2 | ES modules (`<script type="module">`) | Possible now that the app is HTTP-only ([[C1]]), but pure churn with no user-visible payoff; the IIFE-on-`window.Hotrack` pattern matches hostbound/subatlas. |
 | X3 | Server-side persistence | Out of scope for a static client-side teaching tool; share codes cover the "send-it-around" case. The [[MCP1]] server is a faculty-side helper, not a per-student backing store. |
+| E2 | PDU plug-style and power-feed validation | Deferred 2026-05-31 (user). Would surface `plugStyle` on PDU catalog entries + a per-rack `feedPlug` and flag `PDU_PLUG_MISMATCH`. Receptacle-compatibility is a real datacenter concern but a narrow teaching payoff vs the build cost; revisit if a scenario needs receptacle-constrained labs. |
+| E6 | IPv6 / VLAN tagging on devices and switches | Deferred 2026-05-31 (user). Would layer VLAN trunking + per-VLAN aggregate uplink onto the network side (switches advertise port speed/trunking, devices declare VLAN membership). Large surface area; the existing N4 uplink-tree model already teaches the bandwidth-budget lesson. |
 
 ## Fixes
 
