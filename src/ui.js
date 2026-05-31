@@ -2854,8 +2854,48 @@
     var classes = '';
     if (s.powerHeadroom < 0 || s.coolingHeadroom < 0) classes = ' hr-readout-bad';
     els.roomReadout.className = 'hr-readout' + classes;
-    els.roomReadout.innerHTML = line1.join('  ·  ') + '<br>' + line2.join('  ·  ');
+    // Stack the readout into TWO width-balanced lines (not the old lopsided
+    // <br> split, not one greedy line). The readout box is content-sized (CSS
+    // flex 0 1 auto), so keeping it to two short stacked lines lets the
+    // Power/Cooling/Budget bars (greedy flex) expand to fill the rest of the
+    // toolbar - in a blank build the bars now stretch the full width instead of
+    // stopping short. The split minimises the width difference between the two
+    // lines so neither is long-and-short.
+    var lines = balanceReadout(line1.concat(line2));
+    els.roomReadout.innerHTML =
+      '<span class="hr-readout-line">' + roJoin(lines[0]) + '</span>' +
+      '<span class="hr-readout-line">' + roJoin(lines[1]) + '</span>';
     renderHeadroomBars();
+  }
+
+  // Join readout pieces with a `·`, each piece an atomic non-breaking unit so a
+  // value never breaks mid-token (only at a separator if a line must wrap).
+  function roJoin(parts) {
+    return parts.map(function (p) { return '<span class="hr-ro-item">' + p + '</span>'; }).join(' · ');
+  }
+
+  // Split the readout pieces into two lines with the most even width. Weight is
+  // the visible text length (tags stripped; wide glyphs / emoji count double),
+  // and we cut where the running width is closest to half the total - so the two
+  // stacked lines come out roughly equal instead of long-then-short.
+  function balanceReadout(parts) {
+    if (parts.length < 2) return [parts, []];
+    function weight(html) {
+      var t = String(html).replace(/<[^>]*>/g, '').replace(/&[a-z]+;/gi, ' ');
+      var w = 0;
+      for (var i = 0; i < t.length; i++) w += (t.charCodeAt(i) > 0x2000) ? 2 : 1;
+      return w;
+    }
+    var ws = parts.map(weight);
+    var total = 0, i;
+    for (i = 0; i < ws.length; i++) total += ws[i];
+    var run = 0, best = 1, bestDiff = Infinity;
+    for (i = 0; i < parts.length - 1; i++) {       // cut after item i (1..n-1 on line 1)
+      run += ws[i];
+      var diff = Math.abs(run - (total - run));
+      if (diff < bestDiff) { bestDiff = diff; best = i + 1; }
+    }
+    return [parts.slice(0, best), parts.slice(best)];
   }
 
   // Cost token for the top readout, color-coded by the elements that

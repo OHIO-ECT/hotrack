@@ -876,8 +876,26 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-disabled {
   text-align: right;
 }
 .hr-readout-bad { color: var(--hr-err-fg); font-weight: 600; }
-/* Cost line broken out by contributing element: equipment (green) +
-   cooling (cyan). */
+/* Each readout piece is atomic - it never breaks mid-value. */
+.hr-readout .hr-ro-item { white-space: nowrap; }
+/* The room readout is CONTENT-sized (flex 0 1 auto), pre-stacked by JS into two
+   width-balanced lines, and right-aligned. Being content-sized (not greedy) is
+   what lets the Power/Cooling/Budget bars - which keep flex:1 1 auto - expand to
+   fill the rest of the toolbar: in a blank build the bars now stretch the full
+   width instead of stopping short with a gap before the readout. Scoped to
+   #hr-room-readout so the rack-pane readout keeps its plain right-align. */
+#hr-room-readout {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  text-align: right;
+}
+#hr-room-readout .hr-readout-line {
+  white-space: nowrap;       /* each stacked line stays on one row (JS already balanced the split) */
+  min-width: 0;
+}
 .hr-cost-equip { color: var(--hr-accent); font-weight: 600; }
 .hr-cost-cool  { color: #3aa6e3; font-weight: 600; }
 /* E9: recurring electricity opex token (marigold), distinct from the
