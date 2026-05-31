@@ -390,6 +390,10 @@
             '<span>Hide Notes</span>' +
             '<span class="hr-menu-state" data-role="hr-hidenotes-state">Off</span>' +
           '</a>' +
+          '<a href="#" data-act="view-only" title="Read-only mode for grading: drag/drop disabled, palette hidden, no edits. Add ?view to a share URL to open it read-only.">' +
+            '<span>View-Only Mode</span>' +
+            '<span class="hr-menu-state is-off" data-role="hr-viewonly-state">Off</span>' +
+          '</a>' +
           '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
         '</div>' +
       '</div>' +
@@ -1536,6 +1540,7 @@
     if (act === 'cycle-dark-mode') { cycleTheme(); return; }
     if (act === 'hivis') { toggleHiVis(); return; }
     if (act === 'hide-notes') { toggleHideNotes(); return; }
+    if (act === 'view-only') { if (NS.ui && NS.ui.setViewOnly) NS.ui.setViewOnly(!NS.ui.isViewOnly()); return; }
     if (act === 'toggle-extended-cat') { toggleExtended(); return; }
     if (act === 'tco-report') { showTcoModal(); return; }              // E5
     if (act.indexOf('tco-horizon:') === 0) { showTcoModal(+act.slice(12)); return; }

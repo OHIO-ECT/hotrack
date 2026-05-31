@@ -213,7 +213,8 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
 /* Toggle/cycle rows (label + state pill) - ENE's drawer-toggle layout */
 .ect-nav-menu a[data-act="cycle-dark-mode"],
 .ect-nav-menu a[data-act="hivis"],
-.ect-nav-menu a[data-act="hide-notes"] {
+.ect-nav-menu a[data-act="hide-notes"],
+.ect-nav-menu a[data-act="view-only"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -221,7 +222,8 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
 }
 /* These rows carry their own On/Off pill, so suppress the ✓ checkmark. */
 .ect-nav-menu a[data-act="hivis"].on::before,
-.ect-nav-menu a[data-act="hide-notes"].on::before { content: ""; }
+.ect-nav-menu a[data-act="hide-notes"].on::before,
+.ect-nav-menu a[data-act="view-only"].on::before { content: ""; }
 .hr-menu-state {
   font-size: 0.78em;
   font-weight: 700;
@@ -568,6 +570,29 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   margin: 0;
   opacity: 0.55;
 }
+
+/* U1: faculty read-only viewer. The root #hr-app gets .hr-view-only - hide the
+   palette + every build-mutating affordance, disable edit inputs (values stay
+   visible), and surface a badge where the edit tools were. The room.js mutators
+   also no-op, so this is presentation; nothing here is load-bearing for safety. */
+.hr-vo-badge { display: none; }
+.hr-view-only .hr-vo-badge {
+  display: inline-flex; align-items: center;
+  background: var(--hr-accent); color: var(--hr-surface);
+  font-weight: 700; font-size: 0.82rem; padding: 3px 10px; border-radius: 4px;
+}
+.hr-view-only .hr-palette { display: none; }
+.hr-view-only [data-act="add-rack"],
+.hr-view-only [data-act="rotate-rack"],
+.hr-view-only [data-act="remove-rack"],
+.hr-view-only [data-act="add-uplink-tool"],
+.hr-view-only .hr-detail-actions,
+.hr-view-only .hr-acq-toggle,
+.hr-view-only .hr-edit-actions,
+.hr-view-only .hr-rack-desc-pencil { display: none; }
+.hr-view-only .hr-field input,
+.hr-view-only .hr-field textarea,
+.hr-view-only .hr-field select { pointer-events: none; opacity: 0.7; }
 
 /* ── main grid ─────────────────────────────────────────────── */
 

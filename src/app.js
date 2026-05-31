@@ -35,6 +35,13 @@
       faces: NS.faces
     });
 
+    // U1: ?view (or ?ro) in the URL opens the build in the faculty read-only
+    // viewer - append it to a student's share-code URL to grade without
+    // risking an accidental edit. The flag is UI-local (never in the code).
+    if (/[?&](view|ro)\b/i.test(location.search) && NS.ui.setViewOnly) {
+      NS.ui.setViewOnly(true);
+    }
+
     // roundtrip self-check (dev aid; warns in console on mismatch)
     if (initial && initial.racks) NS.encoding.selfCheck(initial);
   }

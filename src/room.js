@@ -15,6 +15,16 @@
 (function (NS) {
   'use strict';
 
+  // U1: read-only viewer mode. When on, every build-mutating function no-ops
+  // (returns {ok:false, reason:'view-only'}). This is the engine-side backstop
+  // for the faculty viewer - the UI also hides the palette + blocks drag/edit,
+  // but a no-op here guarantees a stray programmatic call can't change a
+  // student's build. The flag is UI-local (set via setViewOnly) and never
+  // enters the share code.
+  var viewOnly = false;
+  function setViewOnly(on) { viewOnly = !!on; }
+  function isViewOnly() { return viewOnly; }
+
   var DEFAULTS = {
     widthTiles: 30,
     heightTiles: 14,
@@ -24,8 +34,14 @@
     rackUnits: 48,
     maxWatts: 10000,
     desiredTempF: 65,         // target room temperature; drives baseline cooling cost
-    intraRackPct: 0.5         // N4: share of rack traffic that stays east-west (local)
+    intraRackPct: 0.5,        // N4: share of rack traffic that stays east-west (local)
+    // The rack FRAME itself is priced equipment (catalog `rack-std-48u`).
+    // These mirror that entry and are the encoding default-elision baseline +
+    // the fallback when the catalog hasn't loaded.
+    rackCost: 1200,
+    rackRentUsdMo: 35
   };
+  var DEFAULT_RACK_CID = 'rack-std-48u';
 
   // ── id factory (per-document monotonic; not stable across imports) ───
 
@@ -78,6 +94,7 @@
   }
 
   function setDoor(room, wall, pos) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
     var clamped = clampDoorPos(room, wall, pos);
     var def = defaultDoor(room);
@@ -94,6 +111,13 @@
     var u = opts.rackUnits || DEFAULTS.rackUnits;
     var slots = new Array(u);
     for (var i = 0; i < u; i++) slots[i] = null;
+    // The rack frame is priced equipment - seed cost + monthly lease from the
+    // catalog `rack-std-48u` entry (so editing the CSV reprices new racks),
+    // falling back to DEFAULTS when the catalog isn't loaded yet.
+    var re = (NS.data && NS.data.getEntry) ? NS.data.getEntry(DEFAULT_RACK_CID) : null;
+    var rackCost = (opts.cost != null) ? (opts.cost | 0) : (re ? (re.cost | 0) : DEFAULTS.rackCost);
+    var rackRent = (opts.rentUsdMo != null) ? (opts.rentUsdMo | 0)
+                 : (re && NS.data.rentOf ? NS.data.rentOf(re) : DEFAULTS.rackRentUsdMo);
     return {
       id: opts.id || nextId('r'),
       label: opts.label || null,           // null = auto-label based on order
@@ -103,6 +127,11 @@
       orientation: opts.orientation || 'N',
       rackUnits: u,
       maxWatts: (opts.maxWatts != null) ? opts.maxWatts : DEFAULTS.maxWatts,
+      // E12-style acquisition for the rack frame: cost = purchase (capex),
+      // rentUsdMo = monthly lease (opex), rent = leased when true (default buy).
+      cost: rackCost,
+      rentUsdMo: rackRent,
+      rent: !!opts.rent,
       // N4: per-rack connection-port offsets (tile units from gridCell).
       // null = use the orientation-derived default position.
       portIn: opts.portIn || null,
@@ -171,6 +200,7 @@
   }
 
   function addRack(room, gridCell, orientation) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     var fit = footprintFits(room, [x, y], orientation || 'N', null);
     if (!fit.ok) return { ok: false, reason: fit.reason };
@@ -180,6 +210,7 @@
   }
 
   function removeRack(room, rackId) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var idx = -1;
     for (var i = 0; i < room.racks.length; i++) {
       if (room.racks[i].id === rackId) { idx = i; break; }
@@ -190,6 +221,7 @@
   }
 
   function moveRack(room, rackId, gridCell) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
@@ -237,6 +269,7 @@
   // the whole group is validated via checkMoveRacks BEFORE any commit, so a
   // partial move never leaves the group split.
   function moveRacks(room, ids, dx, dy) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var v = checkMoveRacks(room, ids, dx, dy);
     if (!v.ok) return v;
     if (!v.moved) return { ok: true, moved: false };
@@ -245,6 +278,7 @@
   }
 
   function rotateRack(room, rackId) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
     var seq = ['N', 'E', 'S', 'W'];
@@ -290,12 +324,15 @@
   }
 
   function editRack(room, rackId, patch) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
     if (patch.label != null) r.label = patch.label;
     if (patch.description != null) r.description = String(patch.description);
     if (patch.color !== undefined) r.color = patch.color || null;
     if (patch.maxWatts != null) r.maxWatts = patch.maxWatts | 0;
+    if (patch.cost != null) r.cost = Math.max(0, patch.cost | 0);              // E12: rack purchase price
+    if (patch.rentUsdMo != null) r.rentUsdMo = Math.max(0, patch.rentUsdMo | 0); // E12: rack monthly lease
     if (patch.rackUnits != null) {
       var u = patch.rackUnits | 0;
       if (u > 0 && u !== r.rackUnits) {
@@ -346,6 +383,7 @@
   // hasn't loaded the extended catalog (e.g., file:// fallback, or a
   // future CSV revision that drops the id).
   function placeDevice(room, rackId, uStart, entry, opts) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false, reason: 'no-rack' };
     if (!entry) return { ok: false, reason: 'no-entry' };
@@ -370,6 +408,7 @@
 
   // Toggle (or set) the locked flag on a device record. Returns the new state.
   function setDeviceLocked(room, rackId, uStart, on) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
     var sl = r.slots[uStart];
@@ -384,6 +423,7 @@
   // rent=false (default, flag absent) BUYS it. Mirrors setDeviceLocked's
   // slot-flag pattern; rides the share code as `r:1` (default-elided).
   function setDeviceAcq(room, rackId, uStart, rent) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
     var sl = r.slots[uStart];
@@ -391,6 +431,17 @@
     if (rent == null) rent = !sl.rent;
     if (rent) sl.rent = true; else delete sl.rent;
     return { ok: true, rent: !!sl.rent };
+  }
+
+  // E12: same Buy/Lease toggle for the rack FRAME itself (rent=true leases the
+  // rack: its purchase price leaves capex, its monthly rate joins opex).
+  function setRackAcq(room, rackId, rent) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var r = findRack(room, rackId);
+    if (!r) return { ok: false };
+    if (rent == null) rent = !r.rent;
+    r.rent = !!rent;
+    return { ok: true, rent: r.rent };
   }
 
   // UI10: edit a placed device's per-instance specs. Refuses on locked
@@ -411,6 +462,7 @@
   var REQUIRED_FIELDS = { name: true, category: true, u: true };
 
   function editDeviceProperties(room, rackId, uStart, patch) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false, reason: 'no-rack' };
     var sl = r.slots[uStart];
@@ -498,6 +550,7 @@
   }
 
   function moveDevice(room, fromRackId, fromU, toRackId, toU) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var fr = findRack(room, fromRackId);
     var tr = findRack(room, toRackId);
     if (!fr || !tr) return { ok: false, reason: 'no-rack' };
@@ -519,6 +572,7 @@
   }
 
   function removeDevice(room, rackId, uStart) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
     var sl = r.slots[uStart];
@@ -580,6 +634,7 @@
   }
 
   function addCoolSource(room, kind, gridCell, opts) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     // No rack-tile rejection: cool sources live on physically separate
@@ -601,6 +656,7 @@
   }
 
   function removeCoolSource(room, csId) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     if (!room.coolSources) return { ok: false };
     for (var i = 0; i < room.coolSources.length; i++) {
       if (room.coolSources[i].id === csId) {
@@ -612,6 +668,7 @@
   }
 
   function moveCoolSource(room, csId, gridCell) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var c = findCoolSource(room, csId);
     if (!c) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
@@ -684,6 +741,7 @@
   }
 
   function addUplink(room, gridCell, opts) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     if (uplinkCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
@@ -694,6 +752,7 @@
   }
 
   function removeUplink(room, id) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     if (!room.uplinks) return { ok: false };
     var idx = -1;
     for (var i = 0; i < room.uplinks.length; i++) {
@@ -706,6 +765,7 @@
   }
 
   function moveUplink(room, id, gridCell) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var u = findUplink(room, id);
     if (!u) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
@@ -719,6 +779,7 @@
   }
 
   function editUplink(room, id, patch) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     var u = findUplink(room, id);
     if (!u) return { ok: false };
     if (patch.maxBps != null) u.maxBps = Math.max(0, +patch.maxBps);
@@ -767,6 +828,7 @@
   // ISP. Enforces: source is a rack, one OUT per rack, no self-loop, no
   // cycle (keeps the graph a tree flowing toward the ISP).
   function addLink(room, from, to) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     if (from === to) return { ok: false, reason: 'self' };
     if (!findRack(room, from)) return { ok: false, reason: 'from-not-rack' };
     if (!endpointExists(room, to)) return { ok: false, reason: 'no-endpoint' };
@@ -782,6 +844,7 @@
   // UI passes the selected endpoint + the other end without tracking which
   // is source).
   function removeLink(room, a, b) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     if (!room.links) return { ok: false };
     for (var i = 0; i < room.links.length; i++) {
       var l = room.links[i];
@@ -826,6 +889,7 @@
   // ── room-level edits ──────────────────────────────────────────────────
 
   function editRoom(room, patch) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
     if (patch.widthTiles  != null) room.widthTiles  = Math.max(2, patch.widthTiles | 0);
     if (patch.heightTiles != null) room.heightTiles = Math.max(2, patch.heightTiles | 0);
     if (patch.tileFeet    != null) room.tileFeet    = +patch.tileFeet || 2;
@@ -895,8 +959,11 @@
     placeDevice: placeDevice,
     moveDevice: moveDevice,
     removeDevice: removeDevice,
+    setViewOnly: setViewOnly,
+    isViewOnly: isViewOnly,
     setDeviceLocked: setDeviceLocked,
     setDeviceAcq: setDeviceAcq,
+    setRackAcq: setRackAcq,
     editDeviceProperties: editDeviceProperties,
     findSlot: findSlot,
     slotsFree: slotsFree,

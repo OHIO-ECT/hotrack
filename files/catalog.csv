@@ -1,65 +1,66 @@
-tier,id,name,layers,category,u,cost_usd,watts,bw_up_bps,bw_down_bps,abilities,vm_capacity,gpu_count,storage_tb,plug_style,runtime_min_at_load,vendor,model,cfm,supply_temp_f,rent_usd_mo
-default,srv-1u-eco,1U Eco Server,rack,server,1,1800,220,1e10,1e10,compute|vm,8,,,,,,,52
-default,srv-1u-std,1U Standard Server,rack,server,1,3200,350,1e10,1e10,compute|vm|db,16,,,,,,,93
-default,srv-1u-hi,1U High-Density Server,rack,server,1,5400,550,2.5e10,2.5e10,compute|vm|db,32,,,,,,,158
-default,srv-2u-bal,2U Balanced Server,rack,server,2,4800,480,2.5e10,2.5e10,compute|vm|db,28,,,,,,,140
-default,srv-2u-db,2U DB Server,rack,server,2,7200,620,2.5e10,2.5e10,compute|db,,,,,,,,210
-default,gpu-2u-2x,2U GPU Box (2x),rack,gpu,2,14000,1100,2.5e10,2.5e10,gpu|compute,,2,,,,,,408
-default,gpu-4u-4x,4U GPU Pod (4x),rack,gpu,4,32000,2400,1e11,1e11,gpu|compute,,4,,,,,,933
-default,gpu-4u-8x,4U GPU Pod (8x),rack,gpu,4,62000,4200,1e11,1e11,gpu|compute,,8,,,,,,1808
-default,nas-2u-24t,2U NAS 24 TB,rack,nas,2,3600,280,1e10,1e10,nas,,,24,,,,,105
-default,nas-3u-72t,3U NAS 72 TB,rack,nas,3,7800,420,2.5e10,2.5e10,nas,,,72,,,,,228
-default,nas-4u-144t,4U NAS 144 TB,rack,nas,4,14400,620,2.5e10,2.5e10,nas,,,144,,,,,420
-default,sw-1u-1g-48,1U Switch 48-port 1G,rack,switch,1,1600,120,4.8e10,4.8e10,network|switch,,,,,,,47
-default,sw-1u-10g-48,1U Switch 48-port 10G,rack,switch,1,6400,260,4.8e11,4.8e11,network|switch,,,,,,,187
-default,sw-2u-100g-32,2U Spine 32-port 100G,rack,switch,2,24000,520,3.2e12,3.2e12,network|switch,,,,,,,700
-default,ups-2u-3k,2U UPS 3 kVA,rack,ups,2,1800,40,0,0,ups,,,,,8,,,52
-default,ups-3u-6k,3U UPS 6 kVA,rack,ups,3,3400,60,0,0,ups,,,,,10,,,99
-default,ups-6u-10k,6U UPS 10 kVA,rack,ups,6,6200,90,0,0,ups,,,,,15,,,181
-default,pdu-0u-30a,Zero-U PDU 30A,rack,pdu,0,480,10,0,0,,,,,NEMA L6-30,,,,14
-default,pdu-1u-mtr,1U Metered PDU,rack,pdu,1,720,15,0,0,,,,,NEMA L6-30,,,,21
-default,cblmgr-1u-finger,1U Finger Duct,rack,cablemgmt,1,45,0,0,0,cablemgmt,,,,,,,,1
-default,cblmgr-2u-brush,2U Brush Panel,rack,cablemgmt,2,75,0,0,0,cablemgmt,,,,,,,,2
-default,cblmgr-1u-horiz,1U Horizontal Cable Manager,rack,cablemgmt,1,55,0,0,0,cablemgmt,,,,,,,,2
-default,cblmgr-0u-vert,0U Vertical Cable Manager,rack,cablemgmt,0,95,0,0,0,cablemgmt|vertical,,,,,,,,3
-default,cool-floor-perf25,Perforated Floor Tile (25% open),floor,cooling,0,350,0,0,0,cooling,,,,,,,,250,65,10
-default,cool-floor-perf56,Perforated Floor Tile (56% open),floor,cooling,0,600,0,0,0,cooling,,,,,,,,500,65,18
-default,cool-floor-grate,High-Flow Floor Grate,floor,cooling,0,900,0,0,0,cooling,,,,,,,,900,65,26
-default,cool-floor-fan,Active Fan Floor Tile,floor,cooling,0,2800,180,0,0,cooling,,,,,,,,1500,64,82
-default,cool-oh-compact,Compact Ceiling Diffuser,overhead,cooling,0,1800,200,0,0,cooling,,,,,,,,400,65,52
-default,cool-oh-std,Standard Ceiling Diffuser,overhead,cooling,0,3000,300,0,0,cooling,,,,,,,,600,65,88
-default,cool-oh-hicap,High-Capacity Ceiling Diffuser,overhead,cooling,0,4800,450,0,0,cooling,,,,,,,,1000,64,140
-default,cool-oh-inrow,In-Row Overhead Cooler,overhead,cooling,0,8500,700,0,0,cooling,,,,,,,,1600,62,248
-default,isp-10g,10G ISP,rack|connections,isp,0,1200,30,1e10,1e10,network|isp,,,,,,,,35
-default,isp-40g,40G ISP,rack|connections,isp,0,3500,60,4e10,4e10,network|isp,,,,,,,,102
-default,isp-100g,100G ISP,rack|connections,isp,0,7500,90,1e11,1e11,network|isp,,,,,,,,219
-default,isp-400g,400G ISP,rack|connections,isp,0,22000,160,4e11,4e11,network|isp,,,,,,,,642
-extended,dell-poweredge-r650,Dell PowerEdge R650,rack,server,1,7800,480,2.5e10,2.5e10,compute|vm|db,28,,,,,Dell,R650,228
-extended,dell-poweredge-r660,Dell PowerEdge R660,rack,server,1,9400,560,2.5e10,2.5e10,compute|vm|db,36,,,,,Dell,R660,274
-extended,hpe-proliant-dl360-gen11,HPE ProLiant DL360 Gen11,rack,server,1,8200,500,2.5e10,2.5e10,compute|vm|db,32,,,,,HPE,DL360 Gen11,239
-extended,lenovo-thinksystem-sr630-v3,Lenovo ThinkSystem SR630 V3,rack,server,1,7600,520,2.5e10,2.5e10,compute|vm|db,30,,,,,Lenovo,SR630 V3,222
-extended,supermicro-1029u-tn10rt,Supermicro SYS-1029U-TN10RT,rack,server,1,6400,460,2.5e10,2.5e10,compute|vm,24,,,,,Supermicro,SYS-1029U-TN10RT,187
-extended,dell-poweredge-r750,Dell PowerEdge R750,rack,server,2,11200,740,2.5e10,2.5e10,compute|vm|db,64,,,,,Dell,R750,327
-extended,hpe-proliant-dl380-gen11,HPE ProLiant DL380 Gen11,rack,server,2,11800,760,2.5e10,2.5e10,compute|vm|db,64,,,,,HPE,DL380 Gen11,344
-extended,dell-poweredge-r760xa,Dell PowerEdge R760xa (GPU-ready),rack,server,2,18400,1200,1e11,1e11,compute|gpu|vm,32,2,,,,Dell,R760xa,537
-extended,nvidia-dgx-h100,NVIDIA DGX H100,rack,gpu,8,380000,10200,4e11,4e11,gpu|compute,,8,,,,NVIDIA,DGX H100,11083
-extended,supermicro-821ge-tnhr,Supermicro SYS-821GE-TNHR (HGX H100),rack,gpu,8,340000,10500,4e11,4e11,gpu|compute,,8,,,,Supermicro,SYS-821GE-TNHR,9917
-extended,hpe-apollo-6500-gen10p,HPE Apollo 6500 Gen10 Plus (8x A100),rack,gpu,4,165000,6500,1e11,1e11,gpu|compute,,8,,,,HPE,Apollo 6500 Gen10 Plus,4812
-extended,dell-xe9680,Dell PowerEdge XE9680 (8x H100),rack,gpu,6,360000,10100,4e11,4e11,gpu|compute,,8,,,,Dell,XE9680,10500
-extended,cisco-c9300-48p,Cisco Catalyst 9300-48P,rack,switch,1,8600,225,4.8e10,4.8e10,network|switch,,,,,,Cisco,Catalyst 9300-48P,251
-extended,cisco-n9k-c93180yc-fx3,Cisco Nexus 93180YC-FX3,rack,switch,1,24000,380,4.8e11,4.8e11,network|switch,,,,,,Cisco,Nexus 93180YC-FX3,700
-extended,arista-7050sx3-48yc12,Arista 7050SX3-48YC12,rack,switch,1,22000,360,4.8e11,4.8e11,network|switch,,,,,,Arista,7050SX3-48YC12,642
-extended,juniper-qfx5120-48y,Juniper QFX5120-48Y,rack,switch,1,23500,370,4.8e11,4.8e11,network|switch,,,,,,Juniper,QFX5120-48Y,685
-extended,arista-7060cx-32s,Arista 7060CX-32S (32x100G),rack,switch,1,38000,480,3.2e12,3.2e12,network|switch,,,,,,Arista,7060CX-32S,1108
-extended,netapp-aff-c250,NetApp AFF C250 (all-flash),rack,nas,2,48000,520,4e10,4e10,nas,,,100,,,NetApp,AFF C250,1400
-extended,pure-flasharray-x20-r3,Pure Storage FlashArray //X20 R3,rack,nas,3,120000,780,4e10,4e10,nas,,,88,,,Pure Storage,FlashArray //X20 R3,3500
-extended,dell-powerstore-500t,Dell PowerStore 500T,rack,nas,2,42000,600,4e10,4e10,nas,,,48,,,Dell,PowerStore 500T,1225
-extended,qnap-ts-h2490fu,QNAP TS-h2490FU (24-bay U.2 NVMe),rack,nas,2,14500,420,2.5e10,2.5e10,nas,,,96,,,QNAP,TS-h2490FU,423
-extended,apc-smart-ups-x-3000,APC Smart-UPS X 3000VA,rack,ups,2,2100,42,0,0,ups,,,,,9,APC,Smart-UPS X SMX3000RMLV2U,61
-extended,eaton-9px-3000,Eaton 9PX 3000VA,rack,ups,2,2400,45,0,0,ups,,,,,10,Eaton,9PX3000RT2U,70
-extended,apc-symmetra-lx-16k,APC Symmetra LX 16kVA,rack,ups,12,18500,240,0,0,ups,,,,,14,APC,Symmetra LX 16kVA,540
-extended,eaton-9px-11k,Eaton 9PX 11kVA,rack,ups,6,11800,130,0,0,ups,,,,,12,Eaton,9PX11K,344
-extended,apc-ap8959,APC AP8959 (0U Switched 30A 208V),rack,pdu,0,1450,16,0,0,,,,,NEMA L6-30P,,APC,AP8959,42
-extended,raritan-px3-5470v,Raritan PX3-5470V (Intelligent 30A 208V),rack,pdu,0,1600,18,0,0,,,,,NEMA L6-30P,,Raritan,PX3-5470V,47
-extended,eaton-epdu-mi-iec,Eaton ePDU MI (Managed IEC 60309),rack,pdu,0,1380,16,0,0,,,,,IEC 60309 32A,,Eaton,ePDU EMA112-10,40
-extended,apc-ap8941-1u,APC AP8941 (1U Metered 20A 120V),rack,pdu,1,680,8,0,0,,,,,NEMA 5-20P,,APC,AP8941,20
+tier,id,name,layers,category,u,cost_usd,rent_usd_mo,watts,bw_up_bps,bw_down_bps,abilities,vm_capacity,gpu_count,storage_tb,plug_style,runtime_min_at_load,vendor,model,cfm,supply_temp_f
+default,rack-std-48u,Standard Rack 48U,rack,rack,48,1200,35,0,0,0,,,,,,,,,,
+default,srv-1u-eco,1U Eco Server,rack,server,1,1800,,220,1.00E+10,1.00E+10,compute|vm,8,,,,,,,52,
+default,srv-1u-std,1U Standard Server,rack,server,1,3200,,350,1.00E+10,1.00E+10,compute|vm|db,16,,,,,,,93,
+default,srv-1u-hi,1U High-Density Server,rack,server,1,5400,,550,2.50E+10,2.50E+10,compute|vm|db,32,,,,,,,158,
+default,srv-2u-bal,2U Balanced Server,rack,server,2,4800,,480,2.50E+10,2.50E+10,compute|vm|db,28,,,,,,,140,
+default,srv-2u-db,2U DB Server,rack,server,2,7200,,620,2.50E+10,2.50E+10,compute|db,,,,,,,,210,
+default,gpu-2u-2x,2U GPU Box (2x),rack,gpu,2,14000,,1100,2.50E+10,2.50E+10,gpu|compute,,2,,,,,,408,
+default,gpu-4u-4x,4U GPU Pod (4x),rack,gpu,4,32000,,2400,1.00E+11,1.00E+11,gpu|compute,,4,,,,,,933,
+default,gpu-4u-8x,4U GPU Pod (8x),rack,gpu,4,62000,,4200,1.00E+11,1.00E+11,gpu|compute,,8,,,,,,1808,
+default,nas-2u-24t,2U NAS 24 TB,rack,nas,2,3600,,280,1.00E+10,1.00E+10,nas,,,24,,,,,105,
+default,nas-3u-72t,3U NAS 72 TB,rack,nas,3,7800,,420,2.50E+10,2.50E+10,nas,,,72,,,,,228,
+default,nas-4u-144t,4U NAS 144 TB,rack,nas,4,14400,,620,2.50E+10,2.50E+10,nas,,,144,,,,,420,
+default,sw-1u-1g-48,1U Switch 48-port 1G,rack,switch,1,1600,,120,4.80E+10,4.80E+10,network|switch,,,,,,,47,,
+default,sw-1u-10g-48,1U Switch 48-port 10G,rack,switch,1,6400,,260,4.80E+11,4.80E+11,network|switch,,,,,,,187,,
+default,sw-2u-100g-32,2U Spine 32-port 100G,rack,switch,2,24000,,520,3.20E+12,3.20E+12,network|switch,,,,,,,700,,
+default,ups-2u-3k,2U UPS 3 kVA,rack,ups,2,1800,,40,0,0,ups,,,,,8,,,52,
+default,ups-3u-6k,3U UPS 6 kVA,rack,ups,3,3400,,60,0,0,ups,,,,,10,,,99,
+default,ups-6u-10k,6U UPS 10 kVA,rack,ups,6,6200,,90,0,0,ups,,,,,15,,,181,
+default,pdu-0u-30a,Zero-U PDU 30A,rack,pdu,0,480,,10,0,0,,,,,NEMA L6-30,,,,14,
+default,pdu-1u-mtr,1U Metered PDU,rack,pdu,1,720,,15,0,0,,,,,NEMA L6-30,,,,21,
+default,cblmgr-1u-finger,1U Finger Duct,rack,cablemgmt,1,45,,0,0,0,cablemgmt,,,,,,,,1,
+default,cblmgr-2u-brush,2U Brush Panel,rack,cablemgmt,2,75,,0,0,0,cablemgmt,,,,,,,,2,
+default,cblmgr-1u-horiz,1U Horizontal Cable Manager,rack,cablemgmt,1,55,,0,0,0,cablemgmt,,,,,,,,2,
+default,cblmgr-0u-vert,0U Vertical Cable Manager,rack,cablemgmt,0,95,,0,0,0,cablemgmt|vertical,,,,,,,,3,
+default,cool-floor-perf25,Perforated Floor Tile (25% open),floor,cooling,0,350,10,0,0,0,cooling,,,,,,,,250,65
+default,cool-floor-perf56,Perforated Floor Tile (56% open),floor,cooling,0,600,18,0,0,0,cooling,,,,,,,,500,65
+default,cool-floor-grate,High-Flow Floor Grate,floor,cooling,0,900,26,0,0,0,cooling,,,,,,,,900,65
+default,cool-floor-fan,Active Fan Floor Tile,floor,cooling,0,2800,82,180,0,0,cooling,,,,,,,,1500,64
+default,cool-oh-compact,Compact Ceiling Diffuser,overhead,cooling,0,1800,52,200,0,0,cooling,,,,,,,,400,65
+default,cool-oh-std,Standard Ceiling Diffuser,overhead,cooling,0,3000,88,300,0,0,cooling,,,,,,,,600,65
+default,cool-oh-hicap,High-Capacity Ceiling Diffuser,overhead,cooling,0,4800,140,450,0,0,cooling,,,,,,,,1000,64
+default,cool-oh-inrow,In-Row Overhead Cooler,overhead,cooling,0,8500,248,700,0,0,cooling,,,,,,,,1600,62
+default,isp-10g,10G ISP,rack|connections,isp,0,1200,,30,1.00E+10,1.00E+10,network|isp,,,,,,,,35,
+default,isp-40g,40G ISP,rack|connections,isp,0,3500,,60,4.00E+10,4.00E+10,network|isp,,,,,,,,102,
+default,isp-100g,100G ISP,rack|connections,isp,0,7500,,90,1.00E+11,1.00E+11,network|isp,,,,,,,,219,
+default,isp-400g,400G ISP,rack|connections,isp,0,22000,,160,4.00E+11,4.00E+11,network|isp,,,,,,,,642,
+extended,dell-poweredge-r650,Dell PowerEdge R650,rack,server,1,7800,,480,2.50E+10,2.50E+10,compute|vm|db,28,,,,,Dell,R650,228,
+extended,dell-poweredge-r660,Dell PowerEdge R660,rack,server,1,9400,,560,2.50E+10,2.50E+10,compute|vm|db,36,,,,,Dell,R660,274,
+extended,hpe-proliant-dl360-gen11,HPE ProLiant DL360 Gen11,rack,server,1,8200,,500,2.50E+10,2.50E+10,compute|vm|db,32,,,,,HPE,DL360 Gen11,239,
+extended,lenovo-thinksystem-sr630-v3,Lenovo ThinkSystem SR630 V3,rack,server,1,7600,,520,2.50E+10,2.50E+10,compute|vm|db,30,,,,,Lenovo,SR630 V3,222,
+extended,supermicro-1029u-tn10rt,Supermicro SYS-1029U-TN10RT,rack,server,1,6400,,460,2.50E+10,2.50E+10,compute|vm,24,,,,,Supermicro,SYS-1029U-TN10RT,187,
+extended,dell-poweredge-r750,Dell PowerEdge R750,rack,server,2,11200,,740,2.50E+10,2.50E+10,compute|vm|db,64,,,,,Dell,R750,327,
+extended,hpe-proliant-dl380-gen11,HPE ProLiant DL380 Gen11,rack,server,2,11800,,760,2.50E+10,2.50E+10,compute|vm|db,64,,,,,HPE,DL380 Gen11,344,
+extended,dell-poweredge-r760xa,Dell PowerEdge R760xa (GPU-ready),rack,server,2,18400,,1200,1.00E+11,1.00E+11,compute|gpu|vm,32,2,,,,Dell,R760xa,537,
+extended,nvidia-dgx-h100,NVIDIA DGX H100,rack,gpu,8,380000,,10200,4.00E+11,4.00E+11,gpu|compute,,8,,,,NVIDIA,DGX H100,11083,
+extended,supermicro-821ge-tnhr,Supermicro SYS-821GE-TNHR (HGX H100),rack,gpu,8,340000,,10500,4.00E+11,4.00E+11,gpu|compute,,8,,,,Supermicro,SYS-821GE-TNHR,9917,
+extended,hpe-apollo-6500-gen10p,HPE Apollo 6500 Gen10 Plus (8x A100),rack,gpu,4,165000,,6500,1.00E+11,1.00E+11,gpu|compute,,8,,,,HPE,Apollo 6500 Gen10 Plus,4812,
+extended,dell-xe9680,Dell PowerEdge XE9680 (8x H100),rack,gpu,6,360000,,10100,4.00E+11,4.00E+11,gpu|compute,,8,,,,Dell,XE9680,10500,
+extended,cisco-c9300-48p,Cisco Catalyst 9300-48P,rack,switch,1,8600,,225,4.80E+10,4.80E+10,network|switch,,,,,,Cisco,Catalyst 9300-48P,251,
+extended,cisco-n9k-c93180yc-fx3,Cisco Nexus 93180YC-FX3,rack,switch,1,24000,,380,4.80E+11,4.80E+11,network|switch,,,,,,Cisco,Nexus 93180YC-FX3,700,
+extended,arista-7050sx3-48yc12,Arista 7050SX3-48YC12,rack,switch,1,22000,,360,4.80E+11,4.80E+11,network|switch,,,,,,Arista,7050SX3-48YC12,642,
+extended,juniper-qfx5120-48y,Juniper QFX5120-48Y,rack,switch,1,23500,,370,4.80E+11,4.80E+11,network|switch,,,,,,Juniper,QFX5120-48Y,685,
+extended,arista-7060cx-32s,Arista 7060CX-32S (32x100G),rack,switch,1,38000,,480,3.20E+12,3.20E+12,network|switch,,,,,,Arista,7060CX-32S,1108,
+extended,netapp-aff-c250,NetApp AFF C250 (all-flash),rack,nas,2,48000,,520,4.00E+10,4.00E+10,nas,,,100,,,NetApp,AFF C250,1400,
+extended,pure-flasharray-x20-r3,Pure Storage FlashArray //X20 R3,rack,nas,3,120000,,780,4.00E+10,4.00E+10,nas,,,88,,,Pure Storage,FlashArray //X20 R3,3500,
+extended,dell-powerstore-500t,Dell PowerStore 500T,rack,nas,2,42000,,600,4.00E+10,4.00E+10,nas,,,48,,,Dell,PowerStore 500T,1225,
+extended,qnap-ts-h2490fu,QNAP TS-h2490FU (24-bay U.2 NVMe),rack,nas,2,14500,,420,2.50E+10,2.50E+10,nas,,,96,,,QNAP,TS-h2490FU,423,
+extended,apc-smart-ups-x-3000,APC Smart-UPS X 3000VA,rack,ups,2,2100,,42,0,0,ups,,,,,9,APC,Smart-UPS X SMX3000RMLV2U,61,
+extended,eaton-9px-3000,Eaton 9PX 3000VA,rack,ups,2,2400,,45,0,0,ups,,,,,10,Eaton,9PX3000RT2U,70,
+extended,apc-symmetra-lx-16k,APC Symmetra LX 16kVA,rack,ups,12,18500,,240,0,0,ups,,,,,14,APC,Symmetra LX 16kVA,540,
+extended,eaton-9px-11k,Eaton 9PX 11kVA,rack,ups,6,11800,,130,0,0,ups,,,,,12,Eaton,9PX11K,344,
+extended,apc-ap8959,APC AP8959 (0U Switched 30A 208V),rack,pdu,0,1450,,16,0,0,,,,,NEMA L6-30P,,APC,AP8959,42,
+extended,raritan-px3-5470v,Raritan PX3-5470V (Intelligent 30A 208V),rack,pdu,0,1600,,18,0,0,,,,,NEMA L6-30P,,Raritan,PX3-5470V,47,
+extended,eaton-epdu-mi-iec,Eaton ePDU MI (Managed IEC 60309),rack,pdu,0,1380,,16,0,0,,,,,IEC 60309 32A,,Eaton,ePDU EMA112-10,40,
+extended,apc-ap8941-1u,APC AP8941 (1U Metered 20A 120V),rack,pdu,1,680,,8,0,0,,,,,NEMA 5-20P,,APC,AP8941,20,

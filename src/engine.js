@@ -112,6 +112,9 @@
       bwUp += s.bwUpBps; bwDn += s.bwDownBps;
       vm   += s.vmCapacity; gpu += s.gpuCount; storage += s.storageTB;
       cost += s.cost; rentMo += s.rentMo || 0; devices += s.deviceCount;
+      // E12: the rack FRAME itself is priced - bought adds to capex, leased to opex.
+      if (r.rent) rentMo += (r.rentUsdMo || 0);
+      else        cost   += (r.cost || 0);
       for (var k in s.abilities) {
         abilities[k] = (abilities[k] || 0) + s.abilities[k];
       }

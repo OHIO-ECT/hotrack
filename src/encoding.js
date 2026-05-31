@@ -31,6 +31,10 @@
     if (r.label) out.label = r.label;
     if (r.description) out.dsc = r.description;
     if (r.color) out.c = r.color;
+    // E12: rack-frame pricing (default-elided against the catalog default).
+    if (r.cost != null && r.cost !== D.rackCost) out.cost = r.cost;
+    if (r.rentUsdMo != null && r.rentUsdMo !== D.rackRentUsdMo) out.rmo = r.rentUsdMo;
+    if (r.rent) out.rent = 1;
     if (r.portIn)  out.pi = [r.portIn[0],  r.portIn[1]];    // N4: moved ports
     if (r.portOut) out.po = [r.portOut[0], r.portOut[1]];
     var slots = [];
@@ -213,6 +217,10 @@
       orientation: r.o || 'N',
       rackUnits: rackUnits,
       maxWatts: (r.mw != null) ? r.mw : D.maxWatts,
+      // E12: rack-frame pricing (catalog default when elided).
+      cost: (r.cost != null) ? r.cost : D.rackCost,
+      rentUsdMo: (r.rmo != null) ? r.rmo : D.rackRentUsdMo,
+      rent: !!r.rent,
       portIn:  (r.pi && r.pi.length === 2) ? [+r.pi[0], +r.pi[1]] : null,
       portOut: (r.po && r.po.length === 2) ? [+r.po[0], +r.po[1]] : null,
       slots: slots

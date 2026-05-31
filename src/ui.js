@@ -30,7 +30,8 @@
     paletteQueue: [],    // UI6: shift-click queue [{cid, entry}, …]
     findingFilters: {},  // A1: { code: true } means "hide this code in the Issues list"
     connTool: null,      // N1: 'uplink' when the + Uplink placement tool is armed
-    placeEntry: null     // catalog id of the cooling/uplink variant armed for stamping
+    placeEntry: null,    // catalog id of the cooling/uplink variant armed for stamping
+    viewOnly: false      // U1: faculty read-only viewer - palette hidden, drag/edit blocked
   };
 
   var MIN_CELL_PX = 12;
@@ -236,6 +237,7 @@
       '<section id="hr-top" class="hr-pane hr-pane-top" aria-label="Room overhead view">' +
         '<div id="hr-top-toolbar" class="hr-toolbar">' +
           '<div class="hr-toolbar-actions">' +
+            '<span class="hr-vo-badge" aria-hidden="true">👁 View-Only</span>' +
             '<button data-act="add-rack">+ Rack</button>' +
             '<button data-act="rotate-rack" title="R">Rotate</button>' +
             '<button data-act="remove-rack">Remove</button>' +
@@ -338,6 +340,10 @@
       var b = ev.target.closest('[data-act]');
       if (!b) return;
       var act = b.dataset.act;
+      // U1: read-only viewer - the build-mutating toolbar tools are inert
+      // (and hidden via CSS); zoom/fit + notes stay live.
+      if (ui.viewOnly && (act === 'add-rack' || act === 'rotate-rack' || act === 'remove-rack' ||
+          act === 'add-uplink-tool' || act === 'add-diffuser' || act === 'add-floor')) return;
       if (act === 'add-rack') { ui.armed = (ui.armed === 'add-rack') ? null : 'add-rack'; ui.connTool = null; renderArmed(); return; }
       if (act === 'add-diffuser') { ui.armed = (ui.armed === 'add-diffuser') ? null : 'add-diffuser'; renderArmed(); renderPalette(); return; }
       if (act === 'add-floor')    { ui.armed = (ui.armed === 'add-floor')    ? null : 'add-floor';    renderArmed(); renderPalette(); return; }
@@ -589,6 +595,8 @@
       // skip if user is typing in a form
       var t = ev.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+      // U1: read-only viewer - rotate/delete keys are inert (Escape still works).
+      if (ui.viewOnly && (ev.key === 'r' || ev.key === 'R' || ev.key === 'Delete' || ev.key === 'Backspace')) return;
       if (ev.key === 'r' || ev.key === 'R') { rotateSelectedRack(); return; }
       if (ev.key === 'Delete' || ev.key === 'Backspace') {
         // N1: in the Connections layer, Delete removes the selected link.
@@ -904,17 +912,18 @@
       try { els.roomView.releasePointerCapture(pan.id); } catch (e) {}
       pan = null;
       els.roomView.classList.remove('hr-room-panning');
-      // Right-click without movement = context menu. On a rack tile,
-      // show the full rack menu (Copy / Paste / Rotate / Delete). On
-      // an empty tile with a non-empty clipboard, show Paste only.
+      // Right-click without movement = context menu. On a rack tile, show
+      // the full rack menu (Copy / Paste / Rotate / Delete). On an empty tile,
+      // show Add Rack (+ Paste Here when the clipboard holds a rack). Both are
+      // build edits, so the menu is suppressed in the read-only viewer ([[U1]]).
       if (!wasMoved && button === 2 && currentLayer() === 'rack') {
         var underEl = document.elementFromPoint(clientX, clientY);
         var rackEl = underEl && underEl.closest('.hr-rack-tile');
         if (rackEl) {
           showRackContextMenu(clientX, clientY, rackEl.dataset.rackId);
-        } else if (rackClipboard) {
+        } else if (!ui.viewOnly) {
           var cell = pointToCell(clientX, clientY);
-          if (cell && !deps.room.cellOccupied(state, cell.x, cell.y)) {
+          if (cell && deps.room.inBounds(state, cell.x, cell.y) && !deps.room.cellOccupied(state, cell.x, cell.y)) {
             showEmptyContextMenu(clientX, clientY, cell);
           }
         }
@@ -983,14 +992,16 @@
     ctxMenuEl = menu;
   }
 
-  // Right-click on an empty cell with a non-empty clipboard pops this
-  // smaller menu so faculty can paste into exactly the tile they
-  // pointed at.
+  // Right-click on an empty cell pops this menu: Add Rack drops a fresh rack
+  // on exactly the tile pointed at; Paste Here (enabled only with a rack on
+  // the clipboard) pastes a copy there.
   function showEmptyContextMenu(x, y, cell) {
     closeRackContextMenu();
     var menu = document.createElement('div');
     menu.className = 'hr-ctx-menu';
-    menu.innerHTML = '<button data-ctx="paste-here">Paste Here</button>';
+    menu.innerHTML =
+      '<button data-ctx="add-rack-here">Add Rack</button>' +
+      '<button data-ctx="paste-here"' + (rackClipboard ? '' : ' disabled') + '>Paste Here</button>';
     document.body.appendChild(menu);
     var vw = window.innerWidth, vh = window.innerHeight;
     var mw = menu.offsetWidth, mh = menu.offsetHeight;
@@ -998,8 +1009,12 @@
     menu.style.top  = Math.max(0, Math.min(vh - mh - 4, y)) + 'px';
     menu.addEventListener('click', function (cev) {
       var b = cev.target.closest('[data-ctx]');
-      if (!b) return;
-      if (b.dataset.ctx === 'paste-here' && rackClipboard) {
+      if (!b || b.disabled) return;
+      if (b.dataset.ctx === 'add-rack-here') {
+        var res = deps.room.addRack(state, [cell.x, cell.y], 'N');
+        if (res.ok) { select({ kind: 'rack', rackId: res.rack.id }); renderRoom(); renderRack(); mutated(); }
+        else toast(res.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.');
+      } else if (b.dataset.ctx === 'paste-here' && rackClipboard) {
         pasteRackAt(cell);
         mutated();
       }
@@ -1591,6 +1606,7 @@
     var pool = [];
     for (var i = 0; i < cat.length; i++) {
       var e = cat[i];
+      if (e.category === 'rack') continue;   // racks are placed via + Rack / right-click, not the palette
       if (locked && locked.indexOf(e.category) < 0) continue;
       var eLayers = (e.layers && e.layers.length) ? e.layers : ['rack'];
       if (eLayers.indexOf(layer) < 0) continue;
@@ -3280,8 +3296,7 @@
         '<label class="hr-field"><b>Generator (kW)</b><input type="number" min="0" step="5" data-edit-floor="genKw" value="' + (gen.capKw || 0) + '" title="Standby generator capacity; 0 = none."></label>' +
         '<label class="hr-field"><b>Generator transfer (s)</b><input type="number" min="0" max="600" step="1" data-edit-floor="genTs" value="' + ((gen.transferSec != null) ? gen.transferSec : 10) + '" title="Seconds to come online after a cut; the UPS must bridge this gap."></label>' +
         '<p class="hr-note-dim">Baseline cooling cost: $' + Math.round(deps.engine.baseCoolCost(st)).toLocaleString() +
-          (st.scenario ? '. Scenario-locked fields are read-only.' : '.') +
-          ' Use <b>+ Rack</b> to add a rack, then click one to edit its devices.</p>' +
+          (st.scenario ? '. Scenario-locked fields are read-only.' : '.') + '</p>' +
       '</div>';
     els.rackElev.querySelectorAll('[data-edit-floor]').forEach(function (inp) {
       inp.addEventListener('change', function () {
@@ -4244,8 +4259,6 @@
         if (e.category !== 'ups') {
           html += '<label class="hr-field">Network Gbps <input type="number" min="0" step="1" data-edit-dev="netGbps" value="' + ((e.bwUpBps || 0) / 1e9) + '"' + dis + '></label>';
         }
-        html += '<p class="hr-muted">' + (locked ? 'Unlock to edit. ' : '') +
-                'Use Edit Properties for U-height, vendor, and abilities.</p>';
       }
     } else if (ui.selection.kind === 'racks') {
       html += multiRackSummaryHtml(ui.selection.ids);
@@ -4303,6 +4316,10 @@
         } else if (up.hasCritical) {
           rackPairs.push(['UPS', '<span class="hr-isp-over">none</span>']);
         }
+        // E12: the rack frame's own acquisition (Buy = capex / Lease = opex).
+        rackPairs.push(['Acq', r2.rent
+          ? ('Lease - $' + Math.round(r2.rentUsdMo || 0).toLocaleString() + '/mo')
+          : ('Buy - $' + (r2.cost || 0).toLocaleString())]);
         html += '<div class="hr-kv-pairs">';
         for (var ri = 0; ri < rackPairs.length; ri++) {
           html += '<span class="hr-kv-pair"><b>' + rackPairs[ri][0] + '</b> ' + rackPairs[ri][1] + '</span>';
@@ -4312,6 +4329,16 @@
         html += '<label class="hr-field">Label <input data-edit-rack="label" value="' + esc(r2.label || label) + '"></label>';
         html += '<label class="hr-field">Rack U <input type="number" min="6" max="60" data-edit-rack="rackUnits" value="' + r2.rackUnits + '"></label>';
         html += '<label class="hr-field">Max W <input type="number" min="500" step="100" data-edit-rack="maxWatts" value="' + r2.maxWatts + '"></label>';
+        // E12: rack-frame acquisition (Buy / Lease) + its purchase + lease price.
+        html += '<div class="hr-field hr-field-row">' +
+                  '<span class="hr-field-label">Acquisition</span>' +
+                  '<div class="hr-acq-toggle">' +
+                    '<button type="button" class="hr-acq-btn' + (r2.rent ? '' : ' hr-on') + '" data-act-det="acq-buy-rack">Buy</button>' +
+                    '<button type="button" class="hr-acq-btn' + (r2.rent ? ' hr-on' : '') + '" data-act-det="acq-lease-rack">Lease</button>' +
+                  '</div>' +
+                '</div>';
+        html += '<label class="hr-field' + (r2.rent ? ' hr-field-dim' : '') + '">Purchase $ <input type="number" min="0" step="100" data-edit-rack="cost" value="' + (r2.cost || 0) + '" title="One-time rack-frame purchase price (capex)."></label>';
+        html += '<label class="hr-field' + (r2.rent ? '' : ' hr-field-dim') + '">Rental $/mo <input type="number" min="0" step="5" data-edit-rack="rentUsdMo" value="' + (r2.rentUsdMo || 0) + '" title="Monthly rack-frame lease (opex)."></label>';
         html += '<div class="hr-field hr-field-row">' +
                   '<span class="hr-field-label">Color</span>' +
                   '<div class="hr-rack-swatches">' + renderColorSwatches(r2.color) + '</div>' +
@@ -4335,14 +4362,12 @@
         html += '<div class="hr-kv-pairs">';
         for (var cpi = 0; cpi < cp.length; cpi++) html += '<span class="hr-kv-pair"><b>' + cp[cpi][0] + '</b> ' + cp[cpi][1] + '</span>';
         html += '</div>';
-        html += '<p class="hr-muted">Edit this source in the right pane.</p>';
       }
     } else if (ui.selection.kind === 'uplink') {
       var udu = deps.room.findUplink(state, ui.selection.upId);
       if (udu) {
         html += '<h3 class="hr-h">' + esc(uplinkLabel(udu.id)) + ' (ISP)</h3>';
         html += connListHtml(udu.id, uplinkLabel(udu.id));
-        html += '<p class="hr-muted">Edit Max Gbps / intra-rack % / cost / watts in the right pane.</p>';
       }
     } else if (ui.selection.kind === 'link') {
       html += '<h3 class="hr-h">Link</h3>' + linkInfoHtml(ui.selection.from, ui.selection.to);
@@ -4462,9 +4487,18 @@
         renderRack(); renderDetails(); renderRoom(); mutated();
       });
     });
+    var VIEW_ONLY_BLOCKED = {
+      'rotate-rack': 1, 'remove-rack': 1, 'rotate-racks': 1, 'remove-racks': 1,
+      'remove-device': 1, 'lock-device': 1, 'acq-buy': 1, 'acq-lease': 1,
+      'acq-buy-rack': 1, 'acq-lease-rack': 1,
+      'edit-device-properties': 1, 'rack-desc-edit': 1, 'rack-color-clear': 1
+    };
     els.details.querySelectorAll('[data-act-det]').forEach(function (b) {
       b.addEventListener('click', function () {
         var a = b.dataset.actDet;
+        // U1: read-only viewer - build-mutating detail actions are inert
+        // (and hidden via CSS); 3D View / TCO Report / Notes / filters stay live.
+        if (ui.viewOnly && VIEW_ONLY_BLOCKED[a]) return;
         if (a === 'remove-device') {
           if (ui.selection.kind !== 'device') return;
           var res = deps.room.removeDevice(state, ui.selection.rackId, ui.selection.uStart);
@@ -4481,6 +4515,11 @@
           if (ui.selection.kind !== 'device') return;
           deps.room.setDeviceAcq(state, ui.selection.rackId, ui.selection.uStart, a === 'acq-lease');
           renderRack(); renderDetails(); mutated();   // re-render: capex/opex shifts, field highlight flips
+        }
+        if (a === 'acq-buy-rack' || a === 'acq-lease-rack') {
+          if (ui.selection.kind !== 'rack') return;
+          deps.room.setRackAcq(state, ui.selection.rackId, a === 'acq-lease-rack');
+          renderRack(); renderDetails(); mutated();
         }
         if (a === 'edit-device-properties') {
           if (ui.selection.kind !== 'device') return;
@@ -4539,6 +4578,8 @@
         else if (key === 'maxWatts')  patch.maxWatts  = parseInt(input.value, 10) || 10000;
         else if (key === 'description') patch.description = input.value;
         else if (key === 'color') patch.color = input.value;
+        else if (key === 'cost') patch.cost = Math.max(0, parseInt(input.value, 10) || 0);          // E12: rack purchase
+        else if (key === 'rentUsdMo') patch.rentUsdMo = Math.max(0, parseInt(input.value, 10) || 0); // E12: rack lease
         deps.room.editRack(state, ui.selection.rackId, patch);
         renderRacks(); renderRack(); renderDetails(); mutated();
       });
@@ -4598,6 +4639,23 @@
     renderRacks(); renderRack(); renderDetails();
     renderCoolSources(); renderConnections();   // refresh selected-symbol highlights
   }
+
+  // U1: enter/leave the faculty read-only viewer. Hides the palette + toolbar
+  // edit affordances (via the `hr-view-only` root class), clears any armed
+  // placement/drag, mirrors the flag into room.js so its mutators no-op, and
+  // re-renders so the edit panes collapse to read-only. Transient (per-session
+  // / per-URL): not persisted, so a plain reload exits unless the ?view URL
+  // param re-applies it.
+  function setViewOnly(on) {
+    ui.viewOnly = !!on;
+    if (deps && deps.room && deps.room.setViewOnly) deps.room.setViewOnly(ui.viewOnly);
+    if (els.app) els.app.classList.toggle('hr-view-only', ui.viewOnly);
+    if (ui.viewOnly) { ui.armed = null; ui.connTool = null; ui.placeEntry = null; ui.drag = null; }
+    var pill = document.querySelector('[data-role="hr-viewonly-state"]');
+    if (pill) { pill.textContent = ui.viewOnly ? 'On' : 'Off'; pill.classList.toggle('is-off', !ui.viewOnly); }
+    if (els.app) renderAll();
+  }
+  function isViewOnly() { return ui.viewOnly; }
 
   function rotateSelectedRack() {
     if (ui.selection.kind === 'racks') { rotateSelectedRacks(); return; }
@@ -4750,6 +4808,7 @@
   }
 
   function startRackDrag(rackId, ev) {
+    if (ui.viewOnly) return;                  // U1: read-only - click selects, never drags
     var r = deps.room.findRack(state, rackId);
     if (!r) return;
     // When the grabbed rack is part of a multi-selection, carry the whole
@@ -5310,6 +5369,8 @@
     scheduleRecompute: scheduleRecompute,
     toast: toast,
     armPlace: armPlace,
-    cycleCoolMode: cycleCoolMode
+    cycleCoolMode: cycleCoolMode,
+    setViewOnly: setViewOnly,
+    isViewOnly: isViewOnly
   };
 })(window.Hotrack = window.Hotrack || {});
