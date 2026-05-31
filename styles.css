@@ -728,6 +728,39 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   gap: 3px;
 }
 .hr-toolbar-actions button { padding: 1px 8px; font-size: 0.82rem; }
+/* UI24: a greyed, non-interactive menu row (the Undo / Redo flyout rows when
+   that action isn't available - nothing to undo yet, or the read-only viewer).
+   Spelled out per theme so the data-theme=dark `a` colour rule doesn't win on
+   specificity (the same gotcha the danger row documents). */
+.ect-nav-menu a.hr-menu-disabled,
+html[data-theme="dark"] .ect-nav-menu a.hr-menu-disabled {
+  color: var(--hr-ink-muted);
+  opacity: 0.5;
+  cursor: default;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .ect-nav-menu a.hr-menu-disabled { color: var(--hr-ink-muted); }
+}
+.ect-nav-menu a.hr-menu-disabled:hover { background: transparent; }
+/* UI24: Undo/Redo flyout rows carry a right-aligned keybinding hint (label
+   left, key pill right) - same row layout as the Settings toggle rows. */
+.ect-nav-menu #hr-editsub a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hr-menu-key {
+  font-size: 0.72em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  color: var(--hr-ink-muted);
+  padding: 1px 7px;
+  border: 1px solid var(--hr-line);
+  border-radius: 4px;
+  white-space: nowrap;
+}
 /* Details-pane heading row: the selection name on the left, action
    buttons (Rotate/Remove/Lock/Edit/Notes/...) on the right of the
    same line. Used for the Data Center Floor pane, the rack pane,
@@ -862,6 +895,11 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 
 /* E5: TCO readout token + details-pane report button. */
 .hr-tco-token { color: #2e9e57; font-weight: 600; }
+/* E15: PUE (Power Usage Effectiveness) readout token. ok = efficient (green),
+   base = fair (marigold), bad = cooling overhead dominates (red). */
+.hr-pue-ok  { color: #2e9e57; font-weight: 600; }
+.hr-pue     { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
+.hr-pue-bad { color: var(--hr-bad, #c0392b); font-weight: 700; }
 .hr-tco-report-btn {
   margin-top: 8px; padding: 4px 10px; border: 1px solid var(--hr-line);
   background: var(--hr-surface); color: inherit; border-radius: 4px; cursor: pointer; font-size: 0.85rem;

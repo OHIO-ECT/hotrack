@@ -167,32 +167,62 @@
     undoStack.push(snapshotState());
     if (undoStack.length > UNDO_DEPTH + 1) undoStack.shift();
     redoStack.length = 0;                            // any fresh mutation invalidates the redo branch
+    refreshUndoButtons();
   }
 
   function resetUndo() {
     undoStack.length = 0;
     redoStack.length = 0;
     undoStack.push(snapshotState());                 // seed: top-of-stack always mirrors current state
+    refreshUndoButtons();
   }
 
   function undo() {
+    if (ui.viewOnly) return false;                   // U1: the read-only viewer never mutates the build
     if (ui.drag) return false;                       // never yank state out from under an in-flight drag
     if (undoStack.length < 2) return false;          // only the seed left - nothing to undo
     redoStack.push(undoStack.pop());                 // current state becomes the redo target
     applyState(snapshotOf(undoStack[undoStack.length - 1]));
+    refreshUndoButtons();
+    toast('Undo');
     return true;
   }
 
   function redo() {
+    if (ui.viewOnly) return false;                   // U1: the read-only viewer never mutates the build
     if (ui.drag) return false;
     if (!redoStack.length) return false;
     var target = redoStack.pop();
     undoStack.push(target);
     applyState(snapshotOf(target));                  // clone so further mutations don't alias the stack
+    refreshUndoButtons();
+    toast('Redo');
     return true;
   }
 
   function snapshotOf(s) { return JSON.parse(JSON.stringify(s)); }
+
+  // UI24: history availability for the menu's Undo/Redo flyout rows. Undo is
+  // live once there's more than the seed snapshot; redo once something has been
+  // undone (both blocked in the [[U1]] read-only viewer). The rows live in the
+  // hamburger menu (menu.js), which calls these on open to grey out a
+  // not-yet-available action; keyboard Ctrl+Z / Ctrl+Y drive the same
+  // undo()/redo(). Called from every stack-mutating op so the next menu open
+  // reflects the latest state without a render dependency.
+  function canUndo() { return !ui.viewOnly && undoStack.length >= 2; }
+  function canRedo() { return !ui.viewOnly && redoStack.length > 0; }
+  function refreshUndoButtons() {
+    // The Undo/Redo rows only exist while the menu is built; toggle a disabled
+    // class + aria-disabled (an <a> has no `disabled` property) when present.
+    syncMenuRow('[data-act="undo"]', canUndo());
+    syncMenuRow('[data-act="redo"]', canRedo());
+  }
+  function syncMenuRow(sel, enabled) {
+    var el = document.querySelector(sel);
+    if (!el) return;
+    el.classList.toggle('hr-menu-disabled', !enabled);
+    el.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  }
 
   // ── skeleton ──────────────────────────────────────────────────────────
 
@@ -2805,6 +2835,22 @@
     // shown; F / C.
     var temp = deps.engine.estimateRoomTemp(state, state);
     line2.push('~' + Math.round(temp.f) + '°F / ' + Math.round(temp.c) + '°C');
+    // E15: Power Usage Effectiveness = total facility power / IT power. Shown
+    // only with an IT load to measure; green < 1.5 (efficient), marigold
+    // 1.5-2.0 (fair), red >= 2.0 (cooling overhead dominates). Over-cooling
+    // (piling on diffuser fans the load doesn't need) raises it like under-
+    // cooling does - the teaching point that cooling is not free.
+    var pueInfo = deps.engine.pue(state, state);
+    if (pueInfo.itW > 0 && pueInfo.pue > 0) {
+      var pv = pueInfo.pue;
+      var pueCls = pv < 1.5 ? 'hr-pue-ok' : (pv < 2.0 ? 'hr-pue' : 'hr-pue-bad');
+      var pueTip = 'Power Usage Effectiveness = total facility power / IT power ' +
+        '(1.00 = no overhead; lower is better). IT ' + Math.round(pueInfo.itW) +
+        ' W + cooling ' + Math.round(pueInfo.coolingW) + ' W (chiller ' +
+        Math.round(pueInfo.chillerW) + ' W at COP ' + pueInfo.cop + ' + fans ' +
+        Math.round(pueInfo.fanW) + ' W). Over-cooling raises PUE just like under-cooling.';
+      line2.push('<span class="' + pueCls + '" title="' + pueTip + '">PUE ' + pv.toFixed(2) + '</span>');
+    }
     var classes = '';
     if (s.powerHeadroom < 0 || s.coolingHeadroom < 0) classes = ' hr-readout-bad';
     els.roomReadout.className = 'hr-readout' + classes;
@@ -4653,6 +4699,7 @@
     if (ui.viewOnly) { ui.armed = null; ui.connTool = null; ui.placeEntry = null; ui.drag = null; }
     var pill = document.querySelector('[data-role="hr-viewonly-state"]');
     if (pill) { pill.textContent = ui.viewOnly ? 'On' : 'Off'; pill.classList.toggle('is-off', !ui.viewOnly); }
+    refreshUndoButtons();        // UI24: grey the menu Undo/Redo rows in the read-only viewer
     if (els.app) renderAll();
   }
   function isViewOnly() { return ui.viewOnly; }
@@ -5371,6 +5418,11 @@
     armPlace: armPlace,
     cycleCoolMode: cycleCoolMode,
     setViewOnly: setViewOnly,
-    isViewOnly: isViewOnly
+    isViewOnly: isViewOnly,
+    undo: undo,                  // UI24: driven by the menu Undo/Redo flyout + Ctrl+Z
+    redo: redo,
+    canUndo: canUndo,            // menu.js greys the rows when these are false
+    canRedo: canRedo,
+    refreshUndoButtons: refreshUndoButtons
   };
 })(window.Hotrack = window.Hotrack || {});

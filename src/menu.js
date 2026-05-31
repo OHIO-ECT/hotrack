@@ -397,6 +397,17 @@
           '<a href="#" class="hr-menu-danger" data-act="clear-local">Clear All Local Data</a>' +
         '</div>' +
       '</div>' +
+      '<div class="hr-menu-flyout-host">' +
+        '<a href="#" data-act="editmenu">Undo/Redo ▸</a>' +
+        '<div id="hr-editsub" class="hr-flyout" role="menu">' +
+          '<a href="#" data-act="undo" title="Undo (Ctrl+Z)">' +
+            '<span>Undo</span><span class="hr-menu-key">Ctrl+Z</span>' +
+          '</a>' +
+          '<a href="#" data-act="redo" title="Redo (Ctrl+Y)">' +
+            '<span>Redo</span><span class="hr-menu-key">Ctrl+Y</span>' +
+          '</a>' +
+        '</div>' +
+      '</div>' +
       '<a href="#" data-act="getting-started">Getting Started</a>' +
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="moremenu">More ▸</a>' +
@@ -509,7 +520,7 @@
   }
 
   function closeOtherFlyouts(keepId) {
-    var ids = ['hr-scenariosgroup', 'hr-settingssub', 'hr-moresub'];
+    var ids = ['hr-editsub', 'hr-scenariosgroup', 'hr-settingssub', 'hr-moresub'];
     for (var i = 0; i < ids.length; i++) {
       if (ids[i] === keepId) continue;
       var el = $(ids[i]);
@@ -1488,6 +1499,28 @@
         catSub.classList.add('open');
         if (target) target.setAttribute('aria-expanded', 'true');
       }
+      return;
+    }
+    if (act === 'editmenu') {
+      // UI24: Undo / Redo flyout. Refresh the rows' enabled state on open so a
+      // not-yet-available action shows greyed (ui.refreshUndoButtons toggles
+      // .hr-menu-disabled + aria-disabled on the [data-act=undo|redo] rows).
+      var esub = $('hr-editsub');
+      esub.classList.toggle('open');
+      if (esub.classList.contains('open') && NS.ui.refreshUndoButtons) NS.ui.refreshUndoButtons();
+      closeOtherFlyouts('hr-editsub');
+      return;
+    }
+    if (act === 'undo') {
+      if (NS.ui.canUndo && !NS.ui.canUndo()) return;   // greyed row - ignore
+      NS.ui.undo();
+      if (NS.ui.refreshUndoButtons) NS.ui.refreshUndoButtons();
+      return;
+    }
+    if (act === 'redo') {
+      if (NS.ui.canRedo && !NS.ui.canRedo()) return;
+      NS.ui.redo();
+      if (NS.ui.refreshUndoButtons) NS.ui.refreshUndoButtons();
       return;
     }
     if (act === 'settingsmenu') {

@@ -72,7 +72,7 @@ Full docs live in [`docs/`](docs/index.html):
   know before touching the code (invariants, UX decisions, theme
   specificity gotcha, verification harness).
 - [`TODO.md`](TODO.md) - ranked feature backlog (Remaining / Deferred /
-  Done). 26 done · 16 remaining · 3 deferred.
+  Done). 28 done · 16 remaining · 3 deferred.
 - [`files/catalog.csv`](files/catalog.csv) - canonical equipment
   catalog. Fetched at boot under HTTP. Edit in Excel or any text editor.
 

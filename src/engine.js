@@ -760,6 +760,34 @@
     };
   }
 
+  // E15: Power Usage Effectiveness - the canonical data-center efficiency KPI.
+  //   PUE = total facility power / IT power.
+  // IT power is the electrical draw of the compute/network gear (everything
+  // EXCEPT cooling). Total facility power adds the energy spent rejecting that
+  // gear's heat: the cooling COMPRESSOR (chiller/CRAC) plus the diffuser FANS.
+  // The compressor draw is modeled as heat-removed / COP - a coefficient of
+  // performance of ~3.5 means it takes 1 W of electricity to move 3.5 W of heat.
+  // PUE 1.0 is the unreachable ideal (no overhead); a tight modern hall runs
+  // ~1.2-1.4, an average room ~1.8-2.0, a poorly-cooled one 2.0+. The teaching
+  // point: cooling is not free, and OVER-cooling (piling on diffuser fans the
+  // load doesn't need) pushes PUE up just like under-cooling does.
+  var BTU_PER_W = 3.412;          // 1 watt of heat = 3.412 BTU/hr
+  var COOLING_COP = 3.5;          // chiller coefficient of performance (teaching value)
+  function pue(room, catalog) {
+    var s = summarizeRoom(room, catalog || room);
+    var fanW  = s.coolWatts || 0;                       // diffuser / CRAC fan electrical draw
+    var itW   = Math.max(0, (s.watts || 0) - fanW);     // everything that isn't cooling = IT load
+    var heatW = (s.btu || 0) / BTU_PER_W;               // equipment heat to reject (W-equivalent)
+    var chillerW = heatW / COOLING_COP;                 // compressor electrical to reject it
+    var coolingW = fanW + chillerW;
+    var totalW = itW + coolingW;
+    return {
+      pue: itW > 0 ? totalW / itW : 0,
+      itW: itW, coolingW: coolingW, fanW: fanW, chillerW: chillerW,
+      totalW: totalW, cop: COOLING_COP
+    };
+  }
+
   // Teaching estimate of average room temperature. Baseline is the
   // room's desired temp (what the baseline cooling is paid to hold);
   // the room rises 10°F for every 1.0 ratio of equipment heat to
@@ -942,6 +970,7 @@
     ispUsage: ispUsage,
     powerResilience: powerResilience,  // E4: generator + UPS power-cut posture
     tco: tco,                          // E5: capex + multi-year opex (cost of ownership)
+    pue: pue,                          // E15: Power Usage Effectiveness (cooling overhead)
     roomAreaSqFt: roomAreaSqFt,
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,
