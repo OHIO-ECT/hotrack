@@ -84,6 +84,32 @@
     try { localStorage.setItem(HN_KEY, hideNotesOn ? '1' : '0'); } catch (e) {}
   }
 
+  // ── Show KPIs (operational/derived readout tokens) ───────────────────
+  // The top-bar readout's KPI tokens - power $/mo, ISP $/mo, power-cut
+  // resilience, 3yr TCO, PUE - are OFF by default to keep the bar short;
+  // turning this on adds them back. Sticky like hideNotes: survives a
+  // Firefox ctrl+shift+r (NOT cleared by resetFFDefaults), removed only by
+  // "Clear All Local Data". The UI reads kpisEnabled() in renderTopReadout.
+  var KP_KEY = 'hotrack.showKpis';
+  var showKpisOn = false;
+  function kpisEnabled() { return showKpisOn; }
+  function applyShowKpis(on) {
+    showKpisOn = !!on;
+    var st = document.querySelector('[data-role="hr-showkpis-state"]');
+    if (st) { st.textContent = showKpisOn ? 'On' : 'Off'; st.classList.toggle('is-off', !showKpisOn); }
+    // Re-render the readout so tokens appear/disappear immediately.
+    if (NS.ui && NS.ui.refreshReadout) NS.ui.refreshReadout();
+  }
+  function initShowKpis() {
+    var v = null;
+    try { v = localStorage.getItem(KP_KEY); } catch (e) {}
+    applyShowKpis(v === '1');
+  }
+  function toggleShowKpis() {
+    applyShowKpis(!showKpisOn);
+    try { localStorage.setItem(KP_KEY, showKpisOn ? '1' : '0'); } catch (e) {}
+  }
+
   // ── Extended Catalog (vendor-specific entries) ───────────────────────
 
   var extendedOn = false;
@@ -389,6 +415,10 @@
           '<a href="#" data-act="hide-notes">' +
             '<span>Hide Notes</span>' +
             '<span class="hr-menu-state" data-role="hr-hidenotes-state">Off</span>' +
+          '</a>' +
+          '<a href="#" data-act="show-kpis" title="Add the operational KPI tokens (power $/mo, ISP $/mo, power-cut resilience, 3-year TCO, PUE) to the top-bar readout. Off keeps the bar short.">' +
+            '<span>Show KPIs</span>' +
+            '<span class="hr-menu-state is-off" data-role="hr-showkpis-state">Off</span>' +
           '</a>' +
           '<a href="#" data-act="view-only" title="Read-only mode for grading: drag/drop disabled, palette hidden, no edits. Add ?view to a share URL to open it read-only.">' +
             '<span>View-Only Mode</span>' +
@@ -1582,6 +1612,7 @@
     if (act === 'cycle-dark-mode') { cycleTheme(); return; }
     if (act === 'hivis') { toggleHiVis(); return; }
     if (act === 'hide-notes') { toggleHideNotes(); return; }
+    if (act === 'show-kpis')  { toggleShowKpis(); return; }
     if (act === 'view-only') { if (NS.ui && NS.ui.setViewOnly) NS.ui.setViewOnly(!NS.ui.isViewOnly()); return; }
     if (act === 'toggle-extended-cat') { toggleExtended(); return; }
     if (act === 'tco-report') { showTcoModal(); return; }              // E5
@@ -1615,11 +1646,13 @@
         localStorage.removeItem(HV_KEY);
         localStorage.removeItem(XC_KEY);
         localStorage.removeItem(HN_KEY);
+        localStorage.removeItem(KP_KEY);
         localStorage.removeItem('hotrack.palettePinned');
         localStorage.removeItem('hotrack.paletteW');
         localStorage.removeItem('hotrack.palFilter');
       } catch (e) {}
       applyHideNotes(false);   // reflect the cleared toggle in the open menu
+      applyShowKpis(false);    // KPIs default OFF
       menuOpen(false);
       NS.ui.toast('Cleared local preferences.');
       return;
@@ -1697,6 +1730,7 @@
     initHiVis();
     initExtended();
     initHideNotes();
+    initShowKpis();
     // Re-render the scenario flyout when files/scenarios.csv finishes
     // loading (HTTP only; file:// keeps the embedded fallback).
     if (NS.scenarios && NS.scenarios.onScenarioLoad) {
@@ -1764,6 +1798,7 @@
     showScenarioBuilder: showScenarioBuilder,
     closeScenarioBuilder: closeScenarioBuilder,
     showTcoModal: showTcoModal,          // E5: TCO report (also from the details-pane button)
+    kpisEnabled: kpisEnabled,            // top-bar "Show KPIs" pref (read by ui.renderTopReadout)
     init: init
   };
 })(window.Hotrack = window.Hotrack || {});

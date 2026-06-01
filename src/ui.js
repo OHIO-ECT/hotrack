@@ -2762,10 +2762,15 @@
     if (s.vmCapacity) line2.push(s.vmCapacity + ' VM');
     if (s.gpuCount)   line2.push(s.gpuCount + ' GPU');
     if (s.storageTB)  line2.push(s.storageTB + ' TB');
+    // "Show KPIs" (Settings, default OFF): the operational/derived tokens -
+    // power $/mo, ISP $/mo, power-cut resilience, 3yr TCO, PUE - only render
+    // when the pref is on, keeping the bar short by default. Core build facts
+    // (racks, cost, power, heat, VM/GPU/TB, temp) always show.
+    var kpisOn = !(NS.menu && NS.menu.kpisEnabled) || NS.menu.kpisEnabled();
     // E9: recurring electricity opex at a progressive rate (climbs - and
     // accelerates - as draw crosses tier breakpoints). Separate from the
     // capex cost token; tooltip shows the marginal rate + yearly figure.
-    if (s.powerCost && s.powerCost.usdPerMonth > 0) {
+    if (kpisOn && s.powerCost && s.powerCost.usdPerMonth > 0) {
       var pc = s.powerCost;
       line2.push('<span class="hr-power-cost" title="Electricity at a progressive rate - the marginal ' +
         '$' + pc.marginalUsdPerKwh.toFixed(2) + '/kWh climbs as you draw more power. ' +
@@ -2778,7 +2783,7 @@
     // is bursting past its committed cap (the pricey top band).
     var ispUse = (s.ispUsage && s.ispUsage.usdPerMonth) || 0;
     var ispTotal = (s.ispCostMo || 0) + ispUse;
-    if (ispTotal > 0) {
+    if (kpisOn && ispTotal > 0) {
       var ispOver = !!(s.ispUsage && s.ispUsage.overCap);
       var ispTip = 'ISP opex per month: $' + Math.round(s.ispCostMo || 0).toLocaleString() + ' flat fee + $' +
         Math.round(ispUse).toLocaleString() + ' usage (progressive transit - the $/Gbps climbs as a link is pushed harder' +
@@ -2791,7 +2796,7 @@
     // only (finite battery runtime), or off (no backup). Red when on UPS-only
     // with a problem (gen can't help / unprotected load) or fully unprotected.
     var rez = s.resilience;
-    if (rez && rez.tier !== 'none') {
+    if (kpisOn && rez && rez.tier !== 'none') {
       var rtxt, rcls, rtip;
       if (rez.tier === 'generator') {
         rtxt = '🔌 Generator'; rcls = 'hr-resil-ok';
@@ -2823,7 +2828,7 @@
     var tcoLeaseYr = (s.rentCostMo || 0) * 12;   // E12: leased equipment opex
     var tcoOpexYr = tcoPowerYr + tcoIspYr + tcoLeaseYr;
     var tco3 = tcoCapex + 3 * tcoOpexYr;
-    if (tco3 > 0) {
+    if (kpisOn && tco3 > 0) {
       var tcoTip = '3-year TCO: $' + Math.round(tco3).toLocaleString() + ' = capex $' +
         Math.round(tcoCapex).toLocaleString() + ' + 3 x annual opex $' + Math.round(tcoOpexYr).toLocaleString() +
         ' (power $' + Math.round(tcoPowerYr).toLocaleString() + ' + ISP $' + Math.round(tcoIspYr).toLocaleString() +
@@ -2841,7 +2846,7 @@
     // (piling on diffuser fans the load doesn't need) raises it like under-
     // cooling does - the teaching point that cooling is not free.
     var pueInfo = deps.engine.pue(state, state);
-    if (pueInfo.itW > 0 && pueInfo.pue > 0) {
+    if (kpisOn && pueInfo.itW > 0 && pueInfo.pue > 0) {
       var pv = pueInfo.pue;
       var pueCls = pv < 1.5 ? 'hr-pue-ok' : (pv < 2.0 ? 'hr-pue' : 'hr-pue-bad');
       var pueTip = 'Power Usage Effectiveness = total facility power / IT power ' +
@@ -2867,6 +2872,11 @@
       '<span class="hr-readout-line">' + roJoin(lines[1]) + '</span>';
     renderHeadroomBars();
   }
+
+  // Re-render just the top readout (used by the Show-KPIs toggle so its tokens
+  // appear/disappear immediately without a full recompute). Safe to call before
+  // the first summary exists - renderTopReadout no-ops then.
+  function refreshReadout() { renderTopReadout(); }
 
   // Join readout pieces with a `·`, each piece an atomic non-breaking unit so a
   // value never breaks mid-token (only at a separator if a line must wrap).
@@ -5489,6 +5499,7 @@
     cycleCoolMode: cycleCoolMode,
     setViewOnly: setViewOnly,
     isViewOnly: isViewOnly,
+    refreshReadout: refreshReadout,   // Show-KPIs toggle re-renders the top readout
     undo: undo,                  // UI24: driven by the menu Undo/Redo flyout + Ctrl+Z
     redo: redo,
     canUndo: canUndo,            // menu.js greys the rows when these are false

@@ -214,6 +214,7 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
 .ect-nav-menu a[data-act="cycle-dark-mode"],
 .ect-nav-menu a[data-act="hivis"],
 .ect-nav-menu a[data-act="hide-notes"],
+.ect-nav-menu a[data-act="show-kpis"],
 .ect-nav-menu a[data-act="view-only"] {
   display: flex;
   align-items: center;
@@ -223,6 +224,7 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
 /* These rows carry their own On/Off pill, so suppress the ✓ checkmark. */
 .ect-nav-menu a[data-act="hivis"].on::before,
 .ect-nav-menu a[data-act="hide-notes"].on::before,
+.ect-nav-menu a[data-act="show-kpis"].on::before,
 .ect-nav-menu a[data-act="view-only"].on::before { content: ""; }
 .hr-menu-state {
   font-size: 0.78em;
