@@ -143,10 +143,13 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
 <ul>
   <li><code>summarizeRack(rack, catalog)</code> → <code>{ uUsed, uMax, watts, maxWatts, btu, bwUpBps, bwDownBps, abilities, vmCapacity, gpuCount, storageTB, cost, deviceCount, overU, overWatts }</code>. <code>catalog</code> is the room state (so the function can reach <code>state.customCatalog</code>).</li>
   <li><code>summarizeRoom(room, catalog)</code> - aggregates over <code>room.racks</code>, returns whole-room totals plus <code>perRack</code> array.</li>
-  <li><code>validateBuild(room, catalog)</code> → <code>[{ severity, code, location, message }]</code>. Codes: <code>RACK_OVER_U</code>, <code>RACK_OVER_WATTS</code>, <code>SLOT_OVERLAP</code>, <code>MISSING_DEVICE_DEF</code>, <code>ROOM_OVER_POWER</code>, <code>ROOM_OVER_COOLING</code>, <code>BW_NEG</code>.</li>
-  <li><code>getSourceCells(rack, W, H, catalog)</code> → array of <code>{x, y, btu}</code> heat sources for the rack (currently one cell at the hot-side neighbour, clamped to the grid).</li>
-  <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, W, H }</code>. See <a href="#heat-algorithm">algorithm</a>.</li>
-  <li><code>heatColor(t)</code> - piecewise HSL interpolation for the heat overlay (0 deep blue → 0.33 green → 0.66 yellow → 1 red).</li>
+  <li><code>validateBuild(room, catalog)</code> → <code>[{ severity, code, location, message }]</code>. Codes include <code>RACK_OVER_U</code>, <code>RACK_OVER_WATTS</code>, <code>SLOT_OVERLAP</code>, <code>MISSING_DEVICE_DEF</code>, <code>ROOM_OVER_POWER</code>, <code>ROOM_OVER_COOLING</code>, <code>ROOM_OVER_BUDGET</code>, <code>ROOM_HOTSPOT</code>, <code>RACK_NO_UPS</code>, <code>RACK_UPS_OVER</code>, <code>ROOM_GEN_UNDERSIZED</code>, <code>ROOM_GEN_TRANSFER</code>, <code>RACK_SWITCH_OVER</code>, <code>LINK_OVER</code>, <code>UPLINK_OVER</code>, <code>RACK_NO_UPLINK</code>, <code>BW_NEG</code>.</li>
+  <li><strong>Economic helpers</strong> (all pure, fed by <code>summarizeRoom</code>): <code>powerCost(watts)</code> (E9, progressive electricity), <code>ispCost</code>/<code>ispUsage</code> (E10, usage-based transit), <code>powerResilience(room)</code> (E4, generator/UPS posture), <code>tco(room, catalog, years)</code> (E5, capex + multi-year opex + crossover), <code>pue(room, catalog)</code> (E15, total facility power ÷ IT power), <code>estimateRoomTemp(room)</code>.</li>
+  <li><code>evaluateAcceptance(room, catalog)</code> (UI5) → <code>{ rows:[{key,label,ok,detail}], metCount, total, passed }</code> or <code>null</code> when <code>state.scenario.acceptance</code> is absent. Drives the faculty grade-rubric checklist.</li>
+  <li><code>connInfo(room, catalog)</code> (N4) - flows rack traffic up the directed uplink tree; per-rack/uplink load vs. capacity.</li>
+  <li><code>getSourceCells(rack, W, H, catalog)</code> → heat sources; <code>getCoolSourceCells</code> → negative (cooling) deposits.</li>
+  <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, W, H }</code>. Reflecting (insulating) wall boundary + per-wall heat trap. See <a href="#heat-algorithm">algorithm</a>.</li>
+  <li><code>heatColor(t)</code> / <code>heatColorRGB(t)</code> - 9-stop HSL interpolation for the heat overlay (deep blue → cyan → green → yellow → orange → red).</li>
 </ul>
 
 <h2 id="room-module">room - state model and mutators</h2>
@@ -181,16 +184,11 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   <li><code>selfCheck(state)</code> - encode → decode → shape compare; warns to console on mismatch. Runs at boot.</li>
 </ul>
 
-<h2 id="scenarios-module">scenarios - built-in library</h2>
-<p><code>Hotrack.scenarios</code> exports <code>LIBRARY</code> (array), <code>getMeta(id)</code>, and <code>loadScenario(id)</code>. Each entry has:</p>
-<pre><code>{
-  id, title, brief, goalText,
-  lockedConstraints: { budgetUsd?, coolingBtu?, powerWatts?, allowedCategories? },
-  startingRoom:      { widthTiles, heightTiles, tileFeet, coolingBtu, powerWatts,
-                       racks: [ { gridCell:[x,y], orientation, devices: [{ uStart, cid }] } ] },
-  customCatalog?:    [ ...catalog entries... ]
-}</code></pre>
-<p><code>loadScenario(id)</code> calls <code>room.createRoom</code> with the starting dimensions, applies <code>lockedConstraints</code> on top (overrides cooling/power), seeds any <code>customCatalog</code>, places the pre-placed devices via <code>room.placeDevice</code>, and stamps <code>state.scenario = { id, locked: cloneShallow(lockedConstraints) }</code> so the lock snapshot rides into the share code.</p>
+<h2 id="scenarios-module">scenarios - CSV-driven library</h2>
+<p>The library is data, not code. <code>Hotrack.scenarios</code> exports <code>LIBRARY</code> (array, filled at boot), <code>getMeta(name)</code>, <code>titleFor(meta)</code>, <code>loadScenario(name)</code>, <code>loadCsvScenarios()</code>, <code>onScenarioLoad(fn)</code>, and <code>parseCsv(text)</code>. Each row of <code>files/scenarios.csv</code> is five columns:</p>
+<pre><code>category,name,description,notes,state_code</code></pre>
+<p>The opaque <code>state_code</code> is a full LZ-compressed share code (same format the Generate URL/Load State modal produces); it carries the room dims, pre-placed racks/devices, custom catalog, and <code>state.scenario = { id, title, brief, goalText, locked, acceptance? }</code>. So <strong>everything the student sees rides in the code</strong> - there is no separate <code>lockedConstraints</code>/<code>startingRoom</code> object anymore. <code>loadScenario(name)</code> is just <code>decode → rehydrate</code>; <code>titleFor</code> peeks at the decoded <code>scenario.title</code>. <code>state.scenario.acceptance</code> (UI5) is an optional grade-rubric block read by <code>engine.evaluateAcceptance</code>; it survives the round-trip because <code>stripState</code> passes <code>state.scenario</code> whole.</p>
+<p>The CSV is required to be authored, not hand-typed: build in the app, <em>Generate URL/Load State</em> (or the Scenario Builder), and paste the resulting code into the <code>state_code</code> column. There is no embedded fallback - if <code>scenarios.csv</code> fails to load, the library is simply empty (scenarios are optional).</p>
 
 <h2 id="ui-module">ui - three-pane DOM, drag, zoom, resize</h2>
 <p>Public surface: <code>mount(rootEl, initialState, deps)</code>, <code>setState(newState)</code>, <code>getState()</code>, <code>onChange(fn)</code>, <code>scheduleRecompute()</code>, <code>toast(msg)</code>.</p>
@@ -294,7 +292,7 @@ return { field: F, max: max(F), W, H }</code></pre>
 </ul>
 
 <h2 id="firefox-reset">Firefox-reset invariant</h2>
-<p>The Izzy umbrella requires that page reloads on Firefox reset the app to defaults - non-default Firefox behaviour. Hotrack honours this by clearing only <code>hotrack.theme</code> and <code>hotrack.hivis</code> in <code>menu.resetFFDefaults()</code>. <strong>It must never touch <code>location.hash</code>.</strong> A URL-fragment load (<code>index.html#code</code>) still rebuilds the state because <code>encoding.applyHashIfPresent()</code> reads <code>location.hash</code> directly, after the reset.</p>
+<p>The Izzy umbrella requires that page reloads on Firefox reset the app to defaults - non-default Firefox behaviour. <code>menu.resetFFDefaults()</code> clears only the <strong>transient</strong> prefs: the extended-catalog toggle (<code>hotrack.catalogExt</code>) and the palette layout (<code>hotrack.palettePinned</code>, <code>hotrack.paletteW</code>, <code>hotrack.palFilter</code>). The <strong>sticky</strong> user prefs - <code>hotrack.theme</code>, <code>hotrack.hivis</code>, <code>hotrack.hideNotes</code>, and <code>hotrack.showKpis</code> - are deliberately NOT cleared here; they survive a Firefox ctrl+shift+r and are removed only by "Clear All Local Data". <strong><code>resetFFDefaults</code> must never touch <code>location.hash</code></strong> - a URL-fragment load (<code>index.html#code</code>) still rebuilds the state because <code>encoding.applyHashIfPresent()</code> reads <code>location.hash</code> directly, after the reset.</p>
 
 <h2 id="drag-drop">Drag/drop model</h2>
 <p>Uses Pointer Events, not the HTML5 Drag-and-Drop API. Reason: Firefox <code>dragstart</code> has a long tail of quirks (we hit them in hostbound). One global <code>pointermove</code> listener on <code>document</code> + per-element <code>pointerdown</code> handlers.</p>

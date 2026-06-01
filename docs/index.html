@@ -24,9 +24,10 @@
 <ul>
   <li><strong>Place racks</strong> on the overhead room view. Each rack faces a direction (N/E/S/W) - the side opposite the front is the cold side, the front is the hot side that pushes heat into the room.</li>
   <li><strong>Drag equipment</strong> from the left-edge palette into U slots on the rack elevation pane. The default catalog ships with generic teaching items (1U server, 4U GPU pod, 2U NAS, …). Click the <strong>Extended</strong> badge at the top of the palette to fold in 29 real-vendor items (Dell, HPE, Cisco, Arista, Juniper, NetApp, Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP). Faculty and students can also add custom devices that ride inside the shared code.</li>
-  <li><strong>Read the totals</strong> in the top readout: rack count, total cost, watts vs. cap, BTU vs. cooling cap, VMs, GPUs, storage, aggregate uplink. A red number means you're over budget on something.</li>
-  <li><strong>Watch the heat map</strong> bloom on the overhead view as devices come online. Hot-side neighbors of a packed rack go red; rotate the rack or spread the load to control the gradient.</li>
-  <li><strong>Lock down decisions</strong> with the per-device lock toggle so they don't move while you keep iterating elsewhere.</li>
+  <li><strong>Read the totals</strong> in the top readout: rack count, total cost vs. budget, watts vs. cap, BTU vs. cooling cap, VMs, GPUs, storage, room temperature. A red number means you're over budget on something. Turn on <strong>Show KPIs</strong> (Settings) to add the operational metrics - monthly power and ISP cost, power-cut resilience, 3-year total cost of ownership, and PUE (cooling efficiency).</li>
+  <li><strong>Watch the heat map</strong> bloom on the overhead view as devices come online. Hot-side neighbors of a packed rack go red; rotate the rack or spread the load to control the gradient. Walls trap heat, so crowding a corner runs hotter than open floor.</li>
+  <li><strong>Manage cost over time</strong>, not just up-front. Each device can be <em>bought</em> (capex) or <em>leased</em> (monthly opex); racks, cooling diffusers, and ISP links are priced too. The TCO Report charts where a cheap-to-build, expensive-to-run design crosses over a pricier-to-build, cheaper-to-run one.</li>
+  <li><strong>Lock down decisions</strong> with the per-device lock toggle so they don't move while you keep iterating elsewhere. <strong>Undo / Redo</strong> (Ctrl+Z / Ctrl+Y, or the hamburger menu) backs out any change.</li>
   <li><strong>Share the build</strong> by generating a code (or a URL with that code in the hash). Faculty hand out scenario codes; students hand back finished build codes for review.</li>
 </ul>
 
@@ -34,11 +35,11 @@
 <ul>
   <li><strong>Static snapshot, not a live simulation.</strong> The numbers reflect "if every device is fully powered on right now". There is no time axis, no time-of-day load curve, and no live failure injection. That keeps the constraint math honest and the lesson focused on planning, not operations.</li>
   <li><strong>Square-cell floor plan</strong> with one rack per tile. Real data centers vary cell sizes; the 2-ft default tile is the most common convention.</li>
-  <li><strong>Gradient heat diffusion</strong> across room tiles based on rack hot-side contribution. It is a visual proxy for opportunity cost (concentrate heat → cooling capacity gets eaten), not a CFD model.</li>
-  <li><strong>Per-device locking</strong>, not per-rack locking - for v1.</li>
-  <li><strong>Three built-in scenarios</strong> (Budget Lab, Heat Wave, GPU Crunch) cover the canonical trade-offs; faculty can hand out custom scenarios via share codes.</li>
-  <li><strong>No network simulation</strong> on top of the build yet. The aggregate uplink number is informational; switches don't route packets. (See <a href="../TODO.md">TODO.md</a> item E6.)</li>
-  <li><strong>No PDU/plug/generator/UPS-runtime model yet</strong> - those fields are reserved on catalog entries for future work (TODO items E2/E3/E4).</li>
+  <li><strong>Gradient heat diffusion</strong> across room tiles based on rack hot-side contribution. It is a visual proxy for opportunity cost (concentrate heat → cooling capacity gets eaten), not a CFD model. Walls are insulating - heat reflects off them and pools in corners.</li>
+  <li><strong>A full cost model.</strong> Capex (purchase) vs. opex (lease + progressive electricity pricing + usage-based ISP transit), rolled into a 3-year TCO with a crossover chart. PUE (Power Usage Effectiveness) scores cooling overhead.</li>
+  <li><strong>Power resilience.</strong> Per-rack UPS runtime (battery energy ÷ load) and a room standby generator with a transfer-time model decide whether the build rides a utility cut, runs on battery for N minutes, or goes dark.</li>
+  <li><strong>A connections layer.</strong> Place an ISP demarc, daisy-chain racks to it, and the engine flows each rack's north-south traffic up the tree against switch and uplink capacity. Switches still don't route real packets - it's a bandwidth-budget model, not a network simulator. (See <a href="../TODO.md">TODO.md</a> item E6 for VLANs.)</li>
+  <li><strong>A dozen-plus built-in scenarios</strong> spanning Introductory → Complex; faculty can also hand out custom scenarios via share codes, and a scenario can carry a grade rubric that scores a build live.</li>
 </ul>
 
 <h2 id="sharing-a-build">Sharing a build</h2>
@@ -52,7 +53,7 @@
 </ul>
 
 <h2 id="under-the-hood">Under the hood</h2>
-<p>Hotrack is a static directory - one HTML file, one CSS file, eight small JS modules under <code>src/</code>, one vendored library (<code>lz-string.min.js</code>), a CSV-driven equipment catalog at <code>files/catalog.csv</code>, and an <code>images/</code> folder. There is no build step, no framework, and no external resources (no CDN, no fonts, no remote libraries). The live deploy is <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a>; the same files also run by double-clicking <code>index.html</code> from a local copy on <code>file://</code> (the vendor catalog only loads over HTTP, so file-mode shows the default tier only). Only two preferences persist across reloads: theme (light / dark / auto) and high-visibility mode. Build state is never persisted; every shareable thing rides inside the share code itself.</p>
+<p>Hotrack is a static directory - one HTML file, one CSS file, a handful of small JS modules under <code>src/</code>, one vendored library (<code>lz-string.min.js</code>), a CSV-driven equipment catalog at <code>files/catalog.csv</code>, a CSV scenario library at <code>files/scenarios.csv</code>, and an <code>images/</code> folder. There is no build step, no framework, and no external resources (no CDN, no fonts, no remote libraries). The live deploy is <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a>; it is served over HTTP so the catalog and scenario CSVs load at boot. A few preferences persist across reloads (theme, high-visibility mode, hide-notes, and the Show-KPIs toggle); build state is never persisted, so every shareable thing rides inside the share code itself.</p>
 
 </main>
 

@@ -26,9 +26,15 @@
       <li><a href="#moving-and-removing">Moving and removing</a></li>
       <li><a href="#locking-equipment">Locking equipment</a></li>
       <li><a href="#reading-the-readouts">Reading the readouts</a></li>
+      <li class="toc-sub"><a href="#kpis">KPIs and Show KPIs</a></li>
+      <li><a href="#cost-over-time">Cost over time: buy vs. lease, opex, TCO</a></li>
+      <li><a href="#power-resilience">Power resilience: UPS and generator</a></li>
       <li><a href="#the-heat-map">The heat map</a></li>
+      <li><a href="#cooling-and-connections">Cooling and connection layers</a></li>
+      <li><a href="#undo-redo">Undo and redo</a></li>
       <li><a href="#zoom-and-resize">Zoom and resize</a></li>
       <li><a href="#scenarios">Scenarios</a></li>
+      <li class="toc-sub"><a href="#acceptance">The acceptance checklist</a></li>
       <li><a href="#share-codes">Share codes</a></li>
       <li><a href="#editing-the-room">Editing the room</a></li>
       <li><a href="#accessibility">Accessibility</a></li>
@@ -44,7 +50,7 @@
 <ul>
   <li><strong>Top pane - overhead room.</strong> The whole room from above on a tile grid. Each rack appears as a small box at its grid cell, labeled <code>R1</code>, <code>R2</code>, and so on. A blue strip on one edge of each rack marks the cold side; the opposite edge is the hot side. The heat-diffusion overlay blooms outward from each rack's hot side.</li>
   <li><strong>Lower-left pane - rack elevation.</strong> A vertical strip showing all U slots of the currently selected rack (U1 at the bottom, U48 at the top). Placed devices appear as colored bars sized by U height. Toggle between <strong>Front</strong> and <strong>Back</strong> with the buttons in the toolbar.</li>
-  <li><strong>Lower-right pane - details.</strong> Context-sensitive. With nothing selected: shows the whole-room readout (size, power, cooling, cost, total racks/devices, scenario goal). With a rack selected: shows that rack's totals and editable label / rack-U / max-watts. With a device selected: shows the device specs and a Lock / Remove action row.</li>
+  <li><strong>Lower-right pane - details.</strong> Context-sensitive. With nothing selected on the Racks layer it is the <em>Data Center Floor</em> editor (size, power, cooling, generator) and shows the whole-room overview, the scenario goal, any acceptance checklist, and the Issues list. With a rack selected: that rack's totals plus editable label / rack-U / max-watts / Buy-Lease. With a device selected: the device specs, the Buy/Lease acquisition toggle, an inline property editor, and a Lock / Remove action row.</li>
 </ul>
 <p>A thin <strong>Equipment</strong> palette lives on the left edge, collapsed by default. Hover it (or any other dock interaction) to expand and see all available device categories.</p>
 
@@ -56,9 +62,11 @@
 <ol>
   <li>Click the <strong>+ Rack</strong> button in the top toolbar. The cursor becomes a crosshair and a hint appears: "Click a tile to place a rack…".</li>
   <li>Click any empty grid cell to drop a rack there. The new rack is labelled in order (<code>R1</code>, <code>R2</code>, …) and selected automatically.</li>
-  <li>To reposition a rack, click and drag it to a different cell. If the target cell is occupied, the drop is rejected with a toast.</li>
+  <li>To reposition a rack, click and drag it to a different cell. A dashed ghost outline previews where it will land - green for a legal drop, red when the target is occupied or off the floor.</li>
   <li>To rotate a rack, select it and press <strong>R</strong> (or click the <strong>Rotate</strong> button). Orientation cycles N → E → S → W → N. The blue cold-side strip moves accordingly, and the heat bloom relocates.</li>
   <li>To remove a rack and all its equipment, select it and click <strong>Remove</strong>.</li>
+  <li><strong>Select several racks at once</strong> by dragging a marquee box on empty floor, or Ctrl/Cmd-click to add racks one at a time. Then drag any one to move the whole group together, or rotate / remove them all at once. The details pane shows the group's aggregate totals.</li>
+  <li><strong>Right-click an empty tile</strong> for a context menu with <em>Add Rack</em> (and <em>Paste Here</em> when you've copied a rack).</li>
 </ol>
 
 <h2 id="placing-equipment">Placing equipment</h2>
@@ -96,17 +104,44 @@
 <h2 id="reading-the-readouts">Reading the readouts</h2>
 <p>Three readouts always reflect the current state:</p>
 <ul>
-  <li><strong>Top readout</strong> (next to the overhead toolbar): <code>Racks: N · $ cost · watts/cap W · BTU/cap BTU · VMs · GPUs · TB · uplink</code>. Number turns red when you exceed the room's power or cooling cap.</li>
+  <li><strong>Top readout</strong> (next to the overhead toolbar): the core build facts - <code>Racks: N · $ cost / budget · watts/cap W · BTU/cap BTU · VMs · GPUs · TB · room temp</code>. A number turns red when you exceed the room's power or cooling cap. The two stacked lines distribute their tokens evenly across the bar; the Power / Cooling / Budget headroom bars sit on the left and grow to fill the space.</li>
   <li><strong>Rack readout</strong> (in the rack-elevation toolbar): <code>U-used/U-max · watts/max W · BTU · $</code> for the selected rack.</li>
-  <li><strong>Details pane</strong>: full breakdown for the selected entity, plus an <em>Issues</em> section listing any constraint violations (rack-over-U, rack-over-watts, room-over-power, room-over-cooling, slot overlap, unknown device).</li>
+  <li><strong>Details pane</strong>: full breakdown for the selected entity, plus an <em>Issues</em> section listing any constraint violations (rack-over-U, rack-over-watts, room-over-power, room-over-cooling, slot overlap, no UPS, switch over-subscribed, uplink over capacity, unknown device).</li>
+</ul>
+
+<h3 id="kpis">KPIs and the Show KPIs toggle</h3>
+<p>Beyond the core facts, Hotrack derives a set of operational <strong>KPIs</strong> - monthly electricity cost (⚡), monthly ISP cost (🌐), power-cut resilience (🔌 generator / 🔋 battery minutes / ⚠ no backup), 3-year total cost of ownership (💰), and PUE (Power Usage Effectiveness, a cooling-efficiency score). These are <strong>off by default</strong> to keep the top bar short. Turn them on with <strong>Hamburger → Settings → Show KPIs</strong>; the toggle is sticky across reloads. Hover any KPI token for a tooltip that breaks down how it's calculated.</p>
+
+<h2 id="cost-over-time">Cost over time: buy vs. lease, opex, TCO</h2>
+<p>Hotrack separates the one-time <strong>capital</strong> cost of a build from its recurring <strong>operating</strong> cost - the heart of real procurement.</p>
+<ul>
+  <li><strong>Buy vs. lease.</strong> Select any placed device and use the <em>Acquisition</em> toggle: <em>Buy</em> charges the full purchase price up front (capex); <em>Lease</em> drops the purchase price and charges a monthly rate instead (opex). Racks themselves are priced equipment too, and can be bought or leased.</li>
+  <li><strong>Electricity is metered progressively.</strong> The more power you draw, the higher the marginal rate on the next kilowatt - so over-provisioning power isn't linear. The ⚡ KPI token shows the monthly figure.</li>
+  <li><strong>ISP transit is usage-based.</strong> Pushing a small uplink hot lands it in pricey bands; the 🌐 token shows the monthly cost and flags bursting past a committed cap.</li>
+  <li><strong>TCO Report.</strong> Hamburger → <em>TCO Report</em> (or the button in the room details) opens a full-screen chart of cumulative cost over 1 / 3 / 5 years - a flat capex band plus a growing opex wedge - with the year the lines cross marked. The lesson: the cheapest build to <em>buy</em> is often not the cheapest to <em>own</em>.</li>
+</ul>
+
+<h2 id="power-resilience">Power resilience: UPS and generator</h2>
+<p>A UPS supplies battery backup; a standby generator carries the load through a longer outage. Hotrack models the handoff:</p>
+<ul>
+  <li>A rack's UPS has a <strong>runtime</strong> that scales inversely with load - half the load, roughly double the minutes - computed from its battery energy (kVA × rated runtime) against the gear it protects. Powered compute or network gear with <em>no</em> UPS raises a warning.</li>
+  <li>The room's standby generator has a <strong>capacity</strong> and a <strong>transfer time</strong> (seconds to come online). If the UPS runtime can bridge that gap and the generator can carry the whole load, the build rides a cut indefinitely (🔌 <em>Generator</em>). Otherwise it runs on battery for a finite time (🔋 <em>N min</em>) and then goes dark, or has no backup at all (⚠).</li>
+  <li>Edit the UPS kVA / runtime per device, and the generator capacity / transfer time in the Data Center Floor editor.</li>
 </ul>
 
 <h2 id="the-heat-map">The heat map</h2>
 <p>The overhead view paints a soft color gradient that represents heat output from each rack. Each rack contributes BTU to the cell on its hot side (which is the side opposite the cold-side blue strip); the heat then diffuses outward over the room tiles. Color scale: deep blue (cold) → green → yellow → red (hot).</p>
-<p>The lesson: concentrating high-watt equipment in a few racks creates intense red hot zones that eat your cooling budget; spreading the load and orienting racks so hot sides don't face each other gives the cooling system room to breathe.</p>
+<p>The lesson: concentrating high-watt equipment in a few racks creates intense red hot zones that eat your cooling budget; spreading the load and orienting racks so hot sides don't face each other gives the cooling system room to breathe. <strong>Walls are insulating</strong> - they reflect heat back into the room, so a rack crowded against a wall or corner runs measurably hotter than the same rack on open floor.</p>
 <blockquote>
   <p>The gradient is a visual proxy, not a CFD model. Don't read absolute tile temperatures from it. Do read the relative concentration of heat against your room's cooling cap (the top readout's BTU number).</p>
 </blockquote>
+
+<h2 id="cooling-and-connections">Cooling and connection layers</h2>
+<p>The <strong>Layer</strong> button in the header cycles the overhead view through four layers: <em>Racks</em>, <em>Connections</em>, <em>Overhead Diffuser</em>, and <em>Floor Diffuser</em>. Each layer interacts only with its own objects.</p>
+<ul>
+  <li><strong>Cooling diffusers.</strong> On the diffuser layers, drop overhead or floor diffusers from the palette onto room tiles. Each removes BTU near where it sits, so <em>placement</em> matters - aggregate cooling can be sufficient but a tile far from any diffuser still runs hot.</li>
+  <li><strong>Connections.</strong> On the Connections layer, place an <strong>ISP</strong> demarc and draw links from each rack's OUT port up toward it (racks can daisy-chain). The engine flows each rack's north-south traffic up the tree and checks it against the rack's switch capacity and the ISP's rate.</li>
+</ul>
 
 <h2 id="zoom-and-resize">Zoom and resize</h2>
 <p>Both the overhead room and the rack elevation pane can be zoomed independently. Each toolbar has <strong>−</strong> / <strong>Fit</strong> / <strong>+</strong> buttons, and the scroll wheel over the pane zooms too. <em>Shift</em>+wheel on the rack pane falls through to native scrolling.</p>
@@ -117,41 +152,46 @@
 </ul>
 <p>Both dividers clamp at 15 % / 85 % so no pane disappears.</p>
 
+<h2 id="undo-redo">Undo and redo</h2>
+<p>Any build change - placing, moving, removing, editing, rotating - can be reversed. Press <strong>Ctrl+Z</strong> to undo and <strong>Ctrl+Y</strong> (or Ctrl+Shift+Z) to redo, or use <strong>Hamburger → Undo/Redo</strong>, which lists the shortcuts and greys out an action when there's nothing to undo or redo. History resets when you load a scenario, start a new build, or paste a code.</p>
+
 <h2 id="scenarios">Scenarios</h2>
-<p>The hamburger menu has a <strong>Scenario library</strong> entry that pops out to the left, showing the built-in scenarios. Pick one to start that build:</p>
-<ul>
-  <li><strong>Budget Lab</strong> - stand up a serviceable lab on $5,000. Categories are restricted to server / switch / NAS / PDU.</li>
-  <li><strong>Heat Wave</strong> - cooling has been degraded to 40,000 BTU/hr. Sustain 30 VMs without tripping the cooling cap. Starts with a pre-placed rack of 4 servers + a 10 G switch.</li>
-  <li><strong>GPU Crunch</strong> - fit ≥ 4 GPUs and ≥ 256 VM-equivalent compute within 18,000 W. Custom-catalog GPU box included.</li>
-</ul>
-<p>A scenario's locked constraints (cooling cap, power cap, budget, allowed categories) are applied on load and shown in the details pane's <em>Scenario</em> section. Locked fields are read-only when you open <em>Edit Room</em>.</p>
+<p>The header's <strong>Scenario Library</strong> dropdown (and the hamburger's <em>Scenarios → Scenario Library</em> flyout) list the built-in scenarios, grouped Introductory → Complex. Pick one to start that build. The library spans a dozen-plus labs - among them <strong>Budget Lab</strong> (stand up a serviceable lab on a tight budget), <strong>Heat Wave</strong> (degraded cooling - sustain the VM target without tripping the cap), and <strong>GPU Crunch</strong> (fit a 4-GPU pod inside an 18 kW ceiling) - plus introductory primers on power, cooling, and aisle ordering and several empty starter rooms.</p>
+<p>A scenario's locked constraints (cooling cap, power cap, budget, allowed categories) are applied on load and shown in the details pane's <em>Scenario</em> section. Locked fields are read-only in the Data Center Floor editor. Many scenarios also pop a <em>notes</em> window with the learning objectives; you can re-open it from the <em>Notes</em> button, or suppress the auto-popup with Settings → Hide Notes.</p>
+
+<h3 id="acceptance">The acceptance checklist</h3>
+<p>Some scenarios carry a <strong>grade rubric</strong>: an <em>Acceptance</em> card in the details pane (just below the scenario goal) listing each pass/fail criterion - for example <em>≥ 4 GPUs</em>, <em>≤ 18,000 W</em>, <em>all critical gear on UPS</em>. Each row shows your build's current value and flips from ✗ (red) to ✓ (green) the moment you satisfy it; a header tallies <em>met / total</em> and the card shows a green <strong>PASS</strong> badge when every criterion is met. It is a live scorecard, not a gate - it never blocks you from building something that fails, it just shows where you stand against the goal.</p>
 
 <h2 id="share-codes">Share codes</h2>
 <p>Any build can be exported as a compact code that captures the entire state - room dimensions, budgets, every placed rack and device, custom catalog entries, scenario id and its locked snapshot.</p>
 <ul>
-  <li><strong>Hamburger → Generate code</strong>. The modal shows a paste-able code and a URL with the code in the <code>#</code> fragment. Optional Name and Lab fields embed labelling metadata. Click <em>Copy code</em> or <em>Copy URL</em>.</li>
-  <li><strong>Hamburger → Load code</strong>. Paste either the bare code or a full URL containing a code. Click <em>Load</em> - the build replaces the current state.</li>
+  <li><strong>Hamburger → Generate URL/Load State</strong>. The modal shows a paste-able code and a URL with the code in the <code>#</code> fragment. Optional Name and Lab fields embed labelling metadata. Click <em>Copy URL</em> or <em>Copy State Code</em>.</li>
+  <li>The same modal <strong>loads</strong> a build: paste either the bare code or a full URL containing a code and click <em>Load</em> - the build replaces the current state.</li>
   <li>Codes are typically 200-2,000 characters. Very large builds can exceed ~8,000 characters, at which point some chat tools mangle the URL form - paste the bare code there instead.</li>
 </ul>
 <p>Faculty hand out scenario codes; students hand back finished build codes for review. The faculty side may also distribute a starter code with some devices locked - those locks are honoured on reload.</p>
 
 <h2 id="editing-the-room">Editing the room</h2>
-<p><strong>Hamburger → Edit Room</strong> opens a dialog with the room's width, height, tile size, cooling cap, and power cap. Changing the width or height drops any racks whose cells fall outside the new bounds. If a scenario is loaded, the fields it locked (cooling and/or power) are read-only.</p>
+<p>On the Racks layer with nothing selected, the lower-right pane <em>is</em> the <strong>Data Center Floor</strong> editor - width, height, tile size, cooling cap, power cap, desired temperature, and the standby generator's capacity and transfer time. Click the floor area or the "Data Center Floor" title any time to return to it. Changing the width or height drops any racks whose cells fall outside the new bounds. If a scenario is loaded, the fields it locked (cooling and/or power) are read-only.</p>
 
-<h2 id="accessibility">Accessibility</h2>
+<h2 id="accessibility">Accessibility and preferences</h2>
 <ul>
   <li><strong>Dark Mode</strong> - hamburger → Dark Mode cycles through Auto (follows OS), Dark, and Light. The state pill on the right of the row shows the current choice.</li>
-  <li><strong>High-Visibility Mode</strong> - hamburger → High-Visibility Mode. Bumps the base font size and weight and increases contrast.</li>
-  <li>Both preferences persist via localStorage. (Firefox is the exception: it resets them on reload by design.)</li>
+  <li><strong>High-Visibility Mode</strong> - Settings → High-Visibility Mode. Bumps the base font size and weight and increases contrast.</li>
+  <li><strong>Hide Notes</strong> - Settings → Hide Notes suppresses the scenario notes auto-popup.</li>
+  <li><strong>Show KPIs</strong> - Settings → Show KPIs adds the operational metric tokens to the top bar (off by default).</li>
+  <li>Theme, high-visibility, hide-notes, and show-KPIs persist across reloads (even a Firefox hard refresh); they're cleared only by Settings → Clear All Local Data.</li>
 </ul>
 
 <h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
 <ul>
   <li><strong>R</strong> - rotate the selected rack one quarter-turn (N → E → S → W → N).</li>
-  <li><strong>Delete</strong> / <strong>Backspace</strong> - remove the selected device (or rack, with confirmation).</li>
+  <li><strong>Delete</strong> / <strong>Backspace</strong> - remove the selected device or rack (or, on the Connections layer, the selected link).</li>
+  <li><strong>Ctrl+Z</strong> - undo; <strong>Ctrl+Y</strong> or <strong>Ctrl+Shift+Z</strong> - redo.</li>
+  <li><strong>Ctrl+C</strong> / <strong>Ctrl+V</strong> - copy and paste the selected rack or device.</li>
   <li><strong>Esc</strong> - cancel any in-progress drag and close any open menu or modal.</li>
   <li><strong>Wheel</strong> over the overhead room - zoom in/out.</li>
-  <li><strong>Wheel</strong> over the rack-elevation pane - zoom in/out (use Shift+wheel for native scroll).</li>
+  <li><strong>Wheel</strong> over the rack-elevation pane - scroll the rack (Ctrl/Shift+wheel scrolls sideways); zoom is on the toolbar +/-/Fit buttons.</li>
 </ul>
 
 </main>

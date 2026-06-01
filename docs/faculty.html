@@ -29,7 +29,8 @@
       <li class="toc-sub"><a href="#custom-devices">In-app custom devices</a></li>
       <li class="toc-sub"><a href="#auto-copy">Auto-copy on place</a></li>
       <li><a href="#reviewing-builds">Reviewing student builds</a></li>
-      <li><a href="#grading-rubrics">Grading rubrics (future)</a></li>
+      <li><a href="#grading-rubrics">Grade rubrics (acceptance criteria)</a></li>
+      <li><a href="#scenario-builder">The Scenario Builder</a></li>
       <li><a href="#mcp-server">MCP authoring server (future)</a></li>
       <li><a href="#troubleshooting">Troubleshooting and gotchas</a></li>
     </ul>
@@ -60,26 +61,28 @@
 </ol>
 
 <h2 id="authoring">Authoring a scenario</h2>
-<p>There are three layers, from least to most effort:</p>
+<p>There are four layers, from least to most effort:</p>
 <ol>
-  <li><strong>Pick a built-in scenario</strong> from <em>Scenario library</em>. The three v1 entries cover the canonical trade-offs (budget, cooling, power) and are useful directly as homework prompts.</li>
-  <li><strong>Hand out a custom starter state.</strong> No code change required. Open Hotrack, open <em>Edit Room</em> to dial in the cooling/power/budget you want, optionally place and lock some starter equipment, then <em>Generate code</em>. The resulting code is your scenario; students load it and build from there. The state-snapshot approach means the scenario doesn't need to be registered anywhere - it lives entirely in the code you distribute.</li>
-  <li><strong>Add a built-in scenario to the library</strong> (requires editing <code>src/scenarios.js</code>; see <a href="maintainer.html#scenarios-module">Maintainer Guide → Scenarios</a>). Use this when you want a permanent in-app entry. The shape mirrors the existing entries and is documented inline.</li>
+  <li><strong>Pick a built-in scenario</strong> from the <em>Scenario Library</em>. The dozen-plus entries span Introductory → Complex and cover the canonical trade-offs (budget, cooling, power, resilience, bandwidth); several are useful directly as homework prompts.</li>
+  <li><strong>Hand out a custom starter state.</strong> No file change required. Open Hotrack, use the Data Center Floor editor to dial in the cooling/power/budget you want, optionally place and lock some starter equipment, then <em>Generate URL/Load State</em>. The resulting code is your scenario; students load it and build from there. The state-snapshot approach means the scenario doesn't need to be registered anywhere - it lives entirely in the code you distribute.</li>
+  <li><strong>Use the Scenario Builder</strong> (Hamburger → Scenarios → Scenario Builder) to author a named entry with title, description, notes, goal text, and locked budget/cooling/power, then save it as a one-row CSV or copy the row - see <a href="#scenario-builder">below</a>.</li>
+  <li><strong>Add a permanent entry to the library</strong> by dropping a row into <code>files/scenarios.csv</code> (category, name, description, notes, state_code). The runtime reads it at boot; see <a href="maintainer.html#scenarios-module">Maintainer Guide → Scenarios</a>.</li>
 </ol>
-<p>For most semester-to-semester use, layer 2 - distributing a starter share code - is the right balance.</p>
+<p>For most semester-to-semester use, layer 2 - distributing a starter share code - is the right balance; reach for the Scenario Builder (3) when you want a reusable, named lab with a rubric.</p>
 
 <h2 id="locked-constraints">Locked constraints</h2>
-<p>A built-in scenario can specify a <code>lockedConstraints</code> block that gets applied to the room on load <em>and</em> snapshotted into the share code. The four fields v1 understands:</p>
+<p>A scenario can specify a <code>locked</code> block (inside <code>state.scenario</code>) that gets applied to the room on load <em>and</em> snapshotted into the share code:</p>
 <ul>
-  <li><code>budgetUsd</code> - soft hint surfaced as future budget headroom (Tier S backlog item UI2 will paint this as a chip).</li>
-  <li><code>coolingBtu</code> - hard cap on the room's cooling. The Edit Room dialog greys this field out when a scenario is loaded.</li>
-  <li><code>powerWatts</code> - hard cap on the room's power. Same Edit-Room behaviour as <code>coolingBtu</code>.</li>
+  <li><code>budgetUsd</code> - the build's dollar cap. It paints a green/red budget chip in the top readout and cost token, and an over-budget build raises a finding.</li>
+  <li><code>coolingBtu</code> - hard cap on the room's cooling. The Data Center Floor editor greys this field out when a scenario locks it.</li>
+  <li><code>powerWatts</code> - hard cap on the room's power. Same editor behaviour as <code>coolingBtu</code>.</li>
   <li><code>allowedCategories</code> - an array of catalog categories the student is permitted to use. See <a href="#allowed-categories">below</a>.</li>
 </ul>
+<p>For graded assignments, pair <code>locked</code> (the hard caps the student can't exceed) with an <a href="#grading-rubrics"><code>acceptance</code></a> block (the goals they must hit). The Scenario goal text and these constraints all show in the details pane's <em>Scenario</em> section.</p>
 <p>For a one-off custom scenario (no library entry), you don't write lockedConstraints - you just set the room's cooling and power yourself in Edit Room, then export the code. Students who load it inherit those budgets; if they open Edit Room they can change them, but the build they hand back will reflect whatever they did. If you want hard-locked budgets, use a built-in library scenario.</p>
 
 <h2 id="allowed-categories">Allowed categories</h2>
-<p>The seven catalog categories are <code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, and <code>other</code>. When a scenario lists <code>allowedCategories</code>, the palette only shows items from those categories. <em>Budget Lab</em> uses this to hide GPU pods and UPS units so students reason about a basic compute lab without being tempted by overkill kit.</p>
+<p>The catalog categories include <code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>cooling</code> (diffusers), <code>isp</code> (uplinks), <code>cablemgmt</code>, and <code>rack</code>. When a scenario lists <code>allowedCategories</code>, the palette only shows items from those categories. <em>Budget Lab</em> uses this to hide GPU pods and UPS units so students reason about a basic compute lab without being tempted by overkill kit.</p>
 <p>Custom devices are also gated by category, so naming a custom device under one of the listed categories is the way to include it in a category-restricted scenario.</p>
 
 <h2 id="starter-equipment">Starter equipment and locks</h2>
@@ -124,16 +127,37 @@
 <p>The fastest review loop:</p>
 <ol>
   <li>Open Hotrack (a fresh tab works).</li>
-  <li><strong>Hamburger → Load code</strong>. Paste the student's code (or URL).</li>
-  <li>Scan the top readout for over-budget reds (power, cooling, dollars implied via the cost number).</li>
-  <li>Read the <em>Issues</em> list in the details pane - any structural problems (rack-over-U, slot overlap, missing device def) surface there.</li>
-  <li>Click each rack in the overhead view to inspect its loadout in the rack-elevation pane. Spot-check whether U-space, watts, and equipment choice serve the scenario goal.</li>
-  <li>Read the heat map. A bright red bloom that overruns the cooling cap is a teachable moment about hot-side concentration.</li>
+  <li><strong>Hamburger → Generate URL/Load State</strong>. Paste the student's code (or URL) and Load. For a hands-off review, append <code>?view</code> to the share URL to open it in <strong>View-Only Mode</strong> - the palette hides and every edit is blocked, so you can't accidentally change the build while grading.</li>
+  <li>If the scenario carries a rubric, read the <strong>Acceptance checklist</strong> first - met/total and the per-criterion ✓/✗ tell you at a glance whether the goal was hit.</li>
+  <li>Scan the top readout for over-budget reds (power, cooling, the budget chip). Turn on <em>Show KPIs</em> to also see opex, TCO, resilience, and PUE.</li>
+  <li>Read the <em>Issues</em> list in the details pane - structural problems (rack-over-U, slot overlap, no UPS, over-cooling, uplink over capacity, missing device def) surface there.</li>
+  <li>Click each rack to inspect its loadout; read the heat map for hot-side concentration.</li>
 </ol>
 <p>You're not modifying the student's code - generating a new code from your review will produce a different payload. To keep an immutable copy, save the original code text.</p>
 
-<h2 id="grading-rubrics">Grading rubrics (future)</h2>
-<p>Item <strong>UI5</strong> in the backlog adds an <code>acceptance</code> block to scenarios that drives a green-on-met-criterion checklist in the details pane (e.g. <em>min 30 VMs ✓</em>, <em>max $50k ✓</em>, <em>must have UPS ✗</em>). When that ships, reviewing reduces to glancing at the checklist. Until then, the Issues list plus your eyeball pass is the workflow.</p>
+<h2 id="grading-rubrics">Grade rubrics (acceptance criteria)</h2>
+<p>A scenario can carry an <code>acceptance</code> block that drives a live <strong>checklist</strong> in the details pane: each criterion shows the build's current value and flips ✗ (red) → ✓ (green) the moment it's met, with a <em>met / total</em> tally and a green <strong>PASS</strong> badge when all pass. It re-evaluates on every edit, so for the student it's a running scorecard and for you, reviewing reduces to glancing at the card. It is a scorecard, not a gate - it never blocks a build that fails.</p>
+<p>The block lives in <code>state.scenario.acceptance</code> and rides inside the share code beside the locked constraints. The supported criteria keys (mix as many as you like; unknown keys are ignored):</p>
+<ul>
+  <li><strong>Compute / capacity:</strong> <code>minVms</code> / <code>maxVms</code>, <code>minGpus</code> / <code>maxGpus</code>, <code>minStorageTb</code> / <code>maxStorageTb</code>, <code>minRacks</code> / <code>maxRacks</code>.</li>
+  <li><strong>Budgets:</strong> <code>maxBudget</code> (capex ≤ $N), <code>maxWatts</code>, <code>maxBtu</code>, <code>maxPue</code> (cooling efficiency ≤ N), <code>minUplinkGbps</code>.</li>
+  <li><strong>Posture flags (set to <code>true</code>):</strong> <code>mustHaveUps</code> (no critical gear left unprotected), <code>mustHaveGenerator</code> (rides a cut on a generator), <code>noErrors</code> (zero build-blocking errors).</li>
+</ul>
+<p>The shipped <em>GPU Crunch</em> scenario carries <code>{ minGpus: 4, maxWatts: 18000 }</code> as a worked example. To add a rubric to your own scenario, author the block into the encoded state - the easiest path is the browser console:</p>
+<pre><code>var st = Hotrack.ui.getState();
+st.scenario.acceptance = { minVms: 30, maxBudget: 50000, mustHaveUps: true, noErrors: true };
+Hotrack.ui.setState(st);
+console.log(Hotrack.encoding.encodePayload({}, st));   // paste this into the state_code</code></pre>
+<p>Paste the logged code into the <code>state_code</code> column of your row in <code>files/scenarios.csv</code> (or hand it to students as a <code>#code</code> URL). The Scenario Builder preserves an existing acceptance block when you edit a scenario's title / goal / budgets, so you won't lose it on a round-trip.</p>
+
+<h2 id="scenario-builder">The Scenario Builder</h2>
+<p><strong>Hamburger → Scenarios → Scenario Builder</strong> opens a floating, non-modal window for wrapping the current live build into a named scenario - the room stays interactive while you author, so you can tweak the build and the metadata together.</p>
+<ul>
+  <li>Pick <em>(new scenario)</em> or load an existing one to edit. Fill in <strong>category, title, description, notes</strong> (the student-facing auto-popup), <strong>goal text</strong>, and the <strong>locked budget / cooling / power</strong>.</li>
+  <li><strong>OK</strong> applies your edits to the live scenario and the in-memory library so the entry appears in the flyout immediately. An existing scenario's <code>acceptance</code> rubric and <code>allowedCategories</code> are preserved through the edit.</li>
+  <li><strong>Save Scenario</strong> downloads a one-row CSV you can email or drop into <code>files/scenarios.csv</code>. The <em>Administrative Tools</em> drawer also exposes <em>Copy CSV row</em> and <em>Copy state code</em> for hand-assembly.</li>
+</ul>
+<p>The Builder has no field for the <code>acceptance</code> rubric (it's authored via the console snippet in <a href="#grading-rubrics">Grade rubrics</a>), but it will not drop an existing rubric when you re-save.</p>
 
 <h2 id="mcp-server">MCP authoring server (future)</h2>
 <p>Item <strong>MCP1</strong> in the backlog adds a Model Context Protocol server at <code>mcp/hotrack-assign/</code> exposing tools for faculty agents (Claude Desktop / Code via <code>mcp.json</code>):</p>
