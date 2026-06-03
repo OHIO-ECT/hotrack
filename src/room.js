@@ -26,11 +26,11 @@
   function isViewOnly() { return viewOnly; }
 
   var DEFAULTS = {
-    widthTiles: 30,
-    heightTiles: 14,
+    widthTiles: 9,
+    heightTiles: 8,
     tileFeet: 2,
-    coolingBtu: 60000,
-    powerWatts: 30000,
+    coolingBtu: 6000,
+    powerWatts: 3000,
     rackUnits: 48,
     maxWatts: 10000,
     desiredTempF: 65,         // target room temperature; drives baseline cooling cost
@@ -72,9 +72,15 @@
       coolSources: [],                      // E8: per-tile cool-air sources
       uplinks: [],                          // N1: ISP uplink objects (single upload port)
       links: [],                            // N4: directed edges {from, to} (rack OUT → rack IN / ISP)
-      generator: opts.generator || null     // E4: standby generator {capKw, transferSec} | null
+      generator: opts.generator || null,    // E4: standby generator {capKw, transferSec} | null
+      dcUps: opts.dcUps || null             // E17: room-level UPS {capKw, runtimeMin, cost, watts} | null
     };
   }
+
+  // E17: a data-center-level UPS backs the whole floor (vs the per-rack E3
+  // units). It's pricier per kW but covers any rack's load from one central
+  // bank. Seeded by the floor inspector when the user turns it on.
+  var DC_UPS_DEFAULTS = { capKw: 20, runtimeMin: 10, cost: 25000, watts: 250 };
 
   // Default door = south wall, centered. Returned as a fresh object so
   // callers can mutate without disturbing other rooms.
@@ -433,6 +439,20 @@
     return { ok: true, rent: !!sl.rent };
   }
 
+  // E18: point a PDU at a UPS (in any rack) it should draw backup power from.
+  // `upsDeviceId` = the target UPS's deviceId, or null/'' to clear (local only).
+  // Slot-flag pattern like setDeviceLocked; rides the share code as a positional
+  // ref so it survives deviceId regeneration on rehydrate.
+  function setPduFeed(room, rackId, uStart, upsDeviceId) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var r = findRack(room, rackId);
+    if (!r) return { ok: false };
+    var sl = r.slots[uStart];
+    if (!sl || !sl.cid) return { ok: false, reason: 'no-slot' };
+    if (upsDeviceId) sl.feedUps = upsDeviceId; else delete sl.feedUps;
+    return { ok: true, feedUps: sl.feedUps || null };
+  }
+
   // E12: same Buy/Lease toggle for the rack FRAME itself (rent=true leases the
   // rack: its purchase price leaves capex, its monthly rate joins opex).
   function setRackAcq(room, rackId, rent) {
@@ -567,6 +587,8 @@
     fr.slots[fromU] = null;
     var rec = { u: toU, deviceId: slot.deviceId, cid: slot.cid };
     if (slot.locked) rec.locked = true;        // preserve lock across moves
+    if (slot.rent) rec.rent = true;            // preserve lease across moves
+    if (slot.feedUps) rec.feedUps = slot.feedUps;   // E18: preserve PDU power feed
     tr.slots[toU] = rec;
     return { ok: true };
   }
@@ -591,18 +613,29 @@
   // (default 75 °F) − source supplyTempF. The engine treats them as
   // negative contributions to the heat field.
 
+  // E16: cool sources carry a `role` - `supply` (cold-aisle diffusers, the
+  // default) or `return` (hot-aisle grilles that pull the exhaust plume). The
+  // `kind` (floor/overhead) axis is orthogonal. Return defaults sit near the
+  // room return temp (75 °F) on purpose: a return adds little cold BTU on its
+  // own; its value is removing the hot plume (see engine getCoolSourceCells).
   var COOL_DEFAULTS = {
     overhead: { cfm: 600, supplyTempF: 65, cost: 3000, watts: 300 },
     floor:    { cfm: 300, supplyTempF: 65, cost: 1500, watts: 150 }
+  };
+  var RETURN_DEFAULTS = {
+    overhead: { cfm: 800, supplyTempF: 75, cost: 1400, watts: 150 },
+    floor:    { cfm: 500, supplyTempF: 75, cost: 700,  watts: 90  }
   };
 
   function createCoolSource(opts) {
     opts = opts || {};
     var kind = (opts.kind === 'floor') ? 'floor' : 'overhead';
-    var d = COOL_DEFAULTS[kind];
+    var role = (opts.role === 'return') ? 'return' : 'supply';
+    var d = (role === 'return' ? RETURN_DEFAULTS : COOL_DEFAULTS)[kind];
     return {
       id:    opts.id || nextId('cs'),
       kind:  kind,
+      role:  role,
       gridCell: opts.gridCell ? [opts.gridCell[0]|0, opts.gridCell[1]|0] : [0, 0],
       cfm:         (opts.cfm != null) ? (opts.cfm | 0) : d.cfm,
       supplyTempF: (opts.supplyTempF != null) ? (opts.supplyTempF | 0) : d.supplyTempF,
@@ -622,13 +655,18 @@
   // Same-tile collision check. If a `kind` is passed, only return true
   // when a source of THAT kind already sits on the tile (floor and
   // overhead may coexist on the same tile because they live on
-  // architecturally separate layers).
-  function coolCellOccupied(room, x, y, kind) {
+  // architecturally separate layers). If a `role` is passed too, a supply
+  // and a return may also coexist on the same tile/kind (a cold-aisle
+  // supply next to a hot-aisle return in a tight room) - only a same-kind
+  // AND same-role duplicate is rejected.
+  function coolCellOccupied(room, x, y, kind, role) {
     if (!room.coolSources) return false;
     for (var i = 0; i < room.coolSources.length; i++) {
       var c = room.coolSources[i];
       if (c.gridCell[0] !== x || c.gridCell[1] !== y) continue;
-      if (!kind || c.kind === kind) return true;
+      if (kind && c.kind !== kind) continue;
+      if (role && (c.role || 'supply') !== role) continue;
+      return true;
     }
     return false;
   }
@@ -639,11 +677,13 @@
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     // No rack-tile rejection: cool sources live on physically separate
     // layers (under-floor / ceiling) and may sit on the same tile as
-    // a rack. Same-kind same-tile is still rejected to prevent silent
-    // duplicate placements.
-    if (coolCellOccupied(room, x, y, kind)) return { ok: false, reason: 'occupied' };
+    // a rack. Same-kind same-role same-tile is still rejected to prevent
+    // silent duplicate placements.
+    var role = (opts && opts.role === 'return') ? 'return' : 'supply';
+    if (coolCellOccupied(room, x, y, kind, role)) return { ok: false, reason: 'occupied' };
     var cs = createCoolSource({
       kind: kind,
+      role: role,
       gridCell: [x, y],
       cfm: opts && opts.cfm,
       supplyTempF: opts && opts.supplyTempF,
@@ -674,10 +714,11 @@
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     // Sources may sit on rack tiles (separate layer); reject only a
-    // same-kind collision on the destination.
+    // same-kind same-role collision on the destination.
     for (var i = 0; i < room.coolSources.length; i++) {
       var other = room.coolSources[i];
       if (other.id !== csId && other.kind === c.kind &&
+          (other.role || 'supply') === (c.role || 'supply') &&
           other.gridCell[0] === x && other.gridCell[1] === y) {
         return { ok: false, reason: 'occupied' };
       }
@@ -904,6 +945,14 @@
         ? { capKw: Math.max(0, +g.capKw || 0), transferSec: Math.max(0, +g.transferSec || 0) }
         : null;
     }
+    // E17: room-level UPS. A capacity of 0 (or absent) clears it.
+    if (patch.dcUps !== undefined) {
+      var du = patch.dcUps;
+      room.dcUps = (du && (+du.capKw || 0) > 0)
+        ? { capKw: Math.max(0, +du.capKw || 0), runtimeMin: Math.max(0, +du.runtimeMin || 0),
+            cost: Math.max(0, du.cost | 0), watts: Math.max(0, du.watts | 0) }
+        : null;
+    }
 
     // Drop any rack whose cell is now outside the room.
     room.racks = room.racks.filter(function (r) {
@@ -964,6 +1013,7 @@
     setDeviceLocked: setDeviceLocked,
     setDeviceAcq: setDeviceAcq,
     setRackAcq: setRackAcq,
+    setPduFeed: setPduFeed,
     editDeviceProperties: editDeviceProperties,
     findSlot: findSlot,
     slotsFree: slotsFree,
@@ -976,6 +1026,8 @@
     findCoolSource: findCoolSource,
     coolCellOccupied: coolCellOccupied,
     COOL_DEFAULTS: COOL_DEFAULTS,
+    RETURN_DEFAULTS: RETURN_DEFAULTS,
+    DC_UPS_DEFAULTS: DC_UPS_DEFAULTS,
     addUplink: addUplink,
     removeUplink: removeUplink,
     moveUplink: moveUplink,

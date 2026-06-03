@@ -172,9 +172,33 @@ Don't reverse these without asking:
 - **Rack "Fit" fits WIDTH, not height.** `rack-zoom-fit` calls
   `rackFitWidthZoom()` so the strip fills the pane width; a tall rack then
   scrolls vertically via the wheel. (Was `setRackZoom(1)` = fit-to-height.)
-- **Default room is 30 × 14 tiles**, not 20 × 14. Bigger panes welcome.
+- **Default room is 9 × 8 tiles, 6000 BTU/hr cooling, 3000 W power**
+  (user decision 2026-06-03, shrunk from 30 × 14 / 60000 / 30000 - a smaller
+  starter room). Set in `room.DEFAULTS`.
 - **Walls + south-wall door render around every room.** Door symbol is
   inline SVG (slab + swing arc + hinge dot), procedural per cellPx.
+- **Cooling is DIRECTIONAL (hot-aisle/cold-aisle), not a point-sink**
+  (E16, user decision 2026-06-03). Cool sources carry a `role`:
+  `supply` (cold diffusers, default) belong on the COLD aisle (a rack's
+  intake/front) and `return` (warm/orange grilles) belong on the HOT
+  aisle (a rack's exhaust). `engine.getCoolSourceCells` scales each by
+  placement (`SUPPLY_FACTOR`/`RETURN_FACTOR` via `buildAisleSets`/
+  `zoneFor`): supply dumped on the hot aisle is bypass (×0.15); cold-aisle
+  supply is credited to the served exhaust tile (`SUPPLY_REACH_HOT`);
+  returns DRAIN the hot tile (`returnDrainBtu`, clamped at 0). `role`
+  rides the share code as `rl:'r'` (supply elided). Don't revert cooling
+  to a non-directional sink. See TODO Done E16.
+
+- **UPS backup is per-instance with cross-rack PDU feeds** (E18, user
+  decision 2026-06-03 - chosen over an earlier `shared`-ability room pool,
+  which was removed). A UPS backs its OWN rack first; its spare capacity then
+  feeds racks whose PDU points at it via `slot.feedUps` (a UPS deviceId, set
+  in the PDU inspector's "Powered by UPS" dropdown). `engine.powerResilience`
+  allocates at the UPS-instance level (own-rack-first greedy). The room-level
+  UPS (E17, `room.dcUps`) covers any global remainder. `feedUps` rides the
+  share code as a positional `[rackIdx, slotU]` ref (`fu`) and re-resolves
+  after rehydrate (deviceIds regenerate). Don't reintroduce the `shared`
+  ability or a magic capacity pool. See TODO Done E17/E18.
 
 ## Theme architecture
 
@@ -261,11 +285,15 @@ Edge (not Chrome). Filter by URL substring because Edge spawns a
 - Bundle unrequested cleanups into a fix. Add them to TODO.md in a separate category of Fixes
 
 - **Showing the TODO backlog** - when the user asks to "show todos" (or
-  any equivalent), render the Remaining list from `TODO.md` as **one
-  unified table ranked S → L**, not split into per-tier tables. Columns:
-  ID, Feature, PreReq, Tier (PreReq sits between Feature and Tier and
-  lists the still-queued task IDs that must ship first; `-` when none).
-  Best-pick-first order across tiers (S rows first, then M, then L).
+  any equivalent), show **ALL sections** of `TODO.md` (user request
+  2026-06-03: "when asking for todo show all todos"), not just Remaining:
+  **Remaining**, then **Deferred**, then **Fixes**, then **Done**. Render
+  **Remaining** as **one unified table ranked S → L** (not split into
+  per-tier tables), columns ID, Feature, PreReq, Tier (PreReq sits between
+  Feature and Tier and lists the still-queued task IDs that must ship
+  first; `-` when none), best-pick-first across tiers (S rows first, then
+  M, then L). Done is long (100+ shipped items) - render it compactly
+  (ID + feature + tier, drop the long Notes) so it stays scannable.
 
 ## Reference docs
 

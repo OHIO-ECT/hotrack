@@ -94,6 +94,9 @@
     if (row.model)               entry.model            = row.model;
     if (row.cfm)                 entry.cfm              = num(row.cfm);
     if (row.supply_temp_f)       entry.supplyTempF      = num(row.supply_temp_f);
+    // E16: cooling entries split into supply diffusers (default) and hot-aisle
+    // returns. Only meaningful for category `cooling`; everything else omits it.
+    if (row.category === 'cooling') entry.role = (row.role === 'return') ? 'return' : 'supply';
     if (row.rent_usd_mo)         entry.rentUsdMo        = num(row.rent_usd_mo);   // E12: monthly lease rate
     return entry;
   }

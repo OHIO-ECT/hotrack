@@ -35,7 +35,7 @@
     var abilities = Object.create(null);
     var vmCapacity = 0, gpuCount = 0, storageTB = 0, cost = 0, rentMo = 0;
     var deviceCount = 0;
-    // E3: UPS runtime accumulators.
+    // E3: UPS runtime accumulators (this rack's own UPS units).
     var upsCount = 0, upsCapW = 0, upsEnergyWmin = 0, protectedW = 0, criticalCount = 0;
     var slots = rack && rack.slots ? rack.slots : [];
     var uMax = (rack && rack.rackUnits) || 48;
@@ -143,6 +143,13 @@
         ispCostMo += room.uplinks[ui].costMo || 0;
       }
     }
+    // E17: the room-level UPS is priced infrastructure - its purchase joins
+    // capex and its conversion/standby draw joins the room power budget (it is
+    // NOT backed load; it's the thing doing the backing).
+    if (room.dcUps && (room.dcUps.capKw || 0) > 0) {
+      cost  += room.dcUps.cost  || 0;
+      watts += room.dcUps.watts || 0;
+    }
     var equipCost = cost;             // racks/devices/uplinks, before cooling
     cost  += coolCost;
     watts += coolWatts;
@@ -173,33 +180,47 @@
   function findings(room, catalog) {
     var out = [];
     var cat = catalog || {};
+    // E4/E18: per-rack backing (local UPS + cross-rack PDU feed + room UPS) so
+    // the UPS warning reflects whether a rack is ACTUALLY backed, not just
+    // whether it has a UPS of its own.
+    var rez = powerResilience(room, cat);
     var i, j, r, s;
     for (i = 0; i < room.racks.length; i++) {
       r = room.racks[i];
       s = summarizeRack(r, cat);
+      // Display label (matches room.labelFor's "R<n>" auto-label; engine can't
+      // reach up to room.js, so mirror the convention here).
+      var label = r.label || ('R' + (i + 1));
       if (s.overU) {
         out.push({ severity: 'error', code: 'RACK_OVER_U',
           location: { kind: 'rack', rackId: r.id },
-          message: r.label + ' exceeds ' + s.uMax + 'U (using ' + s.uUsed + ').' });
+          message: label + ' exceeds ' + s.uMax + 'U (using ' + s.uUsed + ').' });
       }
       if (s.overWatts) {
         out.push({ severity: 'error', code: 'RACK_OVER_WATTS',
           location: { kind: 'rack', rackId: r.id },
-          message: r.label + ' draws ' + Math.round(s.watts) +
+          message: label + ' draws ' + Math.round(s.watts) +
             ' W (max ' + s.maxWatts + ').' });
       }
-      // E3: UPS coverage. Warn when a rack has powered compute/network gear but
-      // no UPS (loses everything on a power cut), or when the UPS is undersized
-      // for the load it must carry (it would trip, not ride through).
-      if (s.ups && s.ups.hasCritical && s.ups.count === 0) {
-        out.push({ severity: 'warn', code: 'RACK_NO_UPS',
-          location: { kind: 'rack', rackId: r.id },
-          message: r.label + ' has powered equipment but no UPS - it drops on a power cut.' });
-      } else if (s.ups && s.ups.overload) {
-        out.push({ severity: 'warn', code: 'RACK_UPS_OVER',
-          location: { kind: 'rack', rackId: r.id },
-          message: r.label + ' load ' + Math.round(s.ups.protectedW) +
-            ' W exceeds its UPS capacity ' + Math.round(s.ups.capW) + ' W (would trip on transfer).' });
+      // E3/E18: UPS coverage. A rack is "backed" if its critical load is carried
+      // by its own UPS, by a PDU feed from a UPS in another rack, or by the room
+      // UPS. Warn only when it's actually under-protected.
+      var rb = rez.byRack && rez.byRack[r.id];
+      if (s.ups && s.ups.hasCritical) {
+        var load    = rb ? rb.load : (s.ups.protectedW || 0);
+        var backedW = rb ? rb.prot : 0;
+        if (backedW < load - 0.5) {
+          if (backedW <= 0.5 && s.ups.count === 0) {
+            out.push({ severity: 'warn', code: 'RACK_NO_UPS',
+              location: { kind: 'rack', rackId: r.id },
+              message: label + ' has powered equipment but no UPS - it drops on a power cut.' });
+          } else {
+            out.push({ severity: 'warn', code: 'RACK_UPS_OVER',
+              location: { kind: 'rack', rackId: r.id },
+              message: label + ' is only partly backed (' + Math.round(backedW) + ' of ' +
+                Math.round(load) + ' W) - the rest drops on a power cut.' });
+          }
+        }
       }
       // slot overlap check
       var occ = new Array(r.rackUnits || 48);
@@ -210,14 +231,14 @@
         if (!e) {
           out.push({ severity: 'error', code: 'MISSING_DEVICE_DEF',
             location: { kind: 'slot', rackId: r.id, uStart: sl.u },
-            message: 'Unknown device "' + sl.cid + '" in ' + r.label + '.' });
+            message: 'Unknown device "' + sl.cid + '" in ' + label + '.' });
           continue;
         }
         for (var k = sl.u; k < sl.u + (e.u || 1); k++) {
           if (occ[k]) {
             out.push({ severity: 'error', code: 'SLOT_OVERLAP',
               location: { kind: 'slot', rackId: r.id, uStart: sl.u },
-              message: 'Devices overlap at U' + (k + 1) + ' in ' + r.label + '.' });
+              message: 'Devices overlap at U' + (k + 1) + ' in ' + label + '.' });
           } else {
             occ[k] = true;
           }
@@ -543,14 +564,70 @@
     return { contained: contained, aisles: aisles };
   }
 
-  // E8: turn cool sources into negative heat deposits.
+  // E16: cold-aisle / hot-aisle classification for cool sources. A tile is
+  // HOT if it is a rack's exhaust (hotNeighbor) tile or a cell inside any
+  // contained hot aisle; COLD if it is a rack's intake (front) tile. When a
+  // tile is both, HOT wins - a supply dropped there is still partly dumping
+  // into an exhaust. Sets are keyed by p = y*W + x.
+  function coldNeighbor(rack) {
+    var d = hotDirVec(rack.orientation);
+    return { x: rack.gridCell[0] - d[0], y: rack.gridCell[1] - d[1] };
+  }
+
+  function buildAisleSets(room, W, H, aisleInfo) {
+    var hot = Object.create(null), cold = Object.create(null);
+    // coldToHot maps a cold-aisle tile to the exhaust tile of the rack it
+    // fronts. Cold supply air passes THROUGH that rack and carries heat off
+    // its exhaust, so a cold-aisle supply's cooling is credited mostly to the
+    // served hot tile - which is why correct placement actually cools the
+    // peak, and bypass (supply dumped on the hot aisle) does not.
+    var coldToHot = Object.create(null);
+    var racks = (room && room.racks) || [];
+    function inb(x, y) { return x >= 0 && x < W && y >= 0 && y < H; }
+    function add(set, x, y) { if (inb(x, y)) set[y * W + x] = true; }
+    for (var i = 0; i < racks.length; i++) {
+      var h = hotNeighbor(racks[i]);  add(hot,  h.x, h.y);
+      var c = coldNeighbor(racks[i]); add(cold, c.x, c.y);
+      if (inb(c.x, c.y) && inb(h.x, h.y)) coldToHot[c.y * W + c.x] = h.y * W + h.x;
+    }
+    var aisles = (aisleInfo && aisleInfo.aisles) || [];
+    for (var a = 0; a < aisles.length; a++) {
+      var cells = aisles[a].cells || [];
+      for (var k = 0; k < cells.length; k++) add(hot, cells[k].x, cells[k].y);
+    }
+    return { hot: hot, cold: cold, coldToHot: coldToHot };
+  }
+
+  function zoneFor(p, sets) {
+    if (sets.hot[p])  return 'hot';
+    if (sets.cold[p]) return 'cold';
+    return 'neutral';
+  }
+
+  // E8: a SUPPLY cool source's nameplate capacity.
   //   BTU/hr removed = 1.08 × CFM × ΔT, ΔT = ROOM_RETURN_F − supplyTempF.
-  // Overhead diffusers deposit on their own tile only. Floor tiles
-  // spread across a 5-cell stencil (own=40 %, each cardinal=15 %) so
-  // the under-floor plenum's broader coupling is visible in the heat
-  // field even before diffusion runs. Out-of-bounds shares are dropped
-  // (less cooling against a wall — physically reasonable).
+  // (getCoolSourceCells scales this by placement and spreads it: overhead
+  // diffusers deposit on their own tile only; floor tiles spread across a
+  // 5-cell stencil - own=40 %, each cardinal=15 % - so the under-floor
+  // plenum's broader coupling is visible in the heat field even before
+  // diffusion runs. Out-of-bounds shares are dropped - less cooling against
+  // a wall, physically reasonable.) Returns use a different basis (see below).
   var ROOM_RETURN_F = 75;
+
+  // E16: cool-source effectiveness depends on placement relative to the
+  // aisles. A SUPPLY diffuser (cold air) wins on the COLD aisle and
+  // short-circuits as bypass air if dumped on the HOT aisle; a RETURN grille
+  // wins on the HOT aisle and short-circuits cold supply if dropped on the
+  // COLD aisle. A return adds little cold BTU of its own (its supplyTempF sits
+  // near ROOM_RETURN_F); instead it DRAINS the hot plume - removing up to
+  // ~1.08 × CFM × HOT_AISLE_PROXY_F of the heat actually present on its tile.
+  // A correctly placed (hot-aisle) return also lets cold-aisle supplies run a
+  // little harder (COUPLED_SUPPLY), rewarding the full hot/cold-aisle design.
+  var SUPPLY_FACTOR     = { cold: 1.0, hot: 0.15, neutral: 0.5 };
+  var RETURN_FACTOR     = { hot: 1.0, cold: 0.2,  neutral: 0.5 };
+  var HOT_AISLE_PROXY_F = 20;
+  var COUPLED_SUPPLY    = 1.25;
+  var SUPPLY_REACH_HOT  = 0.6;   // share of cold-aisle supply credited to the served exhaust tile
 
   // B2: the heat overlay normalizes the post-diffusion field against this
   // FIXED reference (BTU/hr per tile) instead of the field's own max, so the
@@ -566,16 +643,59 @@
     return 1.08 * (c.cfm | 0) * dT;
   }
 
-  function getCoolSourceCells(room, W, H) {
+  // E16: a RETURN grille's nameplate heat-removal (achieved on the hot aisle).
+  // Placement scaling + the drain-to-zero clamp are applied in the field pass.
+  function returnDrainBtu(c) {
+    return 1.08 * (c.cfm | 0) * HOT_AISLE_PROXY_F;
+  }
+
+  function getCoolSourceCells(room, W, H, sets) {
     var out = [];
     if (!room.coolSources) return out;
+    sets = sets || { hot: Object.create(null), cold: Object.create(null) };
+    // Does at least one return sit on a hot aisle? Cold-aisle supplies get a
+    // coupling bonus when the hot air is actually being captured.
+    var hasHotReturn = false;
+    for (var r = 0; r < room.coolSources.length; r++) {
+      var rc = room.coolSources[r];
+      if (rc.role === 'return' &&
+          sets.hot[(rc.gridCell[1] | 0) * W + (rc.gridCell[0] | 0)]) {
+        hasHotReturn = true;
+        break;
+      }
+    }
     for (var i = 0; i < room.coolSources.length; i++) {
       var c = room.coolSources[i];
-      var q = coolSourceBtu(c);
-      if (q <= 0) continue;
       var x = c.gridCell[0] | 0, y = c.gridCell[1] | 0;
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      if (c.kind === 'floor') {
+      var zone = zoneFor(y * W + x, sets);
+      if (c.role === 'return') {
+        // A return drains the hot plume; capacity ~ CFM × proxy ΔT, scaled by
+        // placement. `drain` tells the field pass to clamp at 0 (a return can
+        // only remove heat that is there - never carve a cold hole).
+        var rq = 1.08 * (c.cfm | 0) * HOT_AISLE_PROXY_F * RETURN_FACTOR[zone];
+        if (rq <= 0) continue;
+        out.push({ x: x, y: y, btu: -rq, drain: true });
+        continue;
+      }
+      // Supply diffuser: negative heat scaled by placement, plus the
+      // hot-return coupling bonus when it sits on the cold aisle.
+      var q = coolSourceBtu(c);
+      if (q <= 0) continue;
+      var eff = SUPPLY_FACTOR[zone];
+      if (zone === 'cold' && hasHotReturn) eff *= COUPLED_SUPPLY;
+      q *= eff;
+      // Cold-aisle supply: its air passes through the served rack and carries
+      // heat off the EXHAUST, so most of its cooling lands (as a drain) on
+      // that rack's hot tile - this is what makes correct placement cool the
+      // peak. Bypass (hot-aisle) and open-floor (neutral) supplies just cool
+      // their own tile, so they barely touch the plume.
+      var hp = (zone === 'cold' && sets.coldToHot) ? sets.coldToHot[y * W + x] : null;
+      if (hp != null) {
+        var hy = (hp / W) | 0, hx = hp - hy * W;
+        out.push({ x: hx, y: hy, btu: -q * SUPPLY_REACH_HOT, drain: true });
+        out.push({ x: x,  y: y,  btu: -q * (1 - SUPPLY_REACH_HOT) });
+      } else if (c.kind === 'floor') {
         out.push({ x: x, y: y, btu: -q * 0.40 });
         if (y > 0)     out.push({ x: x,     y: y - 1, btu: -q * 0.15 });
         if (y < H - 1) out.push({ x: x,     y: y + 1, btu: -q * 0.15 });
@@ -692,8 +812,8 @@
     return { usdPerMonth: mo, usdPerYear: mo * 12, overCap: over };
   }
 
-  // E4: room power resilience. Rolls the per-rack UPS picture ([[E3]]) together
-  // with the standby generator into one posture for a utility power cut:
+  // E4: room power resilience. Rolls the UPS picture ([[E3]]) together with the
+  // standby generator into one posture for a utility power cut:
   //   'generator' - the UPS bridges the transfer gap AND the generator can carry
   //                 the whole equipment load -> rides through indefinitely (fuel).
   //   'ups'       - battery-only: protected load runs for a finite runtime, then
@@ -701,19 +821,98 @@
   //                 before the UPS dies).
   //   'off'       - powered load with no UPS to ride a cut at all.
   // Blended room UPS runtime = total battery energy / total protected load.
+  //
+  // E18 (cross-rack feeds): a UPS backs its OWN rack first; its SPARE capacity
+  // is then available to other racks whose PDU draws from it (`slot.feedUps` =
+  // that UPS's deviceId). E17: a room-level UPS covers whatever's still unbacked,
+  // globally. Allocation is a deterministic greedy (own-rack first, then PDU
+  // feeds in encounter order, then the room pool) - no LP, easy to explain.
   function powerResilience(room, catalog) {
     var cat = catalog || room, racks = (room && room.racks) || [];
-    var totalEquipW = 0, protectedW = 0, upsEnergyWmin = 0, unprotectedW = 0;
+    var ups = [];                 // UPS instances: {id, rackIdx, capW, energyWmin, remaining}
+    var byId = Object.create(null);
+    var rackLoad = [], rackCrit = [], pduFeeds = [];   // pduFeeds: {rackIdx, upsId}
     for (var i = 0; i < racks.length; i++) {
-      var u = summarizeRack(racks[i], cat).ups || {};
-      var load = u.protectedW || 0;
-      totalEquipW += load;                                   // non-UPS rack draw = the load to back
-      if (u.count > 0 && !u.overload && load > 0) {
-        protectedW += load;
-        upsEnergyWmin += load * (u.runtimeMin || 0);         // recovers the rack's battery energy
-      } else if (u.hasCritical) {
-        unprotectedW += load;
+      var slots = racks[i].slots || [];
+      var load = 0, crit = false;
+      for (var j = 0; j < slots.length; j++) {
+        var sl = slots[j];
+        if (!sl || !sl.cid) continue;
+        var e = data.getEntry(sl.cid, cat && cat.customCatalog);
+        if (!e) continue;
+        if (e.category === 'ups') {
+          var cw = upsCapacityW(e);
+          var unit = { id: sl.deviceId, rackIdx: i, capW: cw,
+                       energyWmin: cw * (e.runtimeMinAtLoad || 0), remaining: cw };
+          ups.push(unit); byId[sl.deviceId] = unit;
+        } else {
+          load += e.watts || 0;
+          if (e.category === 'switch' || e.category === 'server' ||
+              e.category === 'gpu' || e.category === 'nas') crit = true;
+          if (e.category === 'pdu' && sl.feedUps) pduFeeds.push({ rackIdx: i, upsId: sl.feedUps });
+        }
       }
+      rackLoad.push(load); rackCrit.push(crit);
+    }
+    var totalEquipW = 0;
+    for (var t = 0; t < rackLoad.length; t++) totalEquipW += rackLoad[t];
+
+    var rackProt = new Array(racks.length);
+    for (var z = 0; z < rackProt.length; z++) rackProt[z] = 0;
+    var protectedW = 0, upsEnergyWmin = 0;
+    var energyCounted = Object.create(null);
+    function drawFrom(unit, want) {
+      var take = Math.min(unit.remaining, want);
+      if (take <= 0) return 0;
+      unit.remaining -= take;
+      if (!energyCounted[unit.id]) { upsEnergyWmin += unit.energyWmin; energyCounted[unit.id] = true; }
+      return take;
+    }
+    // 1. Local: each UPS backs its own rack's load first.
+    for (var r1 = 0; r1 < racks.length; r1++) {
+      var need = rackLoad[r1] - rackProt[r1];
+      for (var a = 0; a < ups.length && need > 0; a++) {
+        if (ups[a].rackIdx !== r1) continue;
+        var got = drawFrom(ups[a], need);
+        rackProt[r1] += got; protectedW += got; need -= got;
+      }
+    }
+    // 2. E18 cross-rack: a PDU draws its rack's still-unbacked load from the
+    //    spare capacity of the UPS it points to (own rack already reserved).
+    for (var p = 0; p < pduFeeds.length; p++) {
+      var rf = pduFeeds[p].rackIdx, unit2 = byId[pduFeeds[p].upsId];
+      if (!unit2) continue;
+      var deficit = rackLoad[rf] - rackProt[rf];
+      if (deficit <= 0) continue;
+      var got2 = drawFrom(unit2, deficit);
+      rackProt[rf] += got2; protectedW += got2;
+    }
+    // 3. E17 room UPS: covers whatever's still unbacked, distributed across the
+    //    racks that still have a deficit (greedy, rack order) so per-rack
+    //    backing stays exact.
+    var du = room && room.dcUps;
+    var dcUpsCapW = du ? (du.capKw || 0) * 1000 : 0;
+    var poolEnergyWmin = dcUpsCapW * (du ? (du.runtimeMin || 0) : 0);
+    var poolRemaining = dcUpsCapW, poolCoveredW = 0;
+    for (var r3 = 0; r3 < racks.length && poolRemaining > 0; r3++) {
+      var def3 = rackLoad[r3] - rackProt[r3];
+      if (def3 <= 0) continue;
+      var take3 = Math.min(poolRemaining, def3);
+      rackProt[r3] += take3; protectedW += take3; poolRemaining -= take3; poolCoveredW += take3;
+    }
+    if (poolCoveredW > 0) upsEnergyWmin += poolEnergyWmin;
+
+    // Critical load still unbacked after local + cross-rack feeds + room pool.
+    var unprotectedW = 0;
+    for (var r2 = 0; r2 < racks.length; r2++) {
+      if (rackCrit[r2]) unprotectedW += Math.max(0, rackLoad[r2] - rackProt[r2]);
+    }
+    // Per-rack backing (local UPS + cross-rack PDU feed + room pool). Drives the
+    // rack readout AND the RACK_NO_UPS warning, so a rack backed remotely or by
+    // the room UPS is NOT falsely flagged "no UPS".
+    var byRack = Object.create(null);
+    for (var b = 0; b < racks.length; b++) {
+      byRack[racks[b].id] = { load: rackLoad[b], prot: rackProt[b] };
     }
     var runtimeMin = protectedW > 0 ? upsEnergyWmin / protectedW : 0;
     var gen = room && room.generator;
@@ -731,7 +930,10 @@
       totalEquipW: totalEquipW, protectedW: protectedW, unprotectedW: unprotectedW,
       hasGen: !!gen, genCapW: genCapW, transferSec: transferSec,
       genUndersized: !!gen && totalEquipW > 0 && genCapW < totalEquipW,
-      genTransferGap: !!gen && genAdequate && !transferBridged
+      genTransferGap: !!gen && genAdequate && !transferBridged,
+      // E17/E18: room UPS + cross-rack PDU feeds.
+      dcUpsCapW: dcUpsCapW, hasDcUps: dcUpsCapW > 0,
+      poolCoveredW: poolCoveredW, feedCount: pduFeeds.length, byRack: byRack
     };
   }
 
@@ -902,8 +1104,10 @@
     var N = W * H;
     var S = new Float32Array(N);
     // UI7: racks in a back-to-back hot aisle get a containment discount -
-    // their hot-side deposit is halved.
-    var contained = hotAisleInfo(room).contained;
+    // their hot-side deposit is halved. E16: reuse the same aisle info to
+    // classify cold/hot tiles for cool-source effectiveness.
+    var aisleInfo = hotAisleInfo(room);
+    var contained = aisleInfo.contained;
     for (var i = 0; i < room.racks.length; i++) {
       var rk = room.racks[i];
       var factor = contained[rk.id] ? 0.5 : 1;
@@ -913,11 +1117,15 @@
         S[idx] += srcs[k].btu * factor;
       }
     }
-    // E8: cool sources subtract from S before diffusion runs.
-    var sinks = getCoolSourceCells(room, W, H);
+    // E8/E16: cool sources subtract from S before diffusion runs. Supply
+    // diffusers add negative heat (scaled by placement); returns DRAIN the hot
+    // plume and clamp at 0 so they never carve a cold hole below ambient.
+    var sets = buildAisleSets(room, W, H, aisleInfo);
+    var sinks = getCoolSourceCells(room, W, H, sets);
     for (var si = 0; si < sinks.length; si++) {
-      var sx = sinks[si].x, sy = sinks[si].y;
-      S[sy * W + sx] += sinks[si].btu;
+      var sp = sinks[si].y * W + sinks[si].x;
+      if (sinks[si].drain) S[sp] = Math.max(0, S[sp] + sinks[si].btu);
+      else                 S[sp] += sinks[si].btu;
     }
     var F = new Float32Array(S);
     var Fp = new Float32Array(N);
@@ -1042,6 +1250,7 @@
     rackNetBw: rackNetBw,
     getCoolSourceCells: getCoolSourceCells,
     coolSourceBtu: coolSourceBtu,
+    returnDrainBtu: returnDrainBtu,
     totalCoolBtu: totalCoolBtu,
     baseCoolCost: baseCoolCost,
     powerCost: powerCost,
@@ -1050,6 +1259,7 @@
     ispCost: ispCost,                // E10: usage-based ISP transit rate
     ispUsage: ispUsage,
     powerResilience: powerResilience,  // E4: generator + UPS power-cut posture
+    upsCapacityW: upsCapacityW,        // E3/E18: a UPS entry's backed watts (VA x PF)
     tco: tco,                          // E5: capex + multi-year opex (cost of ownership)
     pue: pue,                          // E15: Power Usage Effectiveness (cooling overhead)
     evaluateAcceptance: evaluateAcceptance,   // UI5: faculty grade rubric (live pass/fail)

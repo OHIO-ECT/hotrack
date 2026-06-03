@@ -597,25 +597,32 @@
     var P = [], N = [], C = [], ceilH = roomCeilH(st), cs = st.coolSources || [];
     for (var ci = 0; ci < cs.length; ci++) {
       var cgx = cs[ci].gridCell[0], cgy = cs[ci].gridCell[1];
+      // E16: supply diffusers are cyan (cold push); hot-aisle returns are
+      // warm/orange (drain). Same geometry, role-keyed color so they read
+      // apart in 3D the way they do in the 2D overhead view.
+      var isRet = (cs[ci].role === 'return');
+      var acc1 = isRet ? [0.88,0.48,0.22] : [0.12,0.74,0.82];
+      var acc2 = isRet ? [0.96,0.68,0.40] : [0.66,0.92,0.97];
+      var acc3 = isRet ? [0.62,0.34,0.16] : [0.20,0.55,0.66];
       if (cs[ci].kind === 'floor') {
         pushBox(P,N,C, cgx+0.08,0,cgy+0.08, cgx+0.92,0.05,cgy+0.92, [0.20,0.22,0.24]);   // grate body
         for (var hx = 0; hx < 4; hx++) for (var hz = 0; hz < 4; hz++) {
           var ox = cgx + 0.16 + hx * 0.18, oz = cgy + 0.16 + hz * 0.18;
-          pushBox(P,N,C, ox,0.045,oz, ox+0.1,0.058,oz+0.1, [0.12,0.74,0.82]);            // airflow hole
+          pushBox(P,N,C, ox,0.045,oz, ox+0.1,0.058,oz+0.1, acc1);                        // airflow hole
         }
       } else {
         var top = ceilH - 0.02;
-        // cyan top plate (identifiable from above) ...
-        pushBox(P,N,C, cgx+0.10,top-0.05,cgy+0.10, cgx+0.90,top,cgy+0.90, [0.16,0.72,0.82]);
-        // ... with raised light-cyan concentric ridges on the top surface
+        // top plate (identifiable from above) ...
+        pushBox(P,N,C, cgx+0.10,top-0.05,cgy+0.10, cgx+0.90,top,cgy+0.90, acc1);
+        // ... with raised concentric ridges on the top surface
         for (var tr = 0; tr < 3; tr++) {
           var ti = 0.16 + tr * 0.11;
-          pushSquareRing(P,N,C, cgx+ti,cgy+ti, cgx+1-ti,cgy+1-ti, top, top+0.02, 0.03, [0.66,0.92,0.97]);
+          pushSquareRing(P,N,C, cgx+ti,cgy+ti, cgx+1-ti,cgy+1-ti, top, top+0.02, 0.03, acc2);
         }
         // downward throw vanes (seen from below / in walk mode)
         for (var rr = 0; rr < 3; rr++) {
           var ins = 0.16 + rr * 0.10, yy = top - 0.07 - rr * 0.03;
-          pushSquareRing(P,N,C, cgx+ins,cgy+ins, cgx+1-ins,cgy+1-ins, yy-0.02,yy, 0.03, [0.20,0.55,0.66]);
+          pushSquareRing(P,N,C, cgx+ins,cgy+ins, cgx+1-ins,cgy+1-ins, yy-0.02,yy, 0.03, acc3);
         }
       }
     }

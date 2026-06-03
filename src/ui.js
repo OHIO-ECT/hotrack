@@ -478,7 +478,8 @@
           var kind = (ui.armed === 'add-floor') ? 'floor' : 'overhead';
           var cv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
           var copts = (cv && cv.category === 'cooling')
-            ? { cfm: cv.cfm, supplyTempF: cv.supplyTempF, cost: cv.cost, watts: cv.watts }
+            ? { cfm: cv.cfm, supplyTempF: cv.supplyTempF, cost: cv.cost, watts: cv.watts,
+                role: (cv.role === 'return') ? 'return' : 'supply' }
             : undefined;
           var cres = deps.room.addCoolSource(state, kind, [ccell.x, ccell.y], copts);
           if (cres.ok) {
@@ -486,7 +487,10 @@
             renderCoolSources();
             mutated();                                  // armed mode stays on so the user can drop several in a row
           } else if (cres.reason === 'occupied') {
-            toast('A ' + (kind === 'floor' ? 'floor diffuser' : 'diffuser') + ' is already on that tile.');
+            var noun = (copts && copts.role === 'return')
+              ? (kind === 'floor' ? 'floor return' : 'return grille')
+              : (kind === 'floor' ? 'floor diffuser' : 'diffuser');
+            toast('A ' + noun + ' is already on that tile.');
           } else {
             toast('Out of bounds.');
           }
@@ -1045,8 +1049,7 @@
         if (res.ok) { select({ kind: 'rack', rackId: res.rack.id }); renderRoom(); renderRack(); mutated(); }
         else toast(res.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.');
       } else if (b.dataset.ctx === 'paste-here' && rackClipboard) {
-        pasteRackAt(cell);
-        mutated();
+        pasteRackAt(cell);                          // pasteRackAt calls mutated() (F11)
       }
       closeRackContextMenu();
     });
@@ -1084,8 +1087,7 @@
       var src = deps.room.findRack(state, rackId);
       var cell = src ? findEmptyAdjacentCell(src.gridCell) : null;
       if (!cell) { toast('No empty tile to paste into.'); return; }
-      pasteRackAt(cell);
-      mutated();
+      pasteRackAt(cell);                            // pasteRackAt calls mutated() (F11)
       return;
     }
     if (action === 'rotate') {
@@ -1153,6 +1155,10 @@
     state.racks.push(newRack);
     select({ kind: 'rack', rackId: newRack.id });
     renderRoom(); renderRack(); renderDetails();
+    // F11: route the paste through the mutate chokepoint so it recomputes AND
+    // pushes an undo snapshot. Centralized here (not at each caller) so no
+    // paste path can forget it - the pasted rack is now undoable.
+    mutated();
     toast('Rack pasted.');
   }
 
@@ -1477,8 +1483,7 @@
       cell = anchor ? findEmptyAdjacentCell(anchor.gridCell) : findFirstEmptyCell();
     }
     if (!cell) { toast('No empty tile to paste into.'); return true; }
-    pasteRackAt(cell);
-    mutated();
+    pasteRackAt(cell);                              // pasteRackAt calls mutated() (F11)
     return true;
   }
 
@@ -1704,6 +1709,10 @@
     var tag = '';
     if (customIds[ee.id]) tag = ' <span class="hr-pal-cust">custom</span>';
     else if (ee.vendor)   tag = ' <span class="hr-pal-vendor">' + esc(ee.vendor) + '</span>';
+    // E16: flag hot-aisle returns so they read distinctly from blue supply
+    // diffusers in the same cooling layer.
+    var isReturn = (ee.role === 'return');
+    if (isReturn) tag += ' <span class="hr-pal-return">return</span>';
     var qCount = paletteQueueCounts()[ee.id] || 0;
     var qBadge = qCount ? '<span class="hr-pal-qbadge" title="Queued ×' + qCount +
                           '">×' + qCount + '</span>' : '';
@@ -1714,6 +1723,7 @@
     var uSpan = (entryLayers(ee).indexOf('rack') >= 0 && !isRoomStampEntry(ee)) ?
       '<span class="hr-pal-u">' + ee.u + 'U</span>' : '';
     return '<div class="hr-palette-item' + (qCount ? ' hr-palette-item-queued' : '') + activeCls +
+           (isReturn ? ' hr-palette-item-return' : '') +
            '" data-cid="' + esc(ee.id) + '" title="' + esc(describeEntry(ee)) + '">' +
              uSpan +
              '<span class="hr-pal-name">' + esc(ee.name) + tag + '</span>' +
@@ -1941,7 +1951,13 @@
     if (e.vmCapacity) parts.push(e.vmCapacity + ' VM');
     if (e.gpuCount)   parts.push(e.gpuCount + ' GPU');
     if (e.storageTB)  parts.push(e.storageTB + ' TB');
-    if (e.cfm)        parts.push(e.cfm + ' CFM @ ' + e.supplyTempF + '°F');
+    if (e.cfm) {
+      // E16: a return is a hot-aisle drain (no chilled supply temp); a supply
+      // diffuser advertises its CFM @ supply temp.
+      parts.push(e.role === 'return'
+        ? (e.cfm + ' CFM return (hot aisle)')
+        : (e.cfm + ' CFM @ ' + e.supplyTempF + '°F'));
+    }
     if (e.bwUpBps)    parts.push(prettyBps(e.bwUpBps));
     return e.name + ' - ' + parts.join(', ');
   }
@@ -2258,9 +2274,25 @@
               'px;width:' + pr.w + 'px;height:' + pr.h + 'px">' +
                 '<span class="hr-rack-label-overlay">' + esc(label) + '</span>' +
                 '<span class="hr-cold hr-cold-' + coldSide + '"></span>' +
+                '<span class="hr-hot hr-hot-' + r.orientation + '"></span>' +
               '</div>';
     }
     els.roomRacks.innerHTML = html;
+  }
+
+  // E16: louver slats overlaid on a return grille so it reads "air pulled in"
+  // (warm drain) vs a supply diffuser's solid fill (cold push). Three
+  // horizontal lines, inset more for the round overhead grille.
+  function coolReturnLouvers(size, isFloor) {
+    var pad = isFloor ? size * 0.22 : size * 0.30;
+    var x1 = pad.toFixed(1), x2 = (size - pad).toFixed(1);
+    var ys = [size * 0.35, size * 0.5, size * 0.65];
+    var g = '<g class="hr-cool-louver">';
+    for (var i = 0; i < ys.length; i++) {
+      g += '<line x1="' + x1 + '" y1="' + ys[i].toFixed(1) +
+           '" x2="' + x2 + '" y2="' + ys[i].toFixed(1) + '"/>';
+    }
+    return g + '</g>';
   }
 
   // E8: cool sources live on two layers, stacked architecturally.
@@ -2268,8 +2300,9 @@
   // means they read as "below the floor," and a rack moved on top
   // visually covers them. Overhead diffusers (ceiling) sit ABOVE the
   // walls - z-index 5 means they read as "hanging from the ceiling"
-  // and stay visible over racks. Inline-SVG triangles, sized to one
-  // tile, with a tooltip carrying CFM × ΔT capacity in BTU/hr.
+  // and stay visible over racks. Inline-SVG shapes, sized to one tile,
+  // with a tooltip carrying capacity in BTU/hr (supply = CFM × ΔT chilling;
+  // return = CFM × proxy ΔT drain).
   function renderCoolSources() {
     var px = ui.cellPx;
     if (!els.roomCoolFloor || !els.roomCoolOver) return;
@@ -2288,14 +2321,24 @@
       var c = state.coolSources[i];
       var x = c.gridCell[0] * px + inset;
       var y = c.gridCell[1] * px + inset;
-      var btu = deps.engine.coolSourceBtu(c);
-      var label = (c.kind === 'floor' ? 'Floor tile (below)' : 'Overhead diffuser (above)') +
-                  ' · ' + c.cfm + ' CFM @ ' + c.supplyTempF + '°F · ' +
-                  Math.round(btu) + ' BTU/hr · $' + (c.cost || 0).toLocaleString() +
-                  ' · ' + (c.watts || 0) + ' W';
-      // Floor tiles render as 2×2 ft squares (one full tile).
-      // Overhead diffusers render as round 2 ft Ø circles (inscribed in
-      // the same tile).
+      var isReturn = (c.role === 'return');
+      // Returns are drains (warm grilles) - label by how much heat they pull
+      // off the hot aisle, not by the supply chilling formula.
+      var label;
+      if (isReturn) {
+        label = (c.kind === 'floor' ? 'Floor return (below)' : 'Return grille (above)') +
+                ' · ' + c.cfm + ' CFM · removes up to ' +
+                Math.round(deps.engine.returnDrainBtu(c)) + ' BTU/hr on the hot aisle · $' +
+                (c.cost || 0).toLocaleString() + ' · ' + (c.watts || 0) + ' W';
+      } else {
+        label = (c.kind === 'floor' ? 'Floor diffuser (below)' : 'Overhead diffuser (above)') +
+                ' · ' + c.cfm + ' CFM @ ' + c.supplyTempF + '°F · ' +
+                Math.round(deps.engine.coolSourceBtu(c)) + ' BTU/hr · $' +
+                (c.cost || 0).toLocaleString() + ' · ' + (c.watts || 0) + ' W';
+      }
+      // Floor sources render as 2×2 ft squares (one full tile); overhead as
+      // round 2 ft Ø circles. Returns get louver lines (air pulled in) over
+      // the base shape so they read distinctly from the solid-fill supplies.
       var shape;
       if (c.kind === 'floor') {
         shape = '<rect x="0.5" y="0.5" width="' + (size - 1) + '" height="' + (size - 1) +
@@ -2304,8 +2347,11 @@
         var r = (size - 1) / 2;
         shape = '<circle cx="' + (size / 2) + '" cy="' + (size / 2) + '" r="' + r + '"/>';
       }
+      if (isReturn) shape += coolReturnLouvers(size, c.kind === 'floor');
+      var cls = isReturn ? ('hr-cool hr-cool-return-' + c.kind)
+                         : ('hr-cool hr-cool-' + c.kind);
       var csSel = (ui.selection.kind === 'coolSource' && ui.selection.csId === c.id) ? ' hr-cool-sel' : '';
-      var svg = '<svg class="hr-cool hr-cool-' + c.kind + csSel + '" ' +
+      var svg = '<svg class="' + cls + csSel + '" ' +
                 'data-cool-id="' + esc(c.id) + '" ' +
                 'role="button" tabindex="0" title="' + esc(label) + '" ' +
                 'style="left:' + x + 'px;top:' + y + 'px;width:' + size + 'px;height:' + size + 'px" ' +
@@ -2747,6 +2793,13 @@
     ctxMenuEl = menu;
   }
 
+  // F12: data-center-floor power reads in kW (the underlying powerWatts state
+  // stays in watts; we divide at render). Up to one decimal, trailing .0
+  // dropped. Per-device / per-rack power keeps its native watts.
+  function kwNum(watts) {
+    return (Math.round((watts || 0) / 100) / 10).toLocaleString();
+  }
+
   function renderTopReadout() {
     if (!ui.lastSummary) return;
     var s = ui.lastSummary;
@@ -2756,7 +2809,7 @@
     var line1 = [];
     line1.push('Racks: ' + s.rackCount);
     line1.push(costToken(s, budget));
-    line1.push(Math.round(s.watts) + ' / ' + s.powerCap + ' W');
+    line1.push(kwNum(s.watts) + ' / ' + kwNum(s.powerCap) + ' kW');
     var line2 = [];
     line2.push(Math.round(s.btu) + ' / ' + s.coolingCap + ' BTU');
     if (s.vmCapacity) line2.push(s.vmCapacity + ' VM');
@@ -2798,11 +2851,15 @@
     var rez = s.resilience;
     if (kpisOn && rez && rez.tier !== 'none') {
       var rtxt, rcls, rtip;
+      // E17: room-UPS coverage; E18: PDUs drawing from UPSs in other racks.
+      var poolNote = '';
+      if (rez.hasDcUps && rez.poolCoveredW > 0) poolNote += ' Room UPS covers ' + Math.round(rez.poolCoveredW) + ' W.';
+      if (rez.feedCount > 0) poolNote += ' ' + rez.feedCount + ' PDU feed' + (rez.feedCount > 1 ? 's' : '') + ' draw from a UPS in another rack.';
       if (rez.tier === 'generator') {
         rtxt = '🔌 Generator'; rcls = 'hr-resil-ok';
         rtip = 'Rides a power cut indefinitely (fuel permitting): the UPS bridges the ' + rez.transferSec +
           ' s transfer and the ' + Math.round(rez.genCapW / 1000) + ' kW generator carries the ' +
-          Math.round(rez.totalEquipW) + ' W load.';
+          Math.round(rez.totalEquipW) + ' W load.' + poolNote;
       } else if (rez.tier === 'ups') {
         var bad = rez.genTransferGap || rez.genUndersized || rez.unprotectedW > 0;
         rtxt = '🔋 ' + fmtRuntime(rez.runtimeMin) + (bad ? ' ⚠' : '');
@@ -2812,7 +2869,8 @@
             : rez.genUndersized ? 'The generator is too small to carry the load.'
             : rez.genTransferGap ? 'The generator transfer is longer than the UPS runtime - load drops before it starts.'
             : '') +
-          (rez.unprotectedW > 0 ? ' ' + Math.round(rez.unprotectedW) + ' W is unprotected (no UPS).' : '');
+          (rez.unprotectedW > 0 ? ' ' + Math.round(rez.unprotectedW) + ' W is unprotected (no UPS).' : '') +
+          poolNote;
       } else {   // off
         rtxt = '⚠ No backup'; rcls = 'hr-resil-bad';
         rtip = 'Powered equipment with no UPS - it all drops on a power cut.';
@@ -2954,7 +3012,7 @@
     // scheme. The Cooling/BTU bar isn't split - cool sources remove
     // heat, they don't add to the BTU load.
     var rows = [
-      barRow('Power',   s.watts, s.powerCap,   'W',   fmtInt, false, s.coolWatts),
+      barRow('Power',   s.watts, s.powerCap,   'kW',  kwNum,  false, s.coolWatts),
       barRow('Cooling', s.btu,   s.coolingCap, 'BTU', fmtInt),
       barRow('Budget',  s.cost,  budget != null ? budget : 0, '', fmtDollar, true, s.coolCost)
     ];
@@ -3333,21 +3391,32 @@
   function renderCoolEditPane() {
     var c = deps.room.findCoolSource(state, ui.selection.csId);
     if (!c) { ui.selection = { kind: 'none' }; renderRack(); return; }
+    var isRet = (c.role === 'return');
     els.rackLabel.style.borderLeft = '';
     els.rackLabel.style.paddingLeft = '';
-    els.rackLabel.textContent = (c.kind === 'floor' ? 'Floor Diffuser' : 'Overhead Diffuser');
+    els.rackLabel.textContent = isRet
+      ? (c.kind === 'floor' ? 'Floor Return' : 'Return Grille')
+      : (c.kind === 'floor' ? 'Floor Diffuser' : 'Overhead Diffuser');
     els.rackReadout.textContent = '';
     els.rackReadout.className = 'hr-readout';
+    // E16: returns drain the hot aisle (proxy-ΔT removal); supplies chill the
+    // cold aisle (CFM × ΔT). Show the matching capacity + placement hint.
+    var capNote = isRet
+      ? ('Drains up to ' + Math.round(deps.engine.returnDrainBtu(c)).toLocaleString() +
+         ' BTU/hr - place on the HOT (exhaust) aisle.')
+      : ('Cooling: ' + Math.round(deps.engine.coolSourceBtu(c)).toLocaleString() +
+         ' BTU/hr - place on the COLD (intake) aisle.');
     els.rackElev.innerHTML =
       '<div class="hr-edit-pane">' +
         '<label class="hr-field"><b>Kind</b><select data-edit-cs="kind">' +
-          '<option value="overhead"' + (c.kind === 'overhead' ? ' selected' : '') + '>Overhead diffuser</option>' +
-          '<option value="floor"' + (c.kind === 'floor' ? ' selected' : '') + '>Floor diffuser</option>' +
+          '<option value="overhead"' + (c.kind === 'overhead' ? ' selected' : '') + '>' + (isRet ? 'Overhead return' : 'Overhead diffuser') + '</option>' +
+          '<option value="floor"' + (c.kind === 'floor' ? ' selected' : '') + '>' + (isRet ? 'Floor return' : 'Floor diffuser') + '</option>' +
         '</select></label>' +
         '<label class="hr-field"><b>CFM</b><input type="number" min="0" step="50" data-edit-cs="cfm" value="' + c.cfm + '"></label>' +
-        '<label class="hr-field"><b>Supply °F</b><input type="number" min="32" max="100" data-edit-cs="supplyTempF" value="' + c.supplyTempF + '"></label>' +
+        '<label class="hr-field"><b>' + (isRet ? 'Return °F' : 'Supply °F') + '</b><input type="number" min="32" max="100" data-edit-cs="supplyTempF" value="' + c.supplyTempF + '"></label>' +
         '<label class="hr-field"><b>Cost $</b><input type="number" min="0" step="100" data-edit-cs="cost" value="' + (c.cost || 0) + '"></label>' +
         '<label class="hr-field"><b>Watts</b><input type="number" min="0" step="10" data-edit-cs="watts" value="' + (c.watts || 0) + '"></label>' +
+        '<p class="hr-note-dim">' + capNote + '</p>' +
         '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-cs-del="1">Delete</button></div>' +
       '</div>';
     els.rackElev.querySelectorAll('[data-edit-cs]').forEach(function (inp) {
@@ -3376,6 +3445,7 @@
     var locked = (st.scenario && st.scenario.locked) || {};
     function dis(key) { return (locked[key] != null) ? ' disabled' : ''; }
     var gen = st.generator || {};
+    var du = st.dcUps || {};   // E17: room-level UPS
     els.rackLabel.style.borderLeft = '';
     els.rackLabel.style.paddingLeft = '';
     els.rackLabel.textContent = 'Data Center Floor';
@@ -3387,10 +3457,12 @@
         '<label class="hr-field"><b>Height (tiles)</b><input type="number" min="2" max="80" data-edit-floor="heightTiles" value="' + st.heightTiles + '"></label>' +
         '<label class="hr-field"><b>Tile size (ft)</b><input type="number" min="1" max="6" step="0.5" data-edit-floor="tileFeet" value="' + st.tileFeet + '"></label>' +
         '<label class="hr-field"><b>Cooling (BTU/hr)</b><input type="number" min="0" step="1000" data-edit-floor="coolingBtu" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '></label>' +
-        '<label class="hr-field"><b>Power (W)</b><input type="number" min="0" step="500" data-edit-floor="powerWatts" value="' + st.powerWatts + '"' + dis('powerWatts') + '></label>' +
+        '<label class="hr-field"><b>Power (kW)</b><input type="number" min="0" step="0.5" data-edit-floor="powerWatts" value="' + (st.powerWatts / 1000) + '"' + dis('powerWatts') + '></label>' +
         '<label class="hr-field"><b>Desired temp (°F)</b><input type="number" min="55" max="90" data-edit-floor="desiredTempF" value="' + ((st.desiredTempF != null) ? st.desiredTempF : 65) + '"></label>' +
         '<label class="hr-field"><b>Generator (kW)</b><input type="number" min="0" step="5" data-edit-floor="genKw" value="' + (gen.capKw || 0) + '" title="Standby generator capacity; 0 = none."></label>' +
         '<label class="hr-field"><b>Generator transfer (s)</b><input type="number" min="0" max="600" step="1" data-edit-floor="genTs" value="' + ((gen.transferSec != null) ? gen.transferSec : 10) + '" title="Seconds to come online after a cut; the UPS must bridge this gap."></label>' +
+        '<label class="hr-field"><b>DC UPS (kW)</b><input type="number" min="0" step="1" data-edit-floor="duKw" value="' + (du.capKw || 0) + '" title="E17: room-level UPS capacity. Backs any rack the per-rack UPSs don\'t. 0 = none."></label>' +
+        '<label class="hr-field"><b>DC UPS runtime (min)</b><input type="number" min="0" step="1" data-edit-floor="duRt" value="' + ((du.runtimeMin != null) ? du.runtimeMin : 10) + '" title="Minutes the room UPS holds its rated load (battery energy = kW x minutes)."></label>' +
         '<p class="hr-note-dim">Baseline cooling cost: $' + Math.round(deps.engine.baseCoolCost(st)).toLocaleString() +
           (st.scenario ? '. Scenario-locked fields are read-only.' : '.') + '</p>' +
       '</div>';
@@ -3401,8 +3473,20 @@
           var g = state.generator || {};
           patch.generator = { capKw: (k === 'genKw') ? v : (g.capKw || 0),
                               transferSec: (k === 'genTs') ? v : (g.transferSec || 0) };
+        } else if (k === 'duKw' || k === 'duRt') {
+          // E17: room-level UPS. Seed price/draw from defaults the first time
+          // it's turned on; capKw 0 clears it (editRoom handles that).
+          var d = state.dcUps || {};
+          var def = deps.room.DC_UPS_DEFAULTS || {};
+          var capKw = (k === 'duKw') ? v : (d.capKw || 0);
+          patch.dcUps = { capKw: capKw,
+                          runtimeMin: (k === 'duRt') ? v : ((d.runtimeMin != null) ? d.runtimeMin : def.runtimeMin),
+                          cost:  (d.cost  != null) ? d.cost  : def.cost,
+                          watts: (d.watts != null) ? d.watts : def.watts };
         } else if ((k === 'coolingBtu' || k === 'powerWatts') && locked[k] != null) {
           return;                                  // scenario-locked: ignore
+        } else if (k === 'powerWatts') {
+          patch[k] = Math.max(0, Math.round(v * 1000));   // F12: field is kW, state is W
         } else {
           patch[k] = v;
         }
@@ -4300,6 +4384,26 @@
     return html;
   }
 
+  // E18: <option>s for a PDU's "Powered by UPS" feed - every UPS instance in
+  // the room, labeled by its rack + name + backed-kW. value = the UPS deviceId.
+  function upsFeedOptions(currentId) {
+    var opts = '<option value="">- none (local only) -</option>';
+    for (var i = 0; i < state.racks.length; i++) {
+      var rk = state.racks[i], sl = rk.slots || [];
+      for (var j = 0; j < sl.length; j++) {
+        var s = sl[j];
+        if (!s || !s.cid) continue;
+        var e = deps.data.getEntry(s.cid, state.customCatalog);
+        if (!e || e.category !== 'ups') continue;
+        var kw = Math.round(deps.engine.upsCapacityW(e) / 100) / 10;
+        var label = deps.room.labelFor(state, rk) + ' · ' + e.name + ' (' + kw + ' kW)';
+        opts += '<option value="' + esc(s.deviceId) + '"' +
+                (s.deviceId === currentId ? ' selected' : '') + '>' + esc(label) + '</option>';
+      }
+    }
+    return opts;
+  }
+
   function renderDetails() {
     var html = '';
     if (ui.selection.kind === 'device') {
@@ -4332,6 +4436,12 @@
         html += '<div class="hr-kv"><b>Heat</b> ' + Math.round((e.btu != null ? e.btu : (e.watts || 0) * 3.412)) + ' BTU/hr</div>';
         if (e.abilities && e.abilities.length) {
           html += '<div class="hr-kv"><b>Abilities</b> ' + e.abilities.join(', ') + '</div>';
+        }
+        // E18: a PDU can draw backup power from a UPS in ANY rack. The feed is
+        // per-instance (this PDU), so it's set here (not in the catalog editor).
+        if (e.category === 'pdu') {
+          html += '<label class="hr-field"><b>Powered by UPS</b><select data-pdu-feed title="Draw backup from a UPS (in any rack). It backs its own rack first; this PDU taps the spare.">' +
+                    upsFeedOptions(sl.feedUps) + '</select></label>';
         }
         // Inline editor for this specific device. Edits fork a builtin
         // entry into the custom catalog (room.editDeviceProperties); the
@@ -4431,10 +4541,17 @@
         // E3: UPS backup runtime (scales inversely with load), or a warning
         // when the rack has powered gear but no UPS / an undersized one.
         var up = s.ups || {};
+        // E18: did this rack get backed by a remote UPS via its PDU feed?
+        var rez0 = ui.lastSummary && ui.lastSummary.resilience;
+        var br = rez0 && rez0.byRack && rez0.byRack[r2.id];
         if (up.count > 0) {
           rackPairs.push(['UPS', up.overload
             ? '<span class="hr-isp-over" title="Load ' + Math.round(up.protectedW) + ' W exceeds UPS capacity ' + Math.round(up.capW) + ' W">overloaded</span>'
             : (fmtRuntime(up.runtimeMin) + ' <span class="hr-note-dim">@ ' + Math.round(up.protectedW).toLocaleString() + ' W</span>')]);
+        } else if (br && br.prot > 0 && br.prot >= br.load) {
+          rackPairs.push(['UPS', '<span class="hr-note-dim" title="Backed by a UPS in another rack via this rack\'s PDU feed">remote feed</span>']);
+        } else if (br && br.prot > 0) {
+          rackPairs.push(['UPS', '<span class="hr-isp-over" title="Remote UPS feed covers only ' + Math.round(br.prot) + ' of ' + Math.round(br.load) + ' W">remote (partial)</span>']);
         } else if (up.hasCritical) {
           rackPairs.push(['UPS', '<span class="hr-isp-over">none</span>']);
         }
@@ -4518,7 +4635,7 @@
       // surface that info.
       var pairs = [];
       pairs.push(['Size',    state.widthTiles + '×' + state.heightTiles + ' tiles (' + state.tileFeet + ' ft)']);
-      pairs.push(['Power',   Math.round(rs.watts) + ' / ' + rs.powerCap + ' W']);
+      pairs.push(['Power',   kwNum(rs.watts) + ' / ' + kwNum(rs.powerCap) + ' kW']);
       pairs.push(['Cooling', Math.round(rs.btu) + ' / ' + rs.coolingCap + ' BTU/hr']);
       pairs.push(['Cost',    '$' + Math.round(rs.cost).toLocaleString()]);
       pairs.push(['Racks',   rs.rackCount + ' (' + rs.deviceCount + ' dev)']);
@@ -4548,6 +4665,8 @@
                     'title="Open the 3D view of the room">🧊 3D View</button>' +
                   '<button type="button" class="hr-tco-report-btn" data-act-det="tco-report" ' +
                     'title="Open the full cost-of-ownership report with charts">📊 TCO Report</button>' +
+                  '<button type="button" class="hr-tco-report-btn" data-act-det="power-runtime" ' +
+                    'title="Open the power report: generator, UPS, and power-usage charts">⚡ Power Report</button>' +
                 '</div>';
       }
 
@@ -4613,6 +4732,15 @@
         renderRack(); renderDetails(); renderRoom(); mutated();
       });
     });
+    // E18: a PDU's "Powered by UPS" feed (a per-instance slot field, not a
+    // catalog property - so it routes through setPduFeed, not editDeviceProperties).
+    els.details.querySelectorAll('[data-pdu-feed]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        if (ui.selection.kind !== 'device') return;
+        deps.room.setPduFeed(state, ui.selection.rackId, ui.selection.uStart, sel.value || null);
+        renderRack(); renderDetails(); renderRoom(); mutated();
+      });
+    });
     var VIEW_ONLY_BLOCKED = {
       'rotate-rack': 1, 'remove-rack': 1, 'rotate-racks': 1, 'remove-racks': 1,
       'remove-device': 1, 'lock-device': 1, 'acq-buy': 1, 'acq-lease': 1,
@@ -4657,6 +4785,7 @@
         if (a === 'remove-racks') removeSelectedRacks();
         if (a === 'show-notes' && NS.menu && NS.menu.reopenNotes) NS.menu.reopenNotes();
         if (a === 'tco-report' && NS.menu && NS.menu.showTcoModal) { NS.menu.showTcoModal(); return; }
+        if (a === 'power-runtime' && NS.menu && NS.menu.showPowerRuntimeModal) { NS.menu.showPowerRuntimeModal(); return; }
         if (a === 'threed-view') { if (NS.threed) NS.threed.open(state); return; }
         if (a === 'edit-room') { select({ kind: 'floor' }); return; }
         if (a === 'rack-desc-edit' && ui.selection.kind === 'rack') {
@@ -5203,12 +5332,18 @@
       return;
     }
     var kind = (currentLayer() === 'floor') ? 'floor' : 'overhead';
-    var copts = { cfm: e.cfm, supplyTempF: e.supplyTempF, cost: e.cost, watts: e.watts };
+    var role = (e.role === 'return') ? 'return' : 'supply';
+    var copts = { cfm: e.cfm, supplyTempF: e.supplyTempF, cost: e.cost, watts: e.watts, role: role };
     var cres = deps.room.addCoolSource(state, kind, [cell.x, cell.y], copts);
     if (cres.ok) { select({ kind: 'coolSource', csId: cres.source.id }); renderCoolSources(); mutated(); }
-    else toast(cres.reason === 'occupied'
-      ? 'A ' + (kind === 'floor' ? 'floor diffuser' : 'diffuser') + ' is already on that tile.'
-      : 'Out of bounds.');
+    else {
+      var noun = (role === 'return')
+        ? (kind === 'floor' ? 'floor return' : 'return grille')
+        : (kind === 'floor' ? 'floor diffuser' : 'diffuser');
+      toast(cres.reason === 'occupied'
+        ? 'A ' + noun + ' is already on that tile.'
+        : 'Out of bounds.');
+    }
   }
 
   // Highlight the proposed drop footprint by overlaying a single

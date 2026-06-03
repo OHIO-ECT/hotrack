@@ -62,14 +62,35 @@
     if (state.intraRackPct != null && state.intraRackPct !== D.intraRackPct) out.ir = state.intraRackPct;
     if (state.racks && state.racks.length) {
       out.r = state.racks.map(stripRack);
+      // E18: a PDU's power feed points at a UPS deviceId, which regenerates on
+      // rehydrate - so encode it as a positional [rackIndex, slotU] ref. Done
+      // here (not in stripRack) because it needs to index every rack at once.
+      var devLoc = Object.create(null);
+      state.racks.forEach(function (rk, ri) {
+        (rk.slots || []).forEach(function (sl) {
+          if (sl && sl.deviceId) devLoc[sl.deviceId] = [ri, sl.u | 0];
+        });
+      });
+      state.racks.forEach(function (rk, ri) {
+        (rk.slots || []).forEach(function (sl) {
+          if (!sl || !sl.cid || !sl.feedUps) return;
+          var ref = devLoc[sl.feedUps];
+          if (!ref) return;                                  // stale feed -> dropped
+          var encSlots = out.r[ri].s || [];
+          for (var k = 0; k < encSlots.length; k++) {
+            if (encSlots[k].u === (sl.u | 0)) { encSlots[k].fu = ref; break; }
+          }
+        });
+      });
     }
     if (state.customCatalog && state.customCatalog.length) {
       out.cc = state.customCatalog;
     }
     if (state.coolSources && state.coolSources.length) {
-      // Compact form: {k:'o'|'f', g:[x,y], cfm, t:supplyTempF}.
+      // Compact form: {k:'o'|'f', g:[x,y], cfm, t:supplyTempF}. E16: hot-aisle
+      // returns ride as rl:'r'; supply is the default and stays elided.
       out.cs = state.coolSources.map(function (c) {
-        return {
+        var o = {
           k: c.kind === 'floor' ? 'f' : 'o',
           g: [c.gridCell[0] | 0, c.gridCell[1] | 0],
           cfm: c.cfm | 0,
@@ -77,6 +98,8 @@
           co: c.cost | 0,
           w: c.watts | 0
         };
+        if (c.role === 'return') o.rl = 'r';
+        return o;
       });
     }
     // N4: ISP uplink objects + directed links. Uplinks keep array order
@@ -112,6 +135,11 @@
     // E4: standby generator (only when present).
     if (state.generator && state.generator.capKw > 0) {
       out.gen = { kw: state.generator.capKw, ts: state.generator.transferSec | 0 };
+    }
+    // E17: room-level UPS (only when present).
+    if (state.dcUps && state.dcUps.capKw > 0) {
+      out.du = { kw: state.dcUps.capKw, rt: state.dcUps.runtimeMin | 0,
+                 co: state.dcUps.cost | 0, w: state.dcUps.watts | 0 };
     }
     // Door: encode only if user has moved it off the default
     // (south wall, centered on current width).
@@ -197,6 +225,7 @@
           var rec = { u: s.u, deviceId: room.nextId('d'), cid: s.cid };
           if (s.l) rec.locked = true;
           if (s.r) rec.rent = true;            // E12: leased
+          if (s.fu && s.fu.length === 2) rec._feedRef = [s.fu[0] | 0, s.fu[1] | 0];  // E18: resolved post-build
           slots[s.u] = rec;
         }
       }
@@ -242,13 +271,17 @@
       customCatalog: s.cc ? s.cc.slice() : [],
       scenario: s.sc || null,
       generator: s.gen ? { capKw: +s.gen.kw || 0, transferSec: s.gen.ts | 0 } : null,
+      dcUps: s.du ? { capKw: +s.du.kw || 0, runtimeMin: s.du.rt | 0, cost: s.du.co | 0, watts: s.du.w | 0 } : null,
       door: s.d ? { wall: s.d.w, pos: s.d.p | 0 } : null,
       coolSources: s.cs ? s.cs.map(function (c) {
         var kind = c.k === 'f' ? 'floor' : 'overhead';
-        var d = (room.COOL_DEFAULTS && room.COOL_DEFAULTS[kind]) || {};
+        var role = (c.rl === 'r') ? 'return' : 'supply';
+        var defs = (role === 'return' ? room.RETURN_DEFAULTS : room.COOL_DEFAULTS) || {};
+        var d = defs[kind] || {};
         return {
           id: room.nextId('cs'),
           kind: kind,
+          role: role,
           gridCell: [c.g[0] | 0, c.g[1] | 0],
           cfm: c.cfm | 0,
           supplyTempF: c.t | 0,
@@ -262,6 +295,19 @@
     };
     if (s.r && s.r.length) {
       for (var i = 0; i < s.r.length; i++) st.racks.push(rehydrateRack(s.r[i]));
+    }
+    // E18: resolve each PDU's positional power-feed ref to the (fresh) UPS
+    // deviceId now sitting at [rackIndex, slotU]. Done after every rack exists.
+    for (var ri = 0; ri < st.racks.length; ri++) {
+      var rslots = st.racks[ri].slots || [];
+      for (var su = 0; su < rslots.length; su++) {
+        var rec2 = rslots[su];
+        if (!rec2 || !rec2._feedRef) continue;
+        var tr = st.racks[rec2._feedRef[0]];
+        var tgt = tr && tr.slots[rec2._feedRef[1]];
+        if (tgt && tgt.deviceId) rec2.feedUps = tgt.deviceId;
+        delete rec2._feedRef;
+      }
     }
     // N1: rebuild uplinks (fresh ids, array order preserved) then resolve
     // link endpoints from their [type, index] pairs to those fresh ids.
@@ -338,6 +384,19 @@
       if (re.widthTiles !== state.widthTiles || re.racks.length !== state.racks.length) {
         console.warn('[hotrack] selfCheck shape mismatch');
         return false;
+      }
+      // E16: guard the cool-source role round-trip - a missed default would
+      // silently demote returns to supplies on reload.
+      var srcCs = state.coolSources || [], reCs = re.coolSources || [];
+      if (reCs.length !== srcCs.length) {
+        console.warn('[hotrack] selfCheck coolSources count mismatch');
+        return false;
+      }
+      for (var ci = 0; ci < srcCs.length; ci++) {
+        if ((reCs[ci].role || 'supply') !== (srcCs[ci].role || 'supply')) {
+          console.warn('[hotrack] selfCheck coolSource role mismatch');
+          return false;
+        }
       }
       return true;
     } catch (e) {

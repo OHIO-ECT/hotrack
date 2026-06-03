@@ -55,7 +55,7 @@
 <p>A thin <strong>Equipment</strong> palette lives on the left edge, collapsed by default. Hover it (or any other dock interaction) to expand and see all available device categories.</p>
 
 <h2 id="starting-a-build">Starting a build</h2>
-<p>Open <code>index.html</code>. A fresh room is 30 × 14 tiles (60 × 28 ft if the default 2-ft tile is in effect) with 30,000 W of power and 60,000 BTU/hr of cooling. The overhead view is empty except for the room outline and the south-wall door symbol.</p>
+<p>Open <code>index.html</code>. A fresh room is 9 × 8 tiles (18 × 16 ft if the default 2-ft tile is in effect) with 3 kW of power and 6,000 BTU/hr of cooling. The overhead view is empty except for the room outline and the south-wall door symbol.</p>
 <p>To pick up where someone left off, paste a share code instead - see <a href="#share-codes">Share codes</a>.</p>
 
 <h2 id="placing-racks">Placing racks</h2>
@@ -104,7 +104,7 @@
 <h2 id="reading-the-readouts">Reading the readouts</h2>
 <p>Three readouts always reflect the current state:</p>
 <ul>
-  <li><strong>Top readout</strong> (next to the overhead toolbar): the core build facts - <code>Racks: N · $ cost / budget · watts/cap W · BTU/cap BTU · VMs · GPUs · TB · room temp</code>. A number turns red when you exceed the room's power or cooling cap. The two stacked lines distribute their tokens evenly across the bar; the Power / Cooling / Budget headroom bars sit on the left and grow to fill the space.</li>
+  <li><strong>Top readout</strong> (next to the overhead toolbar): the core build facts - <code>Racks: N · $ cost / budget · power/cap kW · BTU/cap BTU · VMs · GPUs · TB · room temp</code>. A number turns red when you exceed the room's power or cooling cap. The two stacked lines distribute their tokens evenly across the bar; the Power / Cooling / Budget headroom bars sit on the left and grow to fill the space.</li>
   <li><strong>Rack readout</strong> (in the rack-elevation toolbar): <code>U-used/U-max · watts/max W · BTU · $</code> for the selected rack.</li>
   <li><strong>Details pane</strong>: full breakdown for the selected entity, plus an <em>Issues</em> section listing any constraint violations (rack-over-U, rack-over-watts, room-over-power, room-over-cooling, slot overlap, no UPS, switch over-subscribed, uplink over capacity, unknown device).</li>
 </ul>
@@ -121,16 +121,19 @@
   <li><strong>TCO Report.</strong> Hamburger → <em>TCO Report</em> (or the button in the room details) opens a full-screen chart of cumulative cost over 1 / 3 / 5 years - a flat capex band plus a growing opex wedge - with the year the lines cross marked. The lesson: the cheapest build to <em>buy</em> is often not the cheapest to <em>own</em>.</li>
 </ul>
 
-<h2 id="power-resilience">Power resilience: UPS and generator</h2>
-<p>A UPS supplies battery backup; a standby generator carries the load through a longer outage. Hotrack models the handoff:</p>
+<h2 id="power-resilience">Power resilience: UPS, cross-rack feeds, generator</h2>
+<p>A UPS supplies battery backup; a standby generator carries the load through a longer outage. Hotrack models the handoff, and lets one UPS back more than its own rack:</p>
 <ul>
-  <li>A rack's UPS has a <strong>runtime</strong> that scales inversely with load - half the load, roughly double the minutes - computed from its battery energy (kVA × rated runtime) against the gear it protects. Powered compute or network gear with <em>no</em> UPS raises a warning.</li>
-  <li>The room's standby generator has a <strong>capacity</strong> and a <strong>transfer time</strong> (seconds to come online). If the UPS runtime can bridge that gap and the generator can carry the whole load, the build rides a cut indefinitely (🔌 <em>Generator</em>). Otherwise it runs on battery for a finite time (🔋 <em>N min</em>) and then goes dark, or has no backup at all (⚠).</li>
-  <li>Edit the UPS kVA / runtime per device, and the generator capacity / transfer time in the Data Center Floor editor.</li>
+  <li>A rack's UPS has a <strong>runtime</strong> that scales inversely with load - half the load, roughly double the minutes - computed from its battery energy (kVA × rated runtime) against the gear it protects. A rack is flagged only when its critical gear is <em>actually</em> unbacked - a rack backed remotely (below) or by the room UPS is not warned.</li>
+  <li><strong>A UPS backs its own rack first, then shares its spare.</strong> A <strong>PDU</strong> can draw backup from a UPS in <em>another</em> rack: select the PDU, set <em>Powered by UPS</em> in its inspector, and that UPS's leftover capacity covers this rack. One beefy UPS in a half-empty rack can protect several sparse racks.</li>
+  <li><strong>A room-level UPS</strong> (set <em>DC UPS</em> capacity + runtime in the Data Center Floor editor) backs the whole floor - pricier per kW than rack units, but it covers whatever the per-rack UPSs don't.</li>
+  <li>The room's standby <strong>generator</strong> has a <strong>capacity</strong> and a <strong>transfer time</strong> (seconds to come online). If the UPS runtime can bridge that gap and the generator can carry the whole load, the build rides a cut indefinitely (🔌 <em>Generator</em>). Otherwise it runs on battery for a finite time (🔋 <em>N min</em>) and then goes dark, or has no backup at all (⚠).</li>
+  <li>Edit the UPS kVA / runtime per device; the DC UPS and the generator capacity / transfer time in the Data Center Floor editor.</li>
+  <li><strong>Power Report.</strong> Hamburger → <em>Power Report</em> (or the button in the room details) opens a full-screen view: a <em>UPS runtime-vs-load</em> curve with your current operating point marked, a power-draw breakdown (equipment vs. cooling vs. headroom), and a per-rack backup table (local UPS / remote feed / room UPS / none).</li>
 </ul>
 
 <h2 id="the-heat-map">The heat map</h2>
-<p>The overhead view paints a soft color gradient that represents heat output from each rack. Each rack contributes BTU to the cell on its hot side (which is the side opposite the cold-side blue strip); the heat then diffuses outward over the room tiles. Color scale: deep blue (cold) → green → yellow → red (hot).</p>
+<p>The overhead view paints a soft color gradient that represents heat output from each rack. Each rack contributes BTU to the cell on its hot side - the exhaust side, marked with an <strong>orange strip</strong> (the intake/front carries a <strong>blue strip</strong>); the heat then diffuses outward over the room tiles. Color scale: deep blue (cold) → green → yellow → red (hot).</p>
 <p>The lesson: concentrating high-watt equipment in a few racks creates intense red hot zones that eat your cooling budget; spreading the load and orienting racks so hot sides don't face each other gives the cooling system room to breathe. <strong>Walls are insulating</strong> - they reflect heat back into the room, so a rack crowded against a wall or corner runs measurably hotter than the same rack on open floor.</p>
 <blockquote>
   <p>The gradient is a visual proxy, not a CFD model. Don't read absolute tile temperatures from it. Do read the relative concentration of heat against your room's cooling cap (the top readout's BTU number).</p>
@@ -139,7 +142,12 @@
 <h2 id="cooling-and-connections">Cooling and connection layers</h2>
 <p>The <strong>Layer</strong> button in the header cycles the overhead view through four layers: <em>Racks</em>, <em>Connections</em>, <em>Overhead Diffuser</em>, and <em>Floor Diffuser</em>. Each layer interacts only with its own objects.</p>
 <ul>
-  <li><strong>Cooling diffusers.</strong> On the diffuser layers, drop overhead or floor diffusers from the palette onto room tiles. Each removes BTU near where it sits, so <em>placement</em> matters - aggregate cooling can be sufficient but a tile far from any diffuser still runs hot.</li>
+  <li><strong>Cooling is directional - hot aisle / cold aisle.</strong> On the diffuser layers, place two kinds of unit from the palette:
+    <ul>
+      <li><strong>Supply diffusers</strong> (blue) deliver cold air and belong on the <em>cold aisle</em> - a rack's intake/front, marked with the blue strip. There they cool effectively; dropped on the hot aisle they short-circuit (bypass air) and barely help.</li>
+      <li><strong>Return grilles</strong> (orange) belong on the <em>hot aisle</em> - the exhaust side, marked orange - where they pull the hot plume off the racks.</li>
+    </ul>
+    So <em>placement</em> matters: the winning play is blue on the front, orange on the back. Aggregate cooling can be sufficient yet a mis-placed unit still leaves a tile hot. (A room-level UPS and a generator are set in the Data Center Floor editor; see <a href="#power-resilience">Power resilience</a>.)</li>
   <li><strong>Connections.</strong> On the Connections layer, place an <strong>ISP</strong> demarc and draw links from each rack's OUT port up toward it (racks can daisy-chain). The engine flows each rack's north-south traffic up the tree and checks it against the rack's switch capacity and the ISP's rate.</li>
 </ul>
 
@@ -156,7 +164,7 @@
 <p>Any build change - placing, moving, removing, editing, rotating - can be reversed. Press <strong>Ctrl+Z</strong> to undo and <strong>Ctrl+Y</strong> (or Ctrl+Shift+Z) to redo, or use <strong>Hamburger → Undo/Redo</strong>, which lists the shortcuts and greys out an action when there's nothing to undo or redo. History resets when you load a scenario, start a new build, or paste a code.</p>
 
 <h2 id="scenarios">Scenarios</h2>
-<p>The header's <strong>Scenario Library</strong> dropdown (and the hamburger's <em>Scenarios → Scenario Library</em> flyout) list the built-in scenarios, grouped Introductory → Complex. Pick one to start that build. The library spans a dozen-plus labs - among them <strong>Budget Lab</strong> (stand up a serviceable lab on a tight budget), <strong>Heat Wave</strong> (degraded cooling - sustain the VM target without tripping the cap), and <strong>GPU Crunch</strong> (fit a 4-GPU pod inside an 18 kW ceiling) - plus introductory primers on power, cooling, and aisle ordering and several empty starter rooms.</p>
+<p>The header's <strong>Scenario Library</strong> dropdown (and the hamburger's <em>Scenarios → Scenario Library</em> flyout) list the built-in scenarios, grouped Introductory → Complex. Pick one to start that build. The library spans a dozen-plus labs - among them <strong>Budget Lab</strong> (stand up a serviceable lab on a tight budget), <strong>Heat Wave</strong> (a hot-aisle/cold-aisle airflow demo - supplies on the cold aisles, return grilles on the hot aisle - sustaining the VM target under a tight cooling cap), and <strong>GPU Crunch</strong> (fit a 4-GPU pod inside an 18 kW ceiling) - plus introductory primers on power, cooling, and aisle ordering and several empty starter rooms.</p>
 <p>A scenario's locked constraints (cooling cap, power cap, budget, allowed categories) are applied on load and shown in the details pane's <em>Scenario</em> section. Locked fields are read-only in the Data Center Floor editor. Many scenarios also pop a <em>notes</em> window with the learning objectives; you can re-open it from the <em>Notes</em> button, or suppress the auto-popup with Settings → Hide Notes.</p>
 
 <h3 id="acceptance">The acceptance checklist</h3>

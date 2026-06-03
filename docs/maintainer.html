@@ -113,7 +113,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
 <p><code>Hotrack.data</code> exports:</p>
 <ul>
   <li><code>CATEGORIES</code> - the seven canonical strings (<code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>other</code>).</li>
-  <li><code>BUILTIN_CATALOG</code> - default-tier array. Embedded in <code>src/data.js</code> as the offline fallback; replaced in place by the CSV loader at boot. Each entry shape: <code>{ id, name, category, u, cost, watts, btu?, bwUpBps, bwDownBps, abilities[], vmCapacity?, gpuCount?, storageTB?, plugStyle?, runtimeMinAtLoad?, vendor?, model? }</code>.</li>
+  <li><code>BUILTIN_CATALOG</code> - default-tier array. Embedded in <code>src/data.js</code> as the offline fallback; replaced in place by the CSV loader at boot. Each entry shape: <code>{ id, name, category, u, cost, watts, btu?, bwUpBps, bwDownBps, abilities[], layers?, vmCapacity?, gpuCount?, storageTB?, plugStyle?, runtimeMinAtLoad?, vendor?, model?, cfm?, supplyTempF?, role? }</code> (<code>cfm</code>/<code>supplyTempF</code>/<code>role</code> apply to cooling entries; <code>role</code> is <code>supply</code> or <code>return</code>).</li>
   <li><code>EXTENDED_CATALOG</code> - extended-tier array. Starts empty; populated by the CSV loader at boot. Empty on <code>file://</code> where the fetch is blocked.</li>
   <li><code>isBuiltin(id)</code> - boolean lookup against <code>BUILTIN_CATALOG</code>. Used by <code>room.placeDevice</code> to decide whether to auto-copy an entry into <code>state.customCatalog</code>.</li>
   <li><code>loadCsvCatalog()</code> - async; fetches <code>files/catalog.csv</code>, parses with the in-house <code>parseCsv</code>, splits rows by the <code>tier</code> column, and replaces both arrays in place (so existing references stay valid). Returns a Promise resolving to <code>{defaults, extended}</code> counts, or <code>null</code> on failure. Called once from <code>app.js</code> after mount; safe to call again.</li>
@@ -144,10 +144,10 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   <li><code>summarizeRack(rack, catalog)</code> → <code>{ uUsed, uMax, watts, maxWatts, btu, bwUpBps, bwDownBps, abilities, vmCapacity, gpuCount, storageTB, cost, deviceCount, overU, overWatts }</code>. <code>catalog</code> is the room state (so the function can reach <code>state.customCatalog</code>).</li>
   <li><code>summarizeRoom(room, catalog)</code> - aggregates over <code>room.racks</code>, returns whole-room totals plus <code>perRack</code> array.</li>
   <li><code>validateBuild(room, catalog)</code> → <code>[{ severity, code, location, message }]</code>. Codes include <code>RACK_OVER_U</code>, <code>RACK_OVER_WATTS</code>, <code>SLOT_OVERLAP</code>, <code>MISSING_DEVICE_DEF</code>, <code>ROOM_OVER_POWER</code>, <code>ROOM_OVER_COOLING</code>, <code>ROOM_OVER_BUDGET</code>, <code>ROOM_HOTSPOT</code>, <code>RACK_NO_UPS</code>, <code>RACK_UPS_OVER</code>, <code>ROOM_GEN_UNDERSIZED</code>, <code>ROOM_GEN_TRANSFER</code>, <code>RACK_SWITCH_OVER</code>, <code>LINK_OVER</code>, <code>UPLINK_OVER</code>, <code>RACK_NO_UPLINK</code>, <code>BW_NEG</code>.</li>
-  <li><strong>Economic helpers</strong> (all pure, fed by <code>summarizeRoom</code>): <code>powerCost(watts)</code> (E9, progressive electricity), <code>ispCost</code>/<code>ispUsage</code> (E10, usage-based transit), <code>powerResilience(room)</code> (E4, generator/UPS posture), <code>tco(room, catalog, years)</code> (E5, capex + multi-year opex + crossover), <code>pue(room, catalog)</code> (E15, total facility power ÷ IT power), <code>estimateRoomTemp(room)</code>.</li>
+  <li><strong>Economic helpers</strong> (all pure, fed by <code>summarizeRoom</code>): <code>powerCost(watts)</code> (E9, progressive electricity), <code>ispCost</code>/<code>ispUsage</code> (E10, usage-based transit), <code>powerResilience(room)</code> (E4/E17/E18, generator/UPS posture - allocates each UPS to its own rack first, then its spare to racks whose PDU feeds it (<code>slot.feedUps</code>), then a room-level <code>dcUps</code>; returns <code>byRack</code> per-rack backing), <code>upsCapacityW(entry)</code> (VA × power factor), <code>tco(room, catalog, years)</code> (E5, capex + multi-year opex + crossover), <code>pue(room, catalog)</code> (E15, total facility power ÷ IT power), <code>estimateRoomTemp(room)</code>.</li>
   <li><code>evaluateAcceptance(room, catalog)</code> (UI5) → <code>{ rows:[{key,label,ok,detail}], metCount, total, passed }</code> or <code>null</code> when <code>state.scenario.acceptance</code> is absent. Drives the faculty grade-rubric checklist.</li>
   <li><code>connInfo(room, catalog)</code> (N4) - flows rack traffic up the directed uplink tree; per-rack/uplink load vs. capacity.</li>
-  <li><code>getSourceCells(rack, W, H, catalog)</code> → heat sources; <code>getCoolSourceCells</code> → negative (cooling) deposits.</li>
+  <li><code>getSourceCells(rack, W, H, catalog)</code> → heat sources (one per rack, on its exhaust tile); <code>getCoolSourceCells(room, W, H, sets)</code> → directional cooling deposits (E16): a <em>supply</em> diffuser cools its cold-aisle tile (bypass-penalized on the hot aisle, credited mostly to the served exhaust), a <em>return</em> drains the hot tile. <code>buildAisleSets</code>/<code>zoneFor</code> classify each tile hot/cold/neutral; <code>returnDrainBtu(entry)</code> is a return's nameplate removal.</li>
   <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, W, H }</code>. Reflecting (insulating) wall boundary + per-wall heat trap. See <a href="#heat-algorithm">algorithm</a>.</li>
   <li><code>heatColor(t)</code> / <code>heatColorRGB(t)</code> - 9-stop HSL interpolation for the heat overlay (deep blue → cyan → green → yellow → orange → red).</li>
 </ul>
@@ -155,7 +155,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
 <h2 id="room-module">room - state model and mutators</h2>
 <p><code>Hotrack.room</code> owns the canonical state shape and the mutation API:</p>
 <ul>
-  <li><code>DEFAULTS</code> - <code>{ widthTiles: 30, heightTiles: 14, tileFeet: 2, coolingBtu: 60000, powerWatts: 30000, rackUnits: 48, maxWatts: 10000 }</code>.</li>
+  <li><code>DEFAULTS</code> - <code>{ widthTiles: 9, heightTiles: 8, tileFeet: 2, coolingBtu: 6000, powerWatts: 3000, rackUnits: 48, maxWatts: 10000 }</code> (the starter room was shrunk from 30 × 14 / 60000 / 30000). Also <code>COOL_DEFAULTS</code> / <code>RETURN_DEFAULTS</code> (cool-source seeds) and <code>DC_UPS_DEFAULTS</code> (room-level UPS seed).</li>
   <li><code>createRoom(opts?)</code>, <code>createRack(opts?)</code> - factories.</li>
   <li><code>addRack(room, [x,y], orientation)</code>, <code>removeRack(room, rackId)</code>, <code>moveRack(room, rackId, [x,y])</code>, <code>rotateRack(room, rackId)</code>, <code>editRack(room, rackId, patch)</code>.</li>
   <li><code>placeDevice(room, rackId, uStart, entry, opts?)</code> - <code>opts.locked</code> defaults to false.</li>
@@ -235,11 +235,11 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   "ts":   "2026-05-26T...Z",
   "s": {                                       // stripped state
     "v": 1,
-    "W"?:  widthTiles  (omitted if 30),
-    "H"?:  heightTiles (omitted if 14),
+    "W"?:  widthTiles  (omitted if 9),
+    "H"?:  heightTiles (omitted if 8),
     "tf"?: tileFeet    (omitted if 2),
-    "cb"?: coolingBtu  (omitted if 60000),
-    "pw"?: powerWatts  (omitted if 30000),
+    "cb"?: coolingBtu  (omitted if 6000),
+    "pw"?: powerWatts  (omitted if 3000),
     "r"?:  [                                   // racks (omitted if empty)
       {
         "id": "r1",
@@ -249,11 +249,16 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
         "mw"?: maxWatts  (omitted if 10000),
         "label"?: string,
         "s"?:  [                               // non-empty slots only
-          { "u": uStart, "cid": "...", "l"?: 1 (omitted if unlocked) }
+          { "u": uStart, "cid": "...", "l"?: 1, "r"?: 1 (leased),
+            "fu"?: [rackIdx, slotU] }          // E18: PDU power feed -> a UPS, as a positional ref
         ]
       }
     ],
     "cc"?: [...custom catalog...],
+    "cs"?: [ { "k":"o|f", "g":[x,y], "cfm", "t", "co", "w", "rl"?:"r" } ],  // cool sources; rl:"r" = a return (E16), else a supply
+    "du"?: { "kw", "rt", "co", "w" },          // E17: room-level UPS (omitted if none)
+    "gen"?: { "kw", "ts" },                    // E4: standby generator (omitted if none)
+    "up"?: [...uplinks...], "ln"?: [...links...],
     "sc"?: { "id": "...", "locked": {...} }   // scenario metadata
   }
 }</code></pre>
@@ -282,7 +287,7 @@ for iter in 0..11:
 return { field: F, max: max(F), W, H }</code></pre>
 <p><code>getSourceCells</code> deposits the rack's total BTU on the cell on its hot-side neighbour (orientation N → row above; S → row below; etc.); if the neighbour is off-grid, the source falls back onto the rack's own cell. The 12-iteration loop is a 5-point Laplacian smoothing with a small loss factor and a source replenishment, giving a gradient that blooms outward from each source.</p>
 <p>Rendering: <code>display[i] = F[i] / max</code> clamped to <code>[0,1]</code>, interpolated through HSL stops (blue → green → yellow → red) by <code>engine.heatColor</code>. The overlay paints to a canvas with <code>globalAlpha = 0.55</code> and <code>pointer-events: none</code> so clicks pass through to racks.</p>
-<p>Adaptive cost guard: rooms with <code>W*H &gt; 4000</code> drop iteration count to 6 and log a console note. 30 × 14 = 420 cells, so the default room is well under the threshold.</p>
+<p>Adaptive cost guard: rooms with <code>W*H &gt; 4000</code> drop iteration count to 6 and log a console note. The default 9 × 8 = 72-cell room is well under the threshold.</p>
 
 <h2 id="theme-architecture">Theme architecture</h2>
 <ul>

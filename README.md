@@ -15,10 +15,11 @@ School of Emerging Communication Technologies (ECT), Ohio University.
 Open <https://www.its.ohio.edu/tools/hotrack/> in any browser - that's
 the live deploy.
 
-Local copy works too: clone the directory and double-click `index.html`.
-No build step, no server, no install. The catalog CSV only loads under
-HTTP (`file://` falls back to the embedded default tier; the vendor
-catalog needs HTTP to populate).
+Local copy: serve the directory over HTTP (any static server) and open it
+in a browser - no build step or install. Hotrack fetches its catalog
+(`files/catalog.csv`) at boot, so opening `index.html` straight from
+`file://` shows a boot error; use the live URL above or a local static
+server.
 
 ## What students do
 
@@ -44,7 +45,9 @@ catalog needs HTTP to populate).
 ## Scenarios (in the hamburger menu)
 
 - **Budget Lab** - stand up a serviceable lab on $5,000.
-- **Heat Wave** - cooling has degraded to 40 kBTU/hr; sustain 30 VMs.
+- **Heat Wave** - hot-aisle/cold-aisle airflow: supply diffusers on the
+  cold aisles, return grilles on the hot aisle; sustain 30 VMs under a
+  40 kBTU/hr cap.
 - **GPU Crunch** - fit ≥ 4 GPUs and ≥ 256 VM-equivalent compute within
   18 kW.
 
@@ -72,7 +75,7 @@ Full docs live in [`docs/`](docs/index.html):
   know before touching the code (invariants, UX decisions, theme
   specificity gotcha, verification harness).
 - [`TODO.md`](TODO.md) - ranked feature backlog (Remaining / Deferred /
-  Done). 92 done · 2 remaining · 5 deferred.
+  Done). 110+ done · 2 remaining · 5 deferred.
 - [`files/catalog.csv`](files/catalog.csv) - canonical equipment
   catalog. Fetched at boot under HTTP. Edit in Excel or any text editor.
 

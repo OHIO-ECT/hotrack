@@ -401,6 +401,7 @@
       '</div>' +
       '<a href="#" data-act="threed-view">3D View</a>' +
       '<a href="#" data-act="tco-report">TCO Report</a>' +
+      '<a href="#" data-act="power-runtime">Power Report</a>' +
       '<a href="#" data-act="cycle-dark-mode" title="Light / Dark / Auto (follow OS)">' +
         '<span>Dark Mode</span>' +
         '<span class="hr-menu-state" data-role="hr-dark-state">Auto</span>' +
@@ -481,7 +482,7 @@
     var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="hr-tco-chart" role="img" aria-label="Cumulative cost over ' + yrs + ' years">';
     for (var g = 0; g <= 4; g++) {
       var gv = maxY * g / 4, gy = yOf(gv);
-      s += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" class="hr-tco-grid"/>';
+      s += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" class="hr-tco-gridline"/>';
       s += '<text x="' + (padL - 6) + '" y="' + (gy + 3).toFixed(1) + '" class="hr-tco-axlbl" text-anchor="end">' + tcoUsd(gv) + '</text>';
     }
     s += '<rect x="' + padL + '" y="' + capexY.toFixed(1) + '" width="' + plotW + '" height="' + (baseY - capexY).toFixed(1) + '" class="hr-tco-capex-area"/>';
@@ -543,6 +544,140 @@
         '<h2>Total Cost of Ownership</h2>',
         '<p class="hr-muted">Capex is the one-time build cost; opex recurs every year (electricity + ISP). The lowest-capex build often loses once it runs - watch where the lines cross.</p>',
         '<div class="hr-tco-horizon"><span class="hr-muted">Horizon:</span> ' + hbtn(1) + hbtn(3) + hbtn(5) + '</div>',
+        figs,
+        body,
+      '</div>'
+    ].join('');
+  }
+
+  // ── E19: Power & Runtime report (generator / UPS / power-usage, charts) ──
+  // Reuses the engine's resilience ([[E4]]) + per-rack UPS ([[E3]]) math and the
+  // hr-tco-* report styling. No new state.
+  function showPowerRuntimeModal() {
+    menuOpen(false);
+    showModal(powerModalHtml(NS.ui.getState()), true);   // full-screen
+  }
+  function pwrW(n)  { return Math.round(n || 0).toLocaleString() + ' W'; }
+  function pwrKw(n) { return (Math.round((n || 0) / 100) / 10).toLocaleString() + ' kW'; }
+  function pwrMin(m) {
+    if (!isFinite(m)) return '∞';
+    if (m <= 0) return '0 min';
+    if (m < 60) return Math.round(m) + ' min';
+    var h = Math.floor(m / 60);
+    return h + 'h ' + Math.round(m - h * 60) + 'm';
+  }
+
+  // UPS runtime-vs-load curve (runtime = battery energy / load, the [[E3]]
+  // inverse relationship), with the current operating point marked.
+  function pwrRuntimeChart(rez) {
+    var W = 540, H = 240, padL = 64, padR = 18, padT = 18, padB = 34;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var prot = rez.protectedW, rt = rez.runtimeMin, energy = prot * rt;   // W*min
+    if (!(prot > 0 && rt > 0) || !isFinite(rt)) {
+      return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="hr-tco-chart" role="img">' +
+        '<text x="' + (W / 2) + '" y="' + (H / 2) + '" text-anchor="middle" class="hr-tco-axlbl">' +
+        'No battery-backed load to chart.</text></svg>';
+    }
+    var Lmin = prot * 0.5, Lmax = prot * 2, rtMax = rt * 2;
+    function xOf(L) { return padL + (L - Lmin) / (Lmax - Lmin) * plotW; }
+    function yOf(v) { return padT + plotH - Math.min(v, rtMax) / rtMax * plotH; }
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="hr-tco-chart" role="img" aria-label="UPS runtime vs load">';
+    for (var g = 0; g <= 4; g++) {
+      var gv = rtMax * g / 4, gy = yOf(gv);
+      s += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" class="hr-tco-gridline"/>';
+      s += '<text x="' + (padL - 6) + '" y="' + (gy + 3).toFixed(1) + '" class="hr-tco-axlbl" text-anchor="end">' + pwrMin(gv) + '</text>';
+    }
+    var pts = [];
+    for (var k = 0; k <= 40; k++) {
+      var L = Lmin + (Lmax - Lmin) * k / 40;
+      pts.push(xOf(L).toFixed(1) + ',' + yOf(energy / L).toFixed(1));
+    }
+    s += '<polyline points="' + pts.join(' ') + '" class="hr-pwr-line" fill="none"/>';
+    // X axis ticks (load in kW) at a few loads.
+    for (var xi = 0; xi <= 3; xi++) {
+      var Lx = Lmin + (Lmax - Lmin) * xi / 3, xx = xOf(Lx);
+      s += '<text x="' + xx.toFixed(1) + '" y="' + (H - 11) + '" class="hr-tco-axlbl" text-anchor="middle">' + pwrKw(Lx) + '</text>';
+    }
+    s += '<text x="' + (padL + plotW / 2) + '" y="' + (H - 1) + '" class="hr-tco-axttl" text-anchor="middle">Protected load</text>';
+    // Generator transfer threshold (UPS must outlast it).
+    if (rez.hasGen && rez.transferSec > 0) {
+      var ty = yOf(rez.transferSec / 60);
+      s += '<line x1="' + padL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + ty.toFixed(1) + '" class="hr-tco-cross"/>';
+      s += '<text x="' + (padL + 4) + '" y="' + (ty - 3).toFixed(1) + '" class="hr-tco-crosslbl">gen transfer ' + rez.transferSec + 's</text>';
+    }
+    // Current operating point.
+    var cxp = xOf(prot), cyp = yOf(rt);
+    s += '<line x1="' + cxp.toFixed(1) + '" y1="' + padT + '" x2="' + cxp.toFixed(1) + '" y2="' + (padT + plotH).toFixed(1) + '" class="hr-pwr-now"/>';
+    s += '<circle cx="' + cxp.toFixed(1) + '" cy="' + cyp.toFixed(1) + '" r="3.2" class="hr-pwr-dot"/>';
+    s += '<text x="' + (cxp + 5).toFixed(1) + '" y="' + (padT + 11) + '" class="hr-pwr-nowlbl">now: ' + pwrMin(rt) + ' @ ' + pwrKw(prot) + '</text>';
+    return s + '</svg>';
+  }
+
+  // Power-draw breakdown: equipment + cooling against the power cap.
+  function pwrDrawBar(sum) {
+    var cap = Math.max(sum.powerCap || 0, sum.watts, 1);
+    var cool = sum.coolWatts || 0;
+    var equip = Math.max(0, sum.watts - cool);
+    var head = Math.max(0, (sum.powerCap || 0) - sum.watts);
+    var over = (sum.powerCap || 0) > 0 && sum.watts > sum.powerCap;
+    function seg(cls, val) { var f = val / cap; return f > 0 ? '<div class="' + cls + '" style="width:' + (f * 100).toFixed(2) + '%"></div>' : ''; }
+    function lg(cls, label, val) { return '<span class="hr-tco-legend"><i class="' + cls + '"></i>' + label + ' ' + pwrW(val) + '</span>'; }
+    return '<div class="hr-tco-bar">' + seg('hr-pwr-seg-equip', equip) + seg('hr-pwr-seg-cool', cool) + seg('hr-pwr-seg-head', head) + '</div>' +
+      '<div class="hr-tco-legends">' + lg('hr-pwr-seg-equip', 'Equipment', equip) + lg('hr-pwr-seg-cool', 'Cooling', cool) +
+        (over ? '<span class="hr-tco-legend" style="color:#c0392b">Over cap by ' + pwrW(sum.watts - sum.powerCap) + '</span>'
+              : lg('hr-pwr-seg-head', 'Headroom', head)) +
+        '<span class="hr-tco-legend">Cap ' + pwrKw(sum.powerCap) + '</span></div>';
+  }
+
+  function pwrRackTable(st, rez) {
+    var rows = '';
+    for (var i = 0; i < st.racks.length; i++) {
+      var rack = st.racks[i], s = NS.engine.summarizeRack(rack, st), up = s.ups || {};
+      var br = rez.byRack && rez.byRack[rack.id];
+      var backup;
+      if (up.count > 0 && up.overload)            backup = '<span class="hr-isp-over">UPS overloaded</span>';
+      else if (up.count > 0)                      backup = 'UPS ' + pwrMin(up.runtimeMin);
+      else if (br && br.prot > 0 && br.prot >= br.load) backup = 'remote feed';
+      else if (br && br.prot > 0)                 backup = '<span class="hr-isp-over">remote (partial)</span>';
+      else if (rez.hasDcUps && rez.poolCoveredW > 0) backup = 'room UPS';
+      else if (up.hasCritical)                    backup = '<span class="hr-isp-over">none</span>';
+      else                                        backup = '—';
+      rows += '<tr><td>' + esc(NS.room.labelFor(st, rack)) + '</td><td>' + pwrW(up.protectedW || 0) + '</td><td>' + backup + '</td></tr>';
+    }
+    if (!rows) rows = '<tr><td colspan="3" class="hr-muted">No racks.</td></tr>';
+    return '<table class="hr-tco-table"><thead><tr><th>Rack</th><th>Load</th><th>Backup</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function powerModalHtml(st) {
+    var sum = NS.engine.summarizeRoom(st, st), rez = sum.resilience;
+    var tierTxt = rez.tier === 'generator' ? 'Generator (rides indefinitely)'
+                : rez.tier === 'ups' ? ('UPS only · ' + pwrMin(rez.runtimeMin))
+                : rez.tier === 'off' ? 'No backup'
+                : 'No powered load';
+    var genTxt = rez.hasGen
+      ? (pwrKw(rez.genCapW) + ' · ' + rez.transferSec + 's transfer' +
+         (rez.genUndersized ? ' ⚠ too small' : rez.genTransferGap ? ' ⚠ transfer gap' : ''))
+      : 'none';
+    var dcTxt = rez.hasDcUps ? pwrKw(rez.dcUpsCapW) : 'none';
+    var figs = '<div class="hr-tco-figs">' +
+        '<span><b>Backup</b> ' + tierTxt + '</span>' +
+        '<span><b>Protected</b> ' + pwrW(rez.protectedW) + ' / ' + pwrW(rez.totalEquipW) + '</span>' +
+        (rez.unprotectedW > 0 ? '<span><b>Unprotected</b> <span class="hr-isp-over">' + pwrW(rez.unprotectedW) + '</span></span>' : '') +
+        '<span><b>Generator</b> ' + genTxt + '</span>' +
+        '<span><b>Room UPS</b> ' + dcTxt + '</span>' +
+        (rez.feedCount > 0 ? '<span><b>PDU feeds</b> ' + rez.feedCount + '</span>' : '') +
+      '</div>';
+    var body = rez.totalEquipW > 0
+      ? '<div class="hr-tco-grid">' +
+          '<div class="hr-tco-col">' + pwrRuntimeChart(rez) + pwrDrawBar(sum) + '</div>' +
+          '<div class="hr-tco-col">' + pwrRackTable(st, rez) + '</div>' +
+        '</div>'
+      : '<p class="hr-muted">Add powered equipment to see a power &amp; runtime report.</p>';
+    return [
+      '<button type="button" class="hr-tco-close" data-act="modal-close" aria-label="Close" title="Close">&times;</button>',
+      '<div class="hr-tco-report">',
+        '<h2>Power Report</h2>',
+        '<p class="hr-muted">On a utility cut the UPS carries the protected load (runtime drops as load rises), and a big-enough generator that starts before the UPS dies rides it out indefinitely. A PDU can draw from a UPS in another rack; a room-level UPS backs the remainder.</p>',
         figs,
         body,
       '</div>'
@@ -1617,6 +1752,7 @@
     if (act === 'toggle-extended-cat') { toggleExtended(); return; }
     if (act === 'tco-report') { showTcoModal(); return; }              // E5
     if (act.indexOf('tco-horizon:') === 0) { showTcoModal(+act.slice(12)); return; }
+    if (act === 'power-runtime') { showPowerRuntimeModal(); return; }   // E19
     if (act === 'add-custom') { menuOpen(false); showModal(addCustomHtml()); return; }
     if (act === 'apply-custom') {
       var st3 = NS.ui.getState();
@@ -1798,6 +1934,7 @@
     showScenarioBuilder: showScenarioBuilder,
     closeScenarioBuilder: closeScenarioBuilder,
     showTcoModal: showTcoModal,          // E5: TCO report (also from the details-pane button)
+    showPowerRuntimeModal: showPowerRuntimeModal,   // E19: power & runtime report
     kpisEnabled: kpisEnabled,            // top-bar "Show KPIs" pref (read by ui.renderTopReadout)
     init: init
   };
