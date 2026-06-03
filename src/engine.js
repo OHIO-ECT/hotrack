@@ -257,6 +257,25 @@
         message: 'Heat output ' + Math.round(rs.btu) + ' BTU/hr exceeds cooling ' +
           rs.coolingCap + '.' });
     }
+    // E20: cold supply needs a return path. If the supplies push more air than
+    // the return vents (plus the base plant's diffuse room return) can pull
+    // back, the surplus recirculates and that cold air does no cooling.
+    if (room.coolSources && room.coolSources.length) {
+      var supCfm = 0, retCfm = 0;
+      for (var csi = 0; csi < room.coolSources.length; csi++) {
+        var csrc = room.coolSources[csi];
+        if (csrc.role === 'return') retCfm += (csrc.cfm | 0);
+        else                        supCfm += (csrc.cfm | 0);
+      }
+      retCfm += (room.coolingBtu || 0) / (1.08 * HOT_AISLE_PROXY_F);   // diffuse plant room return
+      if (supCfm > 0 && retCfm < supCfm * 0.85) {
+        out.push({ severity: 'warn', code: 'COOL_RECIRC',
+          location: { kind: 'room' },
+          message: 'Cold supply exceeds return capacity - about ' +
+            Math.round((1 - retCfm / supCfm) * 100) +
+            '% of the cold air recirculates (no cooling). Add or enlarge return vents.' });
+      }
+    }
     var budget = room.scenario && room.scenario.locked && room.scenario.locked.budgetUsd;
     if (budget != null && rs.cost > budget) {
       out.push({ severity: 'error', code: 'ROOM_OVER_BUDGET',
@@ -582,20 +601,27 @@
     // served hot tile - which is why correct placement actually cools the
     // peak, and bypass (supply dumped on the hot aisle) does not.
     var coldToHot = Object.create(null);
+    // underToHot maps a rack's OWN tile to its exhaust tile. Most cabinets are
+    // open/perforated-bottom, so a FLOOR supply placed directly under a rack
+    // feeds cold air straight up into it and cools it like a cold-aisle supply
+    // (user decision 2026-06-03). Keyed the same way as coldToHot.
+    var underToHot = Object.create(null);
     var racks = (room && room.racks) || [];
     function inb(x, y) { return x >= 0 && x < W && y >= 0 && y < H; }
     function add(set, x, y) { if (inb(x, y)) set[y * W + x] = true; }
     for (var i = 0; i < racks.length; i++) {
+      var bx = racks[i].gridCell[0] | 0, by = racks[i].gridCell[1] | 0;
       var h = hotNeighbor(racks[i]);  add(hot,  h.x, h.y);
       var c = coldNeighbor(racks[i]); add(cold, c.x, c.y);
       if (inb(c.x, c.y) && inb(h.x, h.y)) coldToHot[c.y * W + c.x] = h.y * W + h.x;
+      if (inb(bx, by) && inb(h.x, h.y)) underToHot[by * W + bx] = h.y * W + h.x;
     }
     var aisles = (aisleInfo && aisleInfo.aisles) || [];
     for (var a = 0; a < aisles.length; a++) {
       var cells = aisles[a].cells || [];
       for (var k = 0; k < cells.length; k++) add(hot, cells[k].x, cells[k].y);
     }
-    return { hot: hot, cold: cold, coldToHot: coldToHot };
+    return { hot: hot, cold: cold, coldToHot: coldToHot, underToHot: underToHot };
   }
 
   function zoneFor(p, sets) {
@@ -621,13 +647,25 @@
   // COLD aisle. A return adds little cold BTU of its own (its supplyTempF sits
   // near ROOM_RETURN_F); instead it DRAINS the hot plume - removing up to
   // ~1.08 × CFM × HOT_AISLE_PROXY_F of the heat actually present on its tile.
-  // A correctly placed (hot-aisle) return also lets cold-aisle supplies run a
-  // little harder (COUPLED_SUPPLY), rewarding the full hot/cold-aisle design.
+  // Cold supply only cools if its air reaches a RETURN (see getCoolSourceCells's
+  // spatial pairing). The old global "any hot-aisle return?" coupling bonus is
+  // replaced by that per-supply routing.
   var SUPPLY_FACTOR     = { cold: 1.0, hot: 0.15, neutral: 0.5 };
   var RETURN_FACTOR     = { hot: 1.0, cold: 0.2,  neutral: 0.5 };
   var HOT_AISLE_PROXY_F = 20;
-  var COUPLED_SUPPLY    = 1.25;
-  var SUPPLY_REACH_HOT  = 0.6;   // share of cold-aisle supply credited to the served exhaust tile
+  var SUPPLY_REACH_HOT  = 0.6;   // share of a cold-aisle supply's cooling credited to the served exhaust tile
+  var UNDER_REACH_OWN   = 0.7;   // open-bottom rack: a floor supply under it drains its OWN exhaust harder than a cold-aisle supply
+  var UNDER_REACH_ADJ   = 0.075; // ... and only a little reaches each cardinally-adjacent rack's exhaust
+  // E20 (option C): spatial supply<->return pairing. A supply's cooling is gated
+  // by the fraction of its CFM that finds return capacity, attenuated by the
+  // distance to that return. The base cooling plant (room.coolingBtu) also
+  // provides a diffuse room return (the CRAC's own intake), so a lone supply in
+  // a plant-cooled room still does a little; placed return vents add targeted,
+  // near-field pull. No returns AND no plant -> supplies remove nothing (the
+  // heated air stays trapped).
+  var RETURN_REACH_DECAY = 0.06; // gate falloff per tile of Manhattan distance to a return
+  var RETURN_REACH_FLOOR = 0.3;  // a far return still captures this much (room-wide circulation)
+  var BASELINE_RETURN_FF = 0.5;  // the plant's diffuse room return is weaker than a placed vent
 
   // B2: the heat overlay normalizes the post-diffusion field against this
   // FIXED reference (BTU/hr per tile) instead of the field's own max, so the
@@ -653,57 +691,123 @@
     var out = [];
     if (!room.coolSources) return out;
     sets = sets || { hot: Object.create(null), cold: Object.create(null) };
-    // Does at least one return sit on a hot aisle? Cold-aisle supplies get a
-    // coupling bonus when the hot air is actually being captured.
-    var hasHotReturn = false;
-    for (var r = 0; r < room.coolSources.length; r++) {
-      var rc = room.coolSources[r];
-      if (rc.role === 'return' &&
-          sets.hot[(rc.gridCell[1] | 0) * W + (rc.gridCell[0] | 0)]) {
-        hasHotReturn = true;
-        break;
-      }
-    }
-    for (var i = 0; i < room.coolSources.length; i++) {
-      var c = room.coolSources[i];
-      var x = c.gridCell[0] | 0, y = c.gridCell[1] | 0;
+
+    // ── E20 (option C): spatial supply <-> return pairing ────────────────
+    // Air mass (CFM) is conserved: the cold air a supply pushes has to reach a
+    // RETURN to carry its heat out of the room, or it just recirculates (no
+    // cooling). Pass 1 collects supplies + returns with their effective CFM.
+    // Pass 2 routes each supply's CFM to the nearest returns (distance-
+    // attenuated) plus a diffuse "room return" backed by the base plant. Pass 3
+    // emits the supply drains scaled by the matched fraction, and each return
+    // drains its own hot tile with whatever capacity it had left over.
+    var supplies = [], returns = [];
+    var i, c, x, y, zone;
+    for (i = 0; i < room.coolSources.length; i++) {
+      c = room.coolSources[i];
+      x = c.gridCell[0] | 0; y = c.gridCell[1] | 0;
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      var zone = zoneFor(y * W + x, sets);
+      zone = zoneFor(y * W + x, sets);
       if (c.role === 'return') {
-        // A return drains the hot plume; capacity ~ CFM × proxy ΔT, scaled by
-        // placement. `drain` tells the field pass to clamp at 0 (a return can
-        // only remove heat that is there - never carve a cold hole).
-        var rq = 1.08 * (c.cfm | 0) * HOT_AISLE_PROXY_F * RETURN_FACTOR[zone];
-        if (rq <= 0) continue;
-        out.push({ x: x, y: y, btu: -rq, drain: true });
+        var capCfm = (c.cfm | 0) * RETURN_FACTOR[zone];   // effective airflow it can pull (cold-aisle returns pull poorly)
+        if (capCfm <= 0) continue;
+        returns.push({ x: x, y: y, remCfm: capCfm });
         continue;
       }
-      // Supply diffuser: negative heat scaled by placement, plus the
-      // hot-return coupling bonus when it sits on the cold aisle.
-      var q = coolSourceBtu(c);
-      if (q <= 0) continue;
-      var eff = SUPPLY_FACTOR[zone];
-      if (zone === 'cold' && hasHotReturn) eff *= COUPLED_SUPPLY;
-      q *= eff;
-      // Cold-aisle supply: its air passes through the served rack and carries
-      // heat off the EXHAUST, so most of its cooling lands (as a drain) on
-      // that rack's hot tile - this is what makes correct placement cool the
-      // peak. Bypass (hot-aisle) and open-floor (neutral) supplies just cool
-      // their own tile, so they barely touch the plume.
-      var hp = (zone === 'cold' && sets.coldToHot) ? sets.coldToHot[y * W + x] : null;
-      if (hp != null) {
-        var hy = (hp / W) | 0, hx = hp - hy * W;
-        out.push({ x: hx, y: hy, btu: -q * SUPPLY_REACH_HOT, drain: true });
-        out.push({ x: x,  y: y,  btu: -q * (1 - SUPPLY_REACH_HOT) });
-      } else if (c.kind === 'floor') {
-        out.push({ x: x, y: y, btu: -q * 0.40 });
-        if (y > 0)     out.push({ x: x,     y: y - 1, btu: -q * 0.15 });
-        if (y < H - 1) out.push({ x: x,     y: y + 1, btu: -q * 0.15 });
-        if (x > 0)     out.push({ x: x - 1, y: y,     btu: -q * 0.15 });
-        if (x < W - 1) out.push({ x: x + 1, y: y,     btu: -q * 0.15 });
-      } else {
-        out.push({ x: x, y: y, btu: -q });
+      var coolBtu = coolSourceBtu(c);
+      if (coolBtu <= 0) continue;
+      // Open-bottom rack: a FLOOR supply under a rack (not on a hot tile) feeds
+      // it from below and earns full cold-aisle credit; a cold-aisle supply
+      // serves its rack's exhaust. Hot-aisle / open-floor supplies have no
+      // served rack (bypass / diffuse). `eff` is placement effectiveness.
+      var underHot = (c.kind === 'floor' && zone !== 'hot' && sets.underToHot)
+        ? sets.underToHot[y * W + x] : null;
+      var feedsRack = (zone === 'cold' || underHot != null);
+      var eff = feedsRack ? SUPPLY_FACTOR.cold : SUPPLY_FACTOR[zone];
+      var servedHot = (underHot != null) ? underHot
+        : (zone === 'cold' && sets.coldToHot) ? sets.coldToHot[y * W + x] : null;
+      supplies.push({ x: x, y: y, cfm: (c.cfm | 0), coolBtu: coolBtu * eff,
+                      kind: c.kind, underHot: underHot, servedHot: servedHot,
+                      weighted: 0, need: 0, gate: 0 });
+    }
+
+    // Pass 2: route each supply's CFM to placed returns (nearest first,
+    // distance-attenuated), tracking how much air is still unmatched.
+    var totalNeed = 0;
+    for (i = 0; i < supplies.length; i++) {
+      var s = supplies[i];
+      if (s.cfm <= 0) continue;
+      var refIdx = (s.servedHot != null) ? s.servedHot : (s.y * W + s.x);
+      var rfx = refIdx % W, rfy = (refIdx / W) | 0;
+      var order = [];
+      for (var ri = 0; ri < returns.length; ri++) {
+        order.push({ ri: ri, d: Math.abs(returns[ri].x - rfx) + Math.abs(returns[ri].y - rfy) });
       }
+      order.sort(function (a, b) { return a.d - b.d; });
+      var need = s.cfm, weighted = 0;
+      for (var oi = 0; oi < order.length && need > 0; oi++) {
+        var R = returns[order[oi].ri];
+        if (R.remCfm <= 0) continue;
+        var alloc = Math.min(need, R.remCfm);
+        var ff = Math.max(RETURN_REACH_FLOOR, 1 - order[oi].d * RETURN_REACH_DECAY);
+        weighted += alloc * ff;
+        R.remCfm -= alloc;
+        need -= alloc;
+      }
+      s.weighted = weighted; s.need = need; totalNeed += need;
+    }
+
+    // Diffuse room return from the base cooling plant (the CRAC's own intake),
+    // shared across all still-unmatched supply air in proportion to need.
+    var baseReturnCfm = (room.coolingBtu || 0) / (1.08 * HOT_AISLE_PROXY_F);
+    for (i = 0; i < supplies.length; i++) {
+      var sg = supplies[i];
+      if (sg.cfm <= 0) { sg.gate = 0; continue; }
+      if (sg.need > 0 && baseReturnCfm > 0 && totalNeed > 0) {
+        var share = Math.min(sg.need, baseReturnCfm * (sg.need / totalNeed));
+        sg.weighted += share * BASELINE_RETURN_FF;
+      }
+      sg.gate = sg.weighted / sg.cfm;                // 0 (no return at all) .. ~1 (matched + close)
+    }
+
+    // Pass 3a: emit supply drains, scaled by the share of air that found a return.
+    for (i = 0; i < supplies.length; i++) {
+      var sp = supplies[i];
+      var q = sp.coolBtu * sp.gate;
+      if (q <= 0) continue;
+      if (sp.underHot != null) {
+        var uy = (sp.underHot / W) | 0, ux = sp.underHot - uy * W;
+        out.push({ x: ux, y: uy, btu: -q * UNDER_REACH_OWN, drain: true });
+        var nb = [[sp.x + 1, sp.y], [sp.x - 1, sp.y], [sp.x, sp.y + 1], [sp.x, sp.y - 1]];
+        for (var ni = 0; ni < nb.length; ni++) {
+          var nx = nb[ni][0], ny = nb[ni][1];
+          if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+          var ah = sets.underToHot[ny * W + nx];
+          if (ah == null) continue;
+          var ahy = (ah / W) | 0, ahx = ah - ahy * W;
+          out.push({ x: ahx, y: ahy, btu: -q * UNDER_REACH_ADJ, drain: true });
+        }
+      } else if (sp.servedHot != null) {
+        var hy = (sp.servedHot / W) | 0, hx = sp.servedHot - hy * W;
+        out.push({ x: hx, y: hy, btu: -q * SUPPLY_REACH_HOT, drain: true });
+        out.push({ x: sp.x, y: sp.y, btu: -q * (1 - SUPPLY_REACH_HOT) });
+      } else if (sp.kind === 'floor') {
+        out.push({ x: sp.x, y: sp.y, btu: -q * 0.40 });
+        if (sp.y > 0)     out.push({ x: sp.x,     y: sp.y - 1, btu: -q * 0.15 });
+        if (sp.y < H - 1) out.push({ x: sp.x,     y: sp.y + 1, btu: -q * 0.15 });
+        if (sp.x > 0)     out.push({ x: sp.x - 1, y: sp.y,     btu: -q * 0.15 });
+        if (sp.x < W - 1) out.push({ x: sp.x + 1, y: sp.y,     btu: -q * 0.15 });
+      } else {
+        out.push({ x: sp.x, y: sp.y, btu: -q });
+      }
+    }
+
+    // Pass 3b: a return drains its own hot tile with leftover capacity (a vent
+    // with no supply routed to it still pulls the local plume - unchanged from
+    // before for return-only builds).
+    for (i = 0; i < returns.length; i++) {
+      var rr = returns[i];
+      if (rr.remCfm <= 0) continue;
+      out.push({ x: rr.x, y: rr.y, btu: -(1.08 * rr.remCfm * HOT_AISLE_PROXY_F), drain: true });
     }
     return out;
   }
@@ -1141,6 +1245,51 @@
     //      corners" into a visible teaching signal. WALL_TRAP is the per-wall
     //      retention bonus (capped below 1 so the field still converges).
     var WALL_TRAP = 0.02;
+
+    // E21: ADVECTION - heat drifts toward the return vents (their suction
+    // biases airflow), not just isotropic diffusion. Build a per-tile drift
+    // vector pointing at the CFM-weighted resultant of the PLACED returns, with
+    // strength set by distance to the nearest return. The diffusion stencil
+    // then weights the UPWIND neighbor more and the DOWNWIND neighbor less
+    // (weights still sum to 1, so the pass stays stable + bounded). No placed
+    // returns -> no drift -> isotropic (the old behavior, unchanged).
+    var ADV_MAX = 0.6;        // max neighbor-weight asymmetry (keep < 1 so weights stay >= 0)
+    var DRIFT_DECAY = 0.12;   // drift strength falls off per tile from the nearest return
+    var gx = null, gy = null, rets = [];
+    if (room.coolSources) {
+      for (var rci = 0; rci < room.coolSources.length; rci++) {
+        var rcc = room.coolSources[rci];
+        if (rcc.role !== 'return') continue;
+        var rrx = rcc.gridCell[0] | 0, rry = rcc.gridCell[1] | 0;
+        if (rrx < 0 || rrx >= W || rry < 0 || rry >= H) continue;
+        rets.push({ x: rrx, y: rry, cfm: (rcc.cfm | 0) || 1 });
+      }
+    }
+    if (rets.length) {
+      gx = new Float32Array(N); gy = new Float32Array(N);
+      for (var dy0 = 0; dy0 < H; dy0++) {
+        for (var dx0 = 0; dx0 < W; dx0++) {
+          var dp = dy0 * W + dx0, ax = 0, ay = 0, dmin = 1e9;
+          for (var rj = 0; rj < rets.length; rj++) {
+            var ddx = rets[rj].x - dx0, ddy = rets[rj].y - dy0;
+            var dd = Math.sqrt(ddx * ddx + ddy * ddy);
+            if (dd < dmin) dmin = dd;
+            var dn = dd < 0.5 ? 0.5 : dd;
+            var pull = rets[rj].cfm / (dn * dn);
+            ax += pull * (ddx / dn);
+            ay += pull * (ddy / dn);
+          }
+          var mag = Math.sqrt(ax * ax + ay * ay);
+          if (mag > 1e-6) {
+            var strength = 1 - dmin * DRIFT_DECAY;
+            if (strength < 0) strength = 0; else if (strength > 1) strength = 1;
+            gx[dp] = (ax / mag) * strength;
+            gy[dp] = (ay / mag) * strength;
+          }
+        }
+      }
+    }
+
     for (var it = 0; it < iters; it++) {
       for (var y = 0; y < H; y++) {
         for (var x = 0; x < W; x++) {
@@ -1153,7 +1302,16 @@
           var e = atE ? c : F[p + 1];
           var walls = (atW ? 1 : 0) + (atE ? 1 : 0) + (atN ? 1 : 0) + (atS ? 1 : 0);
           var cellLoss = loss + walls * WALL_TRAP;   // edge 0.94, corner 0.96 (vs 0.92 interior)
-          Fp[p] = ((n + s + w + e + c) * 0.2) * cellLoss + S[p] * src;
+          // Drift-biased weights: a return to the EAST (gx>0) means heat flows
+          // east, so p draws MORE from its WEST (upwind) neighbor and less from
+          // the EAST (downwind) one. Symmetric so the five weights sum to 1.
+          var wN = 0.2, wS = 0.2, wW = 0.2, wE = 0.2;
+          if (gx) {
+            var ix = ADV_MAX * gx[p], iy = ADV_MAX * gy[p];
+            wW = 0.2 * (1 + ix); wE = 0.2 * (1 - ix);
+            wN = 0.2 * (1 + iy); wS = 0.2 * (1 - iy);
+          }
+          Fp[p] = (wN * n + wS * s + wW * w + wE * e + 0.2 * c) * cellLoss + S[p] * src;
         }
       }
       // swap F and Fp

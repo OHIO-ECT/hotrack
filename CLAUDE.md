@@ -188,6 +188,46 @@ Don't reverse these without asking:
   returns DRAIN the hot tile (`returnDrainBtu`, clamped at 0). `role`
   rides the share code as `rl:'r'` (supply elided). Don't revert cooling
   to a non-directional sink. See TODO Done E16.
+  - **Open-bottom racks: a FLOOR supply directly under a rack feeds it**
+    (user decision 2026-06-03). `buildAisleSets` also returns `underToHot`
+    (a rack's OWN tile -> its exhaust). In `getCoolSourceCells`, a `floor`
+    supply on a rack's body tile (and not on a hot tile) earns full
+    cold-aisle credit and drains that rack's exhaust harder than a
+    cold-aisle supply (`UNDER_REACH_OWN` 0.7 vs `SUPPLY_REACH_HOT` 0.6),
+    plus a little to each cardinally-adjacent rack's exhaust
+    (`UNDER_REACH_ADJ` 0.075). Most cabinets are open/perforated-bottom, so
+    this is realistic; overhead supplies above a rack do NOT bottom-feed
+    (floor-only). Don't remove `underToHot` or this branch.
+  - **Supply<->return spatial pairing** (E20, user decision 2026-06-03,
+    chose this over an aggregate balance). Cold supply only cools if its air
+    reaches a RETURN; `getCoolSourceCells` now (1) collects supplies+returns
+    with effective CFM, (2) routes each supply's CFM to the nearest returns
+    (distance-attenuated: `RETURN_REACH_DECAY`/`_FLOOR`) PLUS a diffuse room
+    return from the base plant (`room.coolingBtu`, `BASELINE_RETURN_FF`), and
+    (3) emits supply drains scaled by the matched fraction `gate`; a return's
+    LEFTOVER CFM drains its own hot tile (old behavior). No returns + no plant
+    -> supplies remove nothing (heat trapped). Replaced the old global
+    `hasHotReturn`/`COUPLED_SUPPLY` coupling bonus (both removed). New finding
+    `COOL_RECIRC` warns when supply CFM > return capacity. Calibration choice:
+    the base plant provides a baseline diffuse return so a lone supply still
+    does a little and the diffuser-drop puzzles stay solvable; don't remove
+    that baseline or supply-only rooms with a working CRAC read as fully
+    trapped. Spatial pairing is O(supplies x returns) - fine at scenario
+    scale.
+  - **Advection: the heat plume drifts toward return vents** (E21, user
+    decision 2026-06-03 - "wouldn't the plume sway toward the vents?"). The
+    `computeHeatField` diffusion was isotropic (symmetric 5-point stencil), so
+    return PLACEMENT never bent the plume. Now, before the iteration loop, it
+    builds a per-tile drift field `gx`/`gy` pointing at the CFM-weighted
+    resultant of the PLACED returns, strength = `1 - dmin*DRIFT_DECAY` (nearest
+    return). The stencil then weights the UPWIND neighbor `0.2*(1+ADV_MAX*g)`
+    and DOWNWIND `0.2*(1-ADV_MAX*g)` - the five weights still sum to 1, so the
+    pass stays stable/bounded. No placed returns -> `gx/gy` null -> isotropic
+    (unchanged). The base-plant return has no location, so it adds no drift.
+    `ADV_MAX` 0.6, `DRIFT_DECAY` 0.12. Drift is recomputed each
+    `computeHeatField` call (once, not per iteration). Verified: a return east
+    of a rack bends its plume east (398 vs 185 at mirror tiles); green demos
+    stay peak 0.
 
 - **UPS backup is per-instance with cross-rack PDU feeds** (E18, user
   decision 2026-06-03 - chosen over an earlier `shared`-ability room pool,

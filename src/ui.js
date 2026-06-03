@@ -3623,7 +3623,10 @@
       ? ('Drains up to ' + Math.round(deps.engine.returnDrainBtu(c)).toLocaleString() +
          ' BTU/hr - place on the HOT (exhaust) aisle.')
       : ('Cooling: ' + Math.round(deps.engine.coolSourceBtu(c)).toLocaleString() +
-         ' BTU/hr - place on the COLD (intake) aisle.');
+         ' BTU/hr - place on the COLD (intake) aisle' +
+         (c.kind === 'floor'
+           ? ', or directly under a rack (open-bottom cabinets feed cold air straight up).'
+           : '.'));
     els.rackElev.innerHTML =
       '<div class="hr-edit-pane">' +
         '<label class="hr-field"><b>Kind</b><select data-edit-cs="kind">' +
