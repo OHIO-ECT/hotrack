@@ -74,12 +74,12 @@
 <p>A scenario can specify a <code>locked</code> block (inside <code>state.scenario</code>) that gets applied to the room on load <em>and</em> snapshotted into the share code:</p>
 <ul>
   <li><code>budgetUsd</code> - the build's dollar cap. It paints a green/red budget chip in the top readout and cost token, and an over-budget build raises a finding.</li>
-  <li><code>coolingBtu</code> - hard cap on the room's cooling. The Data Center Floor editor greys this field out when a scenario locks it.</li>
-  <li><code>powerWatts</code> - hard cap on the room's power. Same editor behaviour as <code>coolingBtu</code>.</li>
+  <li><code>coolingBtu</code> - hard cap on the room's cooling. The Data Center Floor editor greys this field out and marks it <strong>Scenario Locked</strong> when a scenario locks it; the locked value <em>is</em> the room's actual cooling cap.</li>
+  <li><code>powerWatts</code> - hard cap on the room's power (the Data Center Floor field is in <strong>kW</strong>; the value rides the code in watts). Same greyed-out, Scenario-Locked editor behaviour as <code>coolingBtu</code>.</li>
   <li><code>allowedCategories</code> - an array of catalog categories the student is permitted to use. See <a href="#allowed-categories">below</a>.</li>
 </ul>
 <p>For graded assignments, pair <code>locked</code> (the hard caps the student can't exceed) with an <a href="#grading-rubrics"><code>acceptance</code></a> block (the goals they must hit). The Scenario goal text and these constraints all show in the details pane's <em>Scenario</em> section.</p>
-<p>For a one-off custom scenario (no library entry), you don't write lockedConstraints - you just set the room's cooling and power yourself in Edit Room, then export the code. Students who load it inherit those budgets; if they open Edit Room they can change them, but the build they hand back will reflect whatever they did. If you want hard-locked budgets, use a built-in library scenario.</p>
+<p>For a one-off custom scenario (no library entry), you don't write lockedConstraints - you just set the room's cooling and power yourself in the Data Center Floor editor, then export the code. Students who load it inherit those budgets; if they open the Data Center Floor editor they can change them, but the build they hand back will reflect whatever they did. If you want hard-locked budgets, use a built-in library scenario or the Scenario Builder.</p>
 
 <h2 id="allowed-categories">Allowed categories</h2>
 <p>The catalog categories include <code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>cooling</code> (diffusers), <code>isp</code> (uplinks), <code>cablemgmt</code>, and <code>rack</code>. When a scenario lists <code>allowedCategories</code>, the palette only shows items from those categories. <em>Budget Lab</em> uses this to hide GPU pods and UPS units so students reason about a basic compute lab without being tempted by overkill kit.</p>
@@ -154,8 +154,8 @@ console.log(Hotrack.encoding.encodePayload({}, st));   // paste this into the st
 <h2 id="scenario-builder">The Scenario Builder</h2>
 <p><strong>Hamburger → Scenarios → Scenario Builder</strong> opens a floating, non-modal window for wrapping the current live build into a named scenario - the room stays interactive while you author, so you can tweak the build and the metadata together.</p>
 <ul>
-  <li>Pick <em>(new scenario)</em> or load an existing one to edit. Fill in <strong>category, title, description, notes</strong> (the student-facing auto-popup), <strong>goal text</strong>, and the <strong>locked budget / cooling / power</strong>.</li>
-  <li><strong>OK</strong> applies your edits to the live scenario and the in-memory library so the entry appears in the flyout immediately. An existing scenario's <code>acceptance</code> rubric and <code>allowedCategories</code> are preserved through the edit.</li>
+  <li>Pick <em>(new scenario)</em> or load an existing one to edit. Fill in <strong>category, title, description, notes</strong> (the student-facing auto-popup), <strong>goal text</strong>, and the <strong>locked budget / cooling / power</strong> (power is entered in <strong>kW</strong>, matching the rest of the app).</li>
+  <li><strong>OK</strong> applies your edits to the live scenario and the in-memory library so the entry appears in the flyout immediately. A locked cooling or power value is also written to the live room as its actual cap, so the lock and the bars / validation always agree (the Data Center Floor field then shows that value, greyed and tagged <em>Scenario Locked</em>). An existing scenario's <code>acceptance</code> rubric and <code>allowedCategories</code> are preserved through the edit.</li>
   <li><strong>Save Scenario</strong> downloads a one-row CSV you can email or drop into <code>files/scenarios.csv</code>. The <em>Administrative Tools</em> drawer also exposes <em>Copy CSV row</em> and <em>Copy state code</em> for hand-assembly.</li>
 </ul>
 <p>The Builder has no field for the <code>acceptance</code> rubric (it's authored via the console snippet in <a href="#grading-rubrics">Grade rubrics</a>), but it will not drop an existing rubric when you re-save.</p>
@@ -175,7 +175,7 @@ console.log(Hotrack.encoding.encodePayload({}, st));   // paste this into the st
   <li><strong>Very large share codes</strong> (large rooms with many devices and custom catalog entries) can exceed ~8,000 characters, which some chat tools refuse as a URL. Hand out the bare code in chat in that case; the Load Code modal accepts either.</li>
   <li><strong>Custom-device id collisions</strong> are resolved by overwrite, most-recent-wins. Namespace your ids (e.g. <code>dellr650</code>, <code>hpe-dl380g11</code>) to keep distinct.</li>
   <li><strong>Lock state persists in the code.</strong> If you forget to unlock something before exporting a "blank" starter, students inherit the lock. Double-check before distributing.</li>
-  <li><strong>Edit Room → resizing</strong> drops racks whose cells fall outside the new dimensions. Warn before shrinking a populated room.</li>
+  <li><strong>Resizing the room</strong> in the Data Center Floor editor drops racks whose cells fall outside the new dimensions. Warn before shrinking a populated room.</li>
 </ul>
 
 </main>

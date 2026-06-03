@@ -961,7 +961,8 @@
     body.appendChild(el('h3', 'hr-builder-h', 'Locked constraints'));
     fields.budget  = builderNumber(body, 'Budget ($)',       'hr-build-budget',  '');
     fields.cooling = builderNumber(body, 'Cooling (BTU/hr)', 'hr-build-cooling', '');
-    fields.power   = builderNumber(body, 'Power (W)',        'hr-build-power',   '');
+    fields.power   = builderNumber(body, 'Power (kW)',       'hr-build-power',   '');
+    fields.power.step = '0.5';                               // kW field (F12 parity; state stays watts)
 
     // Administrative Tools - collapsed drawer holding the dev-only
     // exports (Output preview + Copy CSV row / Copy state code). Only a
@@ -1096,10 +1097,16 @@
     var locked = {};
     if (f.budget.value  !== '') locked.budgetUsd  = +f.budget.value  || 0;
     if (f.cooling.value !== '') locked.coolingBtu = +f.cooling.value || 0;
-    if (f.power.value   !== '') locked.powerWatts = +f.power.value   || 0;
+    if (f.power.value   !== '') locked.powerWatts = Math.round((+f.power.value || 0) * 1000);   // field is kW
     // Preserve a category allow-list if the loaded scenario had one
     // (the builder has no field for it).
     if (prevLocked.allowedCategories) locked.allowedCategories = prevLocked.allowedCategories;
+    // F21: a locked cooling/power value IS the room's cap (its field renders
+    // read-only), so mirror it onto the live room. Otherwise the lock (e.g. 10
+    // kW shown in "Locked") and the actual cap the bars + engine read
+    // (room.powerWatts, still 3 kW) diverge and validation uses the stale cap.
+    if (locked.coolingBtu != null) live.coolingBtu = locked.coolingBtu;
+    if (locked.powerWatts != null) live.powerWatts = locked.powerWatts;
     live.scenario = {
       id: name,
       title: f.title.value || name,
@@ -1210,7 +1217,7 @@
     f.goalText.value    = sc.goalText || '';
     f.budget.value      = lk.budgetUsd  != null ? lk.budgetUsd  : '';
     f.cooling.value     = lk.coolingBtu != null ? lk.coolingBtu : '';
-    f.power.value       = lk.powerWatts != null ? lk.powerWatts : '';
+    f.power.value       = lk.powerWatts != null ? lk.powerWatts / 1000 : '';
     // Loaded values are deliberate - treat both as already-edited so
     // the auto-derive doesn't overwrite them on the next keystroke.
     builderState.nameEdited = true;
@@ -1231,8 +1238,12 @@
     var locked = {};
     if (f.budget.value  !== '') locked.budgetUsd  = +f.budget.value  || 0;
     if (f.cooling.value !== '') locked.coolingBtu = +f.cooling.value || 0;
-    if (f.power.value   !== '') locked.powerWatts = +f.power.value   || 0;
+    if (f.power.value   !== '') locked.powerWatts = Math.round((+f.power.value || 0) * 1000);   // field is kW
     if (prevLocked.allowedCategories) locked.allowedCategories = prevLocked.allowedCategories;
+    // F21: keep the encoded room cap in lock-step with the locked value (see
+    // applyScenarioChanges) so a generated state_code isn't self-contradictory.
+    if (locked.coolingBtu != null) clone.coolingBtu = locked.coolingBtu;
+    if (locked.powerWatts != null) clone.powerWatts = locked.powerWatts;
     clone.scenario = {
       id: f.name.value || 'unnamed',
       title: f.title.value || f.name.value || 'Unnamed',

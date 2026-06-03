@@ -474,20 +474,26 @@
         }
       } else if (ui.armed === 'add-diffuser' || ui.armed === 'add-floor') {
         var ccell = pointToCell(ev.clientX, ev.clientY);
-        if (ccell) {
-          var kind = (ui.armed === 'add-floor') ? 'floor' : 'overhead';
-          var cv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
-          var copts = (cv && cv.category === 'cooling')
-            ? { cfm: cv.cfm, supplyTempF: cv.supplyTempF, cost: cv.cost, watts: cv.watts,
-                role: (cv.role === 'return') ? 'return' : 'supply' }
-            : undefined;
+        var kind = (ui.armed === 'add-floor') ? 'floor' : 'overhead';
+        var cv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
+        if (!ccell) {
+          // off the grid - ignore
+        } else if (!cv || cv.category !== 'cooling') {
+          // No default drop: the user must arm a specific cooling item from the
+          // Equipment palette first (user request 2026-06-03). A bare click just
+          // clears the selection and points them at the palette.
+          select({ kind: 'none' });
+          toast('Pick a cooling item from the Equipment palette, then click a tile to place it.');
+        } else {
+          var copts = { cfm: cv.cfm, supplyTempF: cv.supplyTempF, cost: cv.cost, watts: cv.watts,
+                        role: (cv.role === 'return') ? 'return' : 'supply' };
           var cres = deps.room.addCoolSource(state, kind, [ccell.x, ccell.y], copts);
           if (cres.ok) {
             select({ kind: 'coolSource', csId: cres.source.id });   // select the new source (details + edit)
             renderCoolSources();
             mutated();                                  // armed mode stays on so the user can drop several in a row
           } else if (cres.reason === 'occupied') {
-            var noun = (copts && copts.role === 'return')
+            var noun = (copts.role === 'return')
               ? (kind === 'floor' ? 'floor return' : 'return grille')
               : (kind === 'floor' ? 'floor diffuser' : 'diffuser');
             toast('A ' + noun + ' is already on that tile.');
@@ -532,12 +538,31 @@
           ev.preventDefault();
           select({ kind: 'link', from: ln.dataset.linkFrom, to: ln.dataset.linkTo });
           showLinkContextMenu(ev.clientX, ev.clientY, ln.dataset.linkFrom, ln.dataset.linkTo);
+          return;
+        }
+        // Empty connections tile: offer Paste Here when an uplink is copied.
+        if (uplinkClipboard) {
+          var upcell = pointToCell(ev.clientX, ev.clientY);
+          if (upcell) {
+            ev.preventDefault();
+            showSimplePasteMenu(ev.clientX, ev.clientY, function () { pasteUplinkAt(upcell); });
+          }
         }
         return;
       }
       if (layer === 'overhead' || layer === 'floor') {
         var t = ev.target.closest('[data-cool-id]');
-        if (!t) return;
+        if (!t) {
+          // Empty cooling tile: offer Paste Here when a cooling source is copied.
+          if (coolClipboard) {
+            var ccell = pointToCell(ev.clientX, ev.clientY);
+            if (ccell) {
+              ev.preventDefault();
+              showSimplePasteMenu(ev.clientX, ev.clientY, function () { pasteCoolAt(ccell); });
+            }
+          }
+          return;
+        }
         var cs = deps.room.findCoolSource(state, t.dataset.coolId);
         var wantKind = (layer === 'floor') ? 'floor' : 'overhead';
         if (!cs || cs.kind !== wantKind) return;
@@ -1431,7 +1456,9 @@
   // hold content simultaneously without either kind shadowing the
   // other.
 
-  var lastClipboardKind = null;        // 'rack' | 'device'
+  var lastClipboardKind = null;        // 'rack' | 'device' | 'coolSource' | 'uplink'
+  var coolClipboard = null;            // { kind, role, cfm, supplyTempF, cost, watts }
+  var uplinkClipboard = null;          // { maxBps, cost, watts, costMo }
   var lastMouseX = 0, lastMouseY = 0;  // tracked from document mousemove for cursor-targeted paste
 
   function copySelection() {
@@ -1452,17 +1479,129 @@
       toast('Device copied.');
       return true;
     }
+    if (ui.selection.kind === 'coolSource') {
+      var cs = deps.room.findCoolSource(state, ui.selection.csId);
+      if (!cs) return false;
+      coolClipboard = { kind: cs.kind, role: cs.role || 'supply', cfm: cs.cfm,
+                        supplyTempF: cs.supplyTempF, cost: cs.cost, watts: cs.watts };
+      lastClipboardKind = 'coolSource';
+      toast('Cooling source copied.');
+      return true;
+    }
+    if (ui.selection.kind === 'uplink') {
+      var up = deps.room.findUplink(state, ui.selection.upId);
+      if (!up) return false;
+      uplinkClipboard = { maxBps: up.maxBps, cost: up.cost, watts: up.watts, costMo: up.costMo };
+      lastClipboardKind = 'uplink';
+      toast('Uplink copied.');
+      return true;
+    }
     return false;
   }
 
   function pasteFromClipboard() {
     if (lastClipboardKind === 'rack' && rackClipboard) return pasteRackFromKeyboard();
     if (lastClipboardKind === 'device' && deviceClipboard) return pasteDeviceFromKeyboard();
+    if (lastClipboardKind === 'coolSource' && coolClipboard) return pasteCoolAuto(null);
+    if (lastClipboardKind === 'uplink' && uplinkClipboard) return pasteUplinkAuto(null);
     // Fall back: try whichever clipboard has content.
     if (rackClipboard) return pasteRackFromKeyboard();
     if (deviceClipboard) return pasteDeviceFromKeyboard();
+    if (coolClipboard) return pasteCoolAuto(null);
+    if (uplinkClipboard) return pasteUplinkAuto(null);
     toast('Nothing to paste.');
     return false;
+  }
+
+  // ── cooling-source / uplink paste (parity with rack/device) ──────────
+  // addXFromClipboard re-adds the copied spec at a tile (room.add* generates a
+  // fresh id); placeXResult selects + renders + snapshots on success. pasteXAt
+  // targets an explicit tile (empty-tile menu); pasteXAuto prefers the tile
+  // under the cursor, then the origin's neighbors, then the first free tile
+  // (keyboard / object-menu paste). Cool sources only collide same-kind +
+  // same-role + same-tile; uplinks collide on any same-tile uplink.
+
+  function addCoolFromClipboard(x, y) {
+    return deps.room.addCoolSource(state, coolClipboard.kind, [x, y], {
+      role: coolClipboard.role, cfm: coolClipboard.cfm, supplyTempF: coolClipboard.supplyTempF,
+      cost: coolClipboard.cost, watts: coolClipboard.watts });
+  }
+  function placeCoolResult(res) {
+    if (!res.ok) return false;
+    select({ kind: 'coolSource', csId: res.source.id });
+    renderCoolSources(); mutated();
+    toast('Cooling source pasted.');
+    return true;
+  }
+  function pasteCoolAt(cell) {
+    if (!coolClipboard || !cell) return false;
+    var res = addCoolFromClipboard(cell.x, cell.y);
+    if (placeCoolResult(res)) return true;
+    toast(res.reason === 'occupied' ? 'A matching cooling source is already on that tile.' : 'Out of bounds.');
+    return false;
+  }
+  function pasteCoolAuto(origin) {
+    if (!coolClipboard) return false;
+    var cell = cellUnderCursor();
+    if (cell && placeCoolResult(addCoolFromClipboard(cell.x, cell.y))) return true;
+    var nbrs = origin ? neighborTiles(origin.gridCell) : [];
+    for (var i = 0; i < nbrs.length; i++) {
+      if (placeCoolResult(addCoolFromClipboard(nbrs[i][0], nbrs[i][1]))) return true;
+    }
+    for (var y = 0; y < state.heightTiles; y++) {
+      for (var x = 0; x < state.widthTiles; x++) {
+        if (placeCoolResult(addCoolFromClipboard(x, y))) return true;
+      }
+    }
+    toast('No free tile to paste the cooling source.');
+    return true;
+  }
+
+  function addUplinkFromClipboard(x, y) {
+    return deps.room.addUplink(state, [x, y], {
+      maxBps: uplinkClipboard.maxBps, cost: uplinkClipboard.cost,
+      watts: uplinkClipboard.watts, costMo: uplinkClipboard.costMo });
+  }
+  function placeUplinkResult(res) {
+    if (!res.ok) return false;
+    select({ kind: 'uplink', upId: res.uplink.id });
+    renderConnections(); mutated();
+    toast('Uplink pasted.');
+    return true;
+  }
+  function pasteUplinkAt(cell) {
+    if (!uplinkClipboard || !cell) return false;
+    var res = addUplinkFromClipboard(cell.x, cell.y);
+    if (placeUplinkResult(res)) return true;
+    toast(res.reason === 'occupied' ? 'An uplink is already on that tile.' : 'Out of bounds.');
+    return false;
+  }
+  function pasteUplinkAuto(origin) {
+    if (!uplinkClipboard) return false;
+    var cell = cellUnderCursor();
+    if (cell && placeUplinkResult(addUplinkFromClipboard(cell.x, cell.y))) return true;
+    var nbrs = origin ? neighborTiles(origin.gridCell) : [];
+    for (var i = 0; i < nbrs.length; i++) {
+      if (placeUplinkResult(addUplinkFromClipboard(nbrs[i][0], nbrs[i][1]))) return true;
+    }
+    for (var y = 0; y < state.heightTiles; y++) {
+      for (var x = 0; x < state.widthTiles; x++) {
+        if (placeUplinkResult(addUplinkFromClipboard(x, y))) return true;
+      }
+    }
+    toast('No free tile to paste the uplink.');
+    return true;
+  }
+
+  // In-bounds 4-neighbors of a [x,y] tile (paste-near preference).
+  function neighborTiles(cell) {
+    var x = cell[0] | 0, y = cell[1] | 0, out = [];
+    var cand = [[x + 1, y], [x, y + 1], [x - 1, y], [x, y - 1]];
+    for (var i = 0; i < cand.length; i++) {
+      var nx = cand[i][0], ny = cand[i][1];
+      if (nx >= 0 && ny >= 0 && nx < state.widthTiles && ny < state.heightTiles) out.push([nx, ny]);
+    }
+    return out;
   }
 
   function pasteRackFromKeyboard() {
@@ -1690,7 +1829,9 @@
         var entries = groups[cname];
         if (!entries || !entries.length) continue;
         html += '<div class="hr-palette-group">';
-        html += '<div class="hr-palette-group-title">' + labelCategory(cname) + '</div>';
+        html += '<div class="hr-palette-group-title">' + labelCategory(cname, layer) + '</div>';
+        var ghint = groupHint(cname, layer);
+        if (ghint) html += '<div class="hr-palette-group-hint">' + esc(ghint) + '</div>';
         for (var j = 0; j < entries.length; j++) html += renderPaletteItem(entries[j], customIds);
         html += '</div>';
       }
@@ -1722,11 +1863,15 @@
     // tagged `rack` (N7) so it appears in the rack-view palette.
     var uSpan = (entryLayers(ee).indexOf('rack') >= 0 && !isRoomStampEntry(ee)) ?
       '<span class="hr-pal-u">' + ee.u + 'U</span>' : '';
+    // Cooling items carry their nameplate BTU/hr right in the name so the
+    // student can size delivery without opening the tooltip.
+    var btuLabel = coolBtuLabel(ee);
+    var btuSpan = btuLabel ? ' <span class="hr-pal-btu">' + esc(btuLabel) + '</span>' : '';
     return '<div class="hr-palette-item' + (qCount ? ' hr-palette-item-queued' : '') + activeCls +
            (isReturn ? ' hr-palette-item-return' : '') +
            '" data-cid="' + esc(ee.id) + '" title="' + esc(describeEntry(ee)) + '">' +
              uSpan +
-             '<span class="hr-pal-name">' + esc(ee.name) + tag + '</span>' +
+             '<span class="hr-pal-name">' + esc(ee.name) + btuSpan + tag + '</span>' +
              '<span class="hr-pal-watts">' + (ee.watts || 0) + 'W / $' +
                (ee.cost || 0).toLocaleString() + '</span>' +
              qBadge +
@@ -1926,7 +2071,7 @@
     if (els.palClear) els.palClear.classList.toggle('on', filtersActive);
   }
 
-  function labelCategory(c) {
+  function labelCategory(c, layer) {
     switch (c) {
       case 'server': return 'Servers';
       case 'switch': return 'Switches';
@@ -1935,28 +2080,68 @@
       case 'ups':    return 'UPS';
       case 'pdu':    return 'PDU';
       case 'cablemgmt': return 'Cable Management';
-      case 'cooling':return 'Cooling';
+      case 'cooling':
+        // Cooling only appears on the floor + overhead layers; name the group
+        // for the real-world delivery system so "Perforated Floor Tile" reads
+        // as what it is - the raised-floor air supply.
+        if (layer === 'floor')    return 'Raised Floor (Cooling)';
+        if (layer === 'overhead') return 'Ceiling (Cooling)';
+        return 'Cooling';
       case 'isp':    return 'ISP';
       default:       return 'Other';
     }
   }
 
+  // Clarity: a one-line explainer under a palette group title. Floor + ceiling
+  // cooling ARE the raised-floor / overhead air-delivery systems; spell that
+  // out so students know the perforated tiles are part of a plenum, and that
+  // the warm "return" items drain the hot aisle rather than supply cold air.
+  function groupHint(c, layer) {
+    if (c !== 'cooling') return '';
+    if (layer === 'floor')
+      return 'Raised-floor delivery: cold air rises from the underfloor plenum into the cold aisle. Warm "return" tiles instead drain the hot aisle.';
+    if (layer === 'overhead')
+      return 'Overhead delivery: cold air drops from ceiling diffusers into the cold aisle. Warm "return" units instead drain the hot aisle.';
+    return '';
+  }
+
+  // Clarity: a cooling entry's nameplate cooling capacity as a short label, so
+  // the palette name itself shows how much heat each tile/diffuser moves.
+  // Supplies chill (1.08 × CFM × ΔT); returns drain the hot aisle (proxy ΔT).
+  // COMPUTED from CFM/supply-temp - the catalog CSV stays the single source of
+  // truth, so editing CFM updates this label automatically.
+  function coolBtuLabel(e) {
+    if (!e || e.category !== 'cooling' || !e.cfm) return '';
+    var btu = (e.role === 'return')
+      ? deps.engine.returnDrainBtu(e)
+      : deps.engine.coolSourceBtu(e);
+    return Math.round(btu).toLocaleString() + ' BTU/hr' +
+           (e.role === 'return' ? ' drain' : '');
+  }
+
   function describeEntry(e) {
+    var isCooling = (e.category === 'cooling');
     var parts = [
       e.u + 'U',
       '$' + (e.cost || 0).toLocaleString(),
-      (e.watts || 0) + ' W',
-      Math.round((e.btu != null ? e.btu : (e.watts || 0) * 3.412)) + ' BTU/hr'
+      (e.watts || 0) + ' W'
     ];
+    // For a cooling device the heat-it-generates BTU is misleading (a passive
+    // tile reads "0 BTU/hr"); its capacity is shown via the CFM clause below.
+    if (!isCooling) {
+      parts.push(Math.round((e.btu != null ? e.btu : (e.watts || 0) * 3.412)) + ' BTU/hr');
+    }
     if (e.vmCapacity) parts.push(e.vmCapacity + ' VM');
     if (e.gpuCount)   parts.push(e.gpuCount + ' GPU');
     if (e.storageTB)  parts.push(e.storageTB + ' TB');
     if (e.cfm) {
       // E16: a return is a hot-aisle drain (no chilled supply temp); a supply
-      // diffuser advertises its CFM @ supply temp.
+      // diffuser advertises its CFM @ supply temp. Both carry the nameplate
+      // cooling capacity so the tooltip matches the name.
+      var cap = coolBtuLabel(e);
       parts.push(e.role === 'return'
-        ? (e.cfm + ' CFM return (hot aisle)')
-        : (e.cfm + ' CFM @ ' + e.supplyTempF + '°F'));
+        ? (e.cfm + ' CFM return (hot aisle), ' + cap)
+        : (e.cfm + ' CFM @ ' + e.supplyTempF + '°F, ' + cap));
     }
     if (e.bwUpBps)    parts.push(prettyBps(e.bwUpBps));
     return e.name + ' - ' + parts.join(', ');
@@ -2407,6 +2592,28 @@
 
   // Context menu for an existing cool source: Convert, Delete. (Full
   // properties are edited in the right pane when the source is selected.)
+  // A bare "Paste Here" popup for empty tiles on the cooling / connections
+  // layers (the rack layer has its own Add Rack + Paste Here menu). Shown only
+  // when the matching clipboard holds something; runs `onPaste` on click.
+  function showSimplePasteMenu(x, y, onPaste) {
+    closeRackContextMenu();
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML = '<button data-ctx="paste-here">Paste Here</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.left = Math.max(0, Math.min(vw - menu.offsetWidth - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b) return;
+      onPaste();
+      closeRackContextMenu();
+    });
+    wireCtxClose(menu);
+    ctxMenuEl = menu;
+  }
+
   function showCoolSourceContextMenu(x, y, csId) {
     closeRackContextMenu();
     var c = deps.room.findCoolSource(state, csId);
@@ -2414,6 +2621,8 @@
     var menu = document.createElement('div');
     menu.className = 'hr-ctx-menu';
     menu.innerHTML =
+      '<button data-ctx="cool-copy">Copy</button>' +
+      '<button data-ctx="cool-paste"' + (coolClipboard ? '' : ' disabled') + '>Paste</button>' +
       '<button data-ctx="cool-flip">' + (c.kind === 'floor' ? 'Convert to overhead' : 'Convert to floor') + '</button>' +
       '<button data-ctx="cool-delete" class="hr-ctx-danger">Delete</button>';
     document.body.appendChild(menu);
@@ -2422,9 +2631,13 @@
     menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
     menu.addEventListener('click', function (cev) {
       var b = cev.target.closest('[data-ctx]');
-      if (!b) return;
+      if (!b || b.disabled) return;
       var act = b.dataset.ctx;
-      if (act === 'cool-delete') {
+      if (act === 'cool-copy') {
+        copySelection();                            // the right-click already selected this source
+      } else if (act === 'cool-paste') {
+        pasteCoolAuto(c);                           // drop a copy on a free tile near this one
+      } else if (act === 'cool-delete') {
         deps.room.removeCoolSource(state, csId);
         renderCoolSources(); mutated();
       } else if (act === 'cool-flip') {
@@ -2749,6 +2962,8 @@
     var menu = document.createElement('div');
     menu.className = 'hr-ctx-menu';
     menu.innerHTML =
+      '<button data-ctx="up-copy">Copy</button>' +
+      '<button data-ctx="up-paste"' + (uplinkClipboard ? '' : ' disabled') + '>Paste</button>' +
       '<button data-ctx="up-delete" class="hr-ctx-danger">Delete</button>';
     document.body.appendChild(menu);
     var vw = window.innerWidth, vh = window.innerHeight;
@@ -2756,8 +2971,11 @@
     menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
     menu.addEventListener('click', function (cev) {
       var b = cev.target.closest('[data-ctx]');
-      if (!b) return;
-      if (b.dataset.ctx === 'up-delete') { deps.room.removeUplink(state, upId); renderConnections(); mutated(); }
+      if (!b || b.disabled) return;
+      var act = b.dataset.ctx;
+      if (act === 'up-copy')       copySelection();        // right-click already selected this uplink
+      else if (act === 'up-paste') pasteUplinkAuto(u);     // drop a copy on a free tile near this one
+      else if (act === 'up-delete') { deps.room.removeUplink(state, upId); renderConnections(); mutated(); }
       closeRackContextMenu();
     });
     wireCtxClose(menu);
@@ -3443,7 +3661,29 @@
   function renderRoomEditPane() {
     var st = state;
     var locked = (st.scenario && st.scenario.locked) || {};
-    function dis(key) { return (locked[key] != null) ? ' disabled' : ''; }
+    // A scenario can lock cooling/power as its core constraint; the field then
+    // renders disabled. Carry a title that says WHY and how to work within it,
+    // so a greyed field doesn't read as a bug (user question 2026-06-03).
+    function dis(key) {
+      if (locked[key] == null) return '';
+      var tip;
+      if (key === 'coolingBtu') {
+        tip = 'Locked by this scenario at ' + Number(locked[key]).toLocaleString() +
+              ' BTU/hr. Raise effective cooling by placing diffusers or floor tiles ' +
+              'on the Ceiling / Raised Floor layers - each adds its BTU/hr on top of this base.';
+      } else if (key === 'powerWatts') {
+        tip = 'Locked by this scenario at ' + (Number(locked[key]) / 1000) + ' kW.';
+      } else {
+        tip = 'Locked by this scenario.';
+      }
+      return ' disabled title="' + esc(tip) + '"';
+    }
+    // F22: visibly mark a scenario-locked field - grey the row + a "Scenario
+    // Locked" tag to the right of the value, so it reads as deliberately fixed.
+    function lockCls(key) { return (locked[key] != null) ? ' hr-field-locked' : ''; }
+    function lockTag(key) {
+      return (locked[key] != null) ? '<span class="hr-field-lock-tag">Scenario Locked</span>' : '';
+    }
     var gen = st.generator || {};
     var du = st.dcUps || {};   // E17: room-level UPS
     els.rackLabel.style.borderLeft = '';
@@ -3456,8 +3696,8 @@
         '<label class="hr-field"><b>Width (tiles)</b><input type="number" min="2" max="80" data-edit-floor="widthTiles" value="' + st.widthTiles + '"></label>' +
         '<label class="hr-field"><b>Height (tiles)</b><input type="number" min="2" max="80" data-edit-floor="heightTiles" value="' + st.heightTiles + '"></label>' +
         '<label class="hr-field"><b>Tile size (ft)</b><input type="number" min="1" max="6" step="0.5" data-edit-floor="tileFeet" value="' + st.tileFeet + '"></label>' +
-        '<label class="hr-field"><b>Cooling (BTU/hr)</b><input type="number" min="0" step="1000" data-edit-floor="coolingBtu" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '></label>' +
-        '<label class="hr-field"><b>Power (kW)</b><input type="number" min="0" step="0.5" data-edit-floor="powerWatts" value="' + (st.powerWatts / 1000) + '"' + dis('powerWatts') + '></label>' +
+        '<label class="hr-field' + lockCls('coolingBtu') + '"><b>Cooling (BTU/hr)</b><input type="number" min="0" step="1000" data-edit-floor="coolingBtu" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '>' + lockTag('coolingBtu') + '</label>' +
+        '<label class="hr-field' + lockCls('powerWatts') + '"><b>Power (kW)</b><input type="number" min="0" step="0.5" data-edit-floor="powerWatts" value="' + (st.powerWatts / 1000) + '"' + dis('powerWatts') + '>' + lockTag('powerWatts') + '</label>' +
         '<label class="hr-field"><b>Desired temp (°F)</b><input type="number" min="55" max="90" data-edit-floor="desiredTempF" value="' + ((st.desiredTempF != null) ? st.desiredTempF : 65) + '"></label>' +
         '<label class="hr-field"><b>Generator (kW)</b><input type="number" min="0" step="5" data-edit-floor="genKw" value="' + (gen.capKw || 0) + '" title="Standby generator capacity; 0 = none."></label>' +
         '<label class="hr-field"><b>Generator transfer (s)</b><input type="number" min="0" max="600" step="1" data-edit-floor="genTs" value="' + ((gen.transferSec != null) ? gen.transferSec : 10) + '" title="Seconds to come online after a cut; the UPS must bridge this gap."></label>' +

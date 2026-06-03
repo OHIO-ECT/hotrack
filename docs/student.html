@@ -24,6 +24,7 @@
       <li><a href="#placing-equipment">Placing equipment</a></li>
       <li class="toc-sub"><a href="#extended-badge">The Extended badge</a></li>
       <li><a href="#moving-and-removing">Moving and removing</a></li>
+      <li><a href="#copy-paste">Copy and paste</a></li>
       <li><a href="#locking-equipment">Locking equipment</a></li>
       <li><a href="#reading-the-readouts">Reading the readouts</a></li>
       <li class="toc-sub"><a href="#kpis">KPIs and Show KPIs</a></li>
@@ -91,6 +92,15 @@
 <p>To <strong>move</strong> a placed device, drag its colored bar to a new U slot - either in the same rack or in a different one (drag over a rack in the overhead view to switch the elevation pane, then drop on a U slot).</p>
 <p>To <strong>remove</strong> a device, select it and click <strong>Remove device</strong> in the details pane, or just press the <strong>Delete</strong> key.</p>
 
+<h2 id="copy-paste">Copy and paste</h2>
+<p>Every object on the canvas can be copied and pasted - racks, the devices inside them, cooling units (supply diffusers and return grilles), and ISP uplinks. Three ways to do it:</p>
+<ul>
+  <li><strong>Keyboard.</strong> Select an object, press <strong>Ctrl+C</strong>, then <strong>Ctrl+V</strong>. Racks, cooling units, and uplinks drop on the tile under the cursor (or the first free tile if the cursor is off the room); a device drops into a free slot of the current rack.</li>
+  <li><strong>Right-click &rarr; Copy / Paste.</strong> Every object's right-click menu carries <em>Copy</em> and <em>Paste</em>.</li>
+  <li><strong>Paste Here.</strong> After copying, right-click an empty tile on the matching layer (or an empty U slot for a device) for a <em>Paste Here</em> option that drops the copy exactly where you clicked.</li>
+</ul>
+<p>A pasted copy carries every spec of the original - a tuned UPS, a diffuser's CFM and supply temperature, a whole loaded rack - and every paste is undoable.</p>
+
 <h2 id="locking-equipment">Locking equipment</h2>
 <p>Once you're happy with a placement, you can lock it so subsequent edits don't accidentally move or remove it.</p>
 <ol>
@@ -142,13 +152,13 @@
 <h2 id="cooling-and-connections">Cooling and connection layers</h2>
 <p>The <strong>Layer</strong> button in the header cycles the overhead view through four layers: <em>Racks</em>, <em>Connections</em>, <em>Overhead</em>, and <em>Raised Floor</em>. Each layer interacts only with its own objects.</p>
 <ul>
-  <li><strong>Cooling is directional - hot aisle / cold aisle.</strong> On the <em>Overhead</em> and <em>Raised Floor</em> layers, place two kinds of unit from the palette:
+  <li><strong>Cooling is directional - hot aisle / cold aisle.</strong> The <em>Raised Floor</em> and <em>Overhead</em> (ceiling) layers are the two air-delivery systems. On a cooling layer the palette groups its gear as <strong>Raised Floor (Cooling)</strong> or <strong>Ceiling (Cooling)</strong>, and each entry shows its nameplate capacity in BTU/hr right in its name (a return grille shows the heat it <em>drains</em>). The raised-floor perforated tiles, high-flow grate, and active fan tile are the under-floor plenum's supply; the ceiling diffusers are the overhead supply. There are two kinds of unit:
     <ul>
-      <li><strong>Supply diffusers</strong> (blue) deliver cold air and belong on the <em>cold aisle</em> - a rack's intake/front, marked with the blue strip. There they cool effectively; dropped on the hot aisle they short-circuit (bypass air) and barely help.</li>
+      <li><strong>Supply diffusers / tiles</strong> (blue) deliver cold air and belong on the <em>cold aisle</em> - a rack's intake/front, marked with the blue strip. There they cool effectively; dropped on the hot aisle they short-circuit (bypass air) and barely help.</li>
       <li><strong>Return grilles</strong> (orange) belong on the <em>hot aisle</em> - the exhaust side, marked orange - where they pull the hot plume off the racks.</li>
     </ul>
-    So <em>placement</em> matters: the winning play is blue on the front, orange on the back. Aggregate cooling can be sufficient yet a mis-placed unit still leaves a tile hot. (A room-level UPS and a generator are set in the Data Center Floor editor; see <a href="#power-resilience">Power resilience</a>.)</li>
-  <li><strong>Connections.</strong> On the Connections layer, place an <strong>ISP</strong> demarc and draw links from each rack's OUT port up toward it (racks can daisy-chain). The engine flows each rack's north-south traffic up the tree and checks it against the rack's switch capacity and the ISP's rate.</li>
+    <strong>Pick a unit from the Equipment palette first, then click a tile to place it</strong> - clicking an empty tile with nothing selected won't drop a default unit. So <em>placement</em> matters: the winning play is blue on the front, orange on the back. Aggregate cooling can be sufficient yet a mis-placed unit still leaves a tile hot. Cooling units copy and paste like any other object (see <a href="#copy-paste">Copy and paste</a>). (A room-level UPS and a generator are set in the Data Center Floor editor; see <a href="#power-resilience">Power resilience</a>.)</li>
+  <li><strong>Connections.</strong> On the Connections layer, place an <strong>ISP</strong> demarc and draw links from each rack's OUT port up toward it (racks can daisy-chain). The engine flows each rack's north-south traffic up the tree and checks it against the rack's switch capacity and the ISP's rate. Uplinks copy and paste too.</li>
 </ul>
 
 <h2 id="zoom-and-resize">Zoom and resize</h2>
@@ -165,7 +175,7 @@
 
 <h2 id="scenarios">Scenarios</h2>
 <p>The header's <strong>Scenario Library</strong> dropdown (and the hamburger's <em>Scenarios → Scenario Library</em> flyout) list the built-in scenarios, grouped Introductory → Complex. Pick one to start that build. The library spans a dozen-plus labs - among them <strong>Budget Lab</strong> (stand up a serviceable lab on a tight budget), <strong>Heat Wave</strong> (a hot-aisle/cold-aisle airflow demo - supplies on the cold aisles, return grilles on the hot aisle - sustaining the VM target under a tight cooling cap), and <strong>GPU Crunch</strong> (fit a 4-GPU pod inside an 18 kW ceiling) - plus introductory primers on power, cooling, and aisle ordering and several empty starter rooms.</p>
-<p>A scenario's locked constraints (cooling cap, power cap, budget, allowed categories) are applied on load and shown in the details pane's <em>Scenario</em> section. Locked fields are read-only in the Data Center Floor editor. Many scenarios also pop a <em>notes</em> window with the learning objectives; you can re-open it from the <em>Notes</em> button, or suppress the auto-popup with Settings → Hide Notes.</p>
+<p>A scenario's locked constraints (cooling cap, power cap, budget, allowed categories) are applied on load and shown in the details pane's <em>Scenario</em> section. A locked cooling or power value <em>is</em> the room's actual cap, and its field in the Data Center Floor editor is greyed out with a <strong>Scenario Locked</strong> tag to the right of the value. To raise effective cooling under a locked cap, place supply diffusers and floor tiles - each adds its BTU/hr on top of the locked base. Many scenarios also pop a <em>notes</em> window with the learning objectives; you can re-open it from the <em>Notes</em> button, or suppress the auto-popup with Settings → Hide Notes.</p>
 
 <h3 id="acceptance">The acceptance checklist</h3>
 <p>Some scenarios carry a <strong>grade rubric</strong>: an <em>Acceptance</em> card in the details pane (just below the scenario goal) listing each pass/fail criterion - for example <em>≥ 4 GPUs</em>, <em>≤ 18,000 W</em>, <em>all critical gear on UPS</em>. Each row shows your build's current value and flips from ✗ (red) to ✓ (green) the moment you satisfy it; a header tallies <em>met / total</em> and the card shows a green <strong>PASS</strong> badge when every criterion is met. It is a live scorecard, not a gate - it never blocks you from building something that fails, it just shows where you stand against the goal.</p>
@@ -180,7 +190,7 @@
 <p>Faculty hand out scenario codes; students hand back finished build codes for review. The faculty side may also distribute a starter code with some devices locked - those locks are honoured on reload.</p>
 
 <h2 id="editing-the-room">Editing the room</h2>
-<p>On the Racks layer with nothing selected, the lower-right pane <em>is</em> the <strong>Data Center Floor</strong> editor - width, height, tile size, cooling cap, power cap, desired temperature, and the standby generator's capacity and transfer time. Click the floor area or the "Data Center Floor" title any time to return to it. Changing the width or height drops any racks whose cells fall outside the new bounds. If a scenario is loaded, the fields it locked (cooling and/or power) are read-only.</p>
+<p>On the Racks layer with nothing selected, the lower-right pane <em>is</em> the <strong>Data Center Floor</strong> editor - width, height, tile size, cooling cap, power cap, desired temperature, and the standby generator's capacity and transfer time. Click the floor area or the "Data Center Floor" title any time to return to it. Changing the width or height drops any racks whose cells fall outside the new bounds. If a scenario is loaded, the fields it locked (cooling and/or power) are greyed out and marked <strong>Scenario Locked</strong> - that value is the cap the build is measured against, so raise effective cooling by placing diffusers and tiles instead of editing the field.</p>
 
 <h2 id="accessibility">Accessibility and preferences</h2>
 <ul>
@@ -196,7 +206,7 @@
   <li><strong>R</strong> - rotate the selected rack one quarter-turn (N → E → S → W → N).</li>
   <li><strong>Delete</strong> / <strong>Backspace</strong> - remove the selected device or rack (or, on the Connections layer, the selected link).</li>
   <li><strong>Ctrl+Z</strong> - undo; <strong>Ctrl+Y</strong> or <strong>Ctrl+Shift+Z</strong> - redo.</li>
-  <li><strong>Ctrl+C</strong> / <strong>Ctrl+V</strong> - copy and paste the selected rack or device.</li>
+  <li><strong>Ctrl+C</strong> / <strong>Ctrl+V</strong> - copy and paste the selected object: a rack, a device, a cooling unit, or an uplink (see <a href="#copy-paste">Copy and paste</a>).</li>
   <li><strong>Esc</strong> - cancel any in-progress drag and close any open menu or modal.</li>
   <li><strong>Wheel</strong> over the overhead room - zoom in/out.</li>
   <li><strong>Wheel</strong> over the rack-elevation pane - scroll the rack (Ctrl/Shift+wheel scrolls sideways); zoom is on the toolbar +/-/Fit buttons.</li>

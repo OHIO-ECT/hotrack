@@ -38,7 +38,8 @@ server.
    gradient diffuses across room tiles. Concentrate too much heat in
    one zone and the cooling cap goes red.
 5. **Lock decisions** with the 🔒 toggle so they don't move while you
-   keep iterating.
+   keep iterating. **Copy/paste** any canvas object - rack, device,
+   cooling unit, or uplink - with Ctrl+C / Ctrl+V or the right-click menu.
 6. **Share the build** via Generate code (or the `index.html#…` URL).
    Faculty hand out scenario codes; students hand back finished builds.
 

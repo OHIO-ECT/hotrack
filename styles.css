@@ -1682,6 +1682,27 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 }
 .hr-field textarea { font-family: ui-monospace, "SF Mono", Consolas, monospace; resize: vertical; min-height: 38px; }
 
+/* F22: a scenario-locked room field (Data Center Floor pane) - grey the input
+   + label and append a "Scenario Locked" tag to the right of the value. */
+.hr-field-locked b { opacity: 0.6; }
+.hr-field-locked input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: var(--hr-panel);
+}
+.hr-field-lock-tag {
+  flex: 0 0 auto;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--hr-warn-fg);
+  background: var(--hr-warn-bg);
+  border-radius: 3px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
 /* R3: flat description field right under the rack name in the details
    pane, with an edit pencil on the right. View span and edit textarea
    coexist; the pencil hides the view and reveals the textarea. */
@@ -2271,6 +2292,15 @@ html[data-theme="dark"] .hr-scenlib-title { color: var(--hr-accent); }
   border-top: 1px solid var(--hr-line-soft);
   border-bottom: 1px solid var(--hr-line-soft);
 }
+/* One-line explainer under a group title (e.g. raised-floor delivery note). */
+.hr-palette-group-hint {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--hr-ink-muted);
+  padding: 4px 10px 5px;
+  background: var(--hr-panel);
+  border-bottom: 1px solid var(--hr-line-soft);
+}
 .hr-palette-item {
   display: flex; align-items: center; gap: 8px;
   padding: 4px 10px;
@@ -2293,6 +2323,13 @@ html[data-theme="dark"] .hr-scenlib-title { color: var(--hr-accent); }
 }
 .hr-pal-name { flex: 1 1 auto; }
 .hr-pal-watts { color: var(--hr-ink-muted); font-size: 0.78rem; }
+/* Nameplate cooling capacity carried inline in a cooling item's name. */
+.hr-pal-btu {
+  color: var(--hr-accent);
+  font-size: 0.72rem;
+  margin-left: 4px;
+  white-space: nowrap;
+}
 .hr-pal-cust {
   font-size: 0.7rem; color: var(--hr-rack-sel);
   border: 1px solid var(--hr-rack-sel);
