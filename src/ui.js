@@ -3117,8 +3117,8 @@
       // Each layer gets its own badge color (see styles.css [data-layer]).
       var layerName = currentLayer();   // rack | connections | overhead | floor
       coolBadge.setAttribute('data-layer', layerName);
-      if      (ui.armed === 'add-diffuser') coolBadge.textContent = 'Layer - Overhead Diffuser';
-      else if (ui.armed === 'add-floor')    coolBadge.textContent = 'Layer - Floor Diffuser';
+      if      (ui.armed === 'add-diffuser') coolBadge.textContent = 'Layer - Overhead';
+      else if (ui.armed === 'add-floor')    coolBadge.textContent = 'Layer - Raised Floor';
       else if (connOn)                      coolBadge.textContent = 'Layer - Connections';
       else                                  coolBadge.textContent = 'Layer - Racks';
     }
@@ -3150,12 +3150,12 @@
   // layer's name + how-to instead of the rack strip. null on Racks.
   function activeLayerInfo() {
     if (ui.armed === 'add-diffuser') {
-      return { title: 'Overhead Diffuser layer',
-        body: 'Click a tile to place a ceiling diffuser. Click a placed diffuser to edit it in the right pane; right-click to delete.' };
+      return { title: 'Overhead layer',
+        body: 'Click a tile to place an overhead supply diffuser or return grille. Click a placed unit to edit it in the right pane; right-click to delete.' };
     }
     if (ui.armed === 'add-floor') {
-      return { title: 'Floor Diffuser layer',
-        body: 'Click a tile to place a floor diffuser. Click a placed diffuser to edit it in the right pane; right-click to delete.' };
+      return { title: 'Raised Floor layer',
+        body: 'Click a tile to place a raised-floor supply diffuser or return grille. Click a placed unit to edit it in the right pane; right-click to delete.' };
     }
     if (ui.armed === 'connections') {
       return { title: 'Connections layer',
@@ -3166,9 +3166,9 @@
     return null;
   }
 
-  // 4-state Layers cycle: Racks → Connections → Overhead Diffuser
-  // (ceiling) → Floor Diffuser → Racks. Leaving connections clears the
-  // uplink sub-tool.
+  // 4-state Layers cycle: Racks → Connections → Overhead (ceiling) →
+  // Raised Floor (under-floor plenum) → Racks. Leaving connections clears
+  // the uplink sub-tool.
   function cycleCoolMode() {
     if (ui.armed === 'connections')       ui.armed = 'add-diffuser';
     else if (ui.armed === 'add-diffuser') ui.armed = 'add-floor';
