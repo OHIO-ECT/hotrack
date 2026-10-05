@@ -2449,7 +2449,7 @@
                 (selIds[r.id] ? ' hr-rack-sel' : '') +
                 (hasErr ? ' hr-rack-err' : '');
       var bg = r.color ? ('background:' + r.color + ';') : '';
-      var tip = r.description ? (esc(label) + ' — ' + esc(r.description)) : esc(label);
+      var tip = r.description ? (esc(label) + ': ' + esc(r.description)) : esc(label);
       // R2: 2 ft × 3 ft footprint. With tileFeet = 2, the rack is 1 tile
       // wide × 1.5 tile deep.
       var pr = rackPixelRect(r, px);
@@ -4539,7 +4539,7 @@
 
   function renderFindingsBlock(findings) {
     if (!findings.length) {
-      // No findings at all — clean slate; drop any stale filters so a
+      // No findings at all, so a clean slate; drop any stale filters so a
       // future occurrence of a previously-hidden code reappears.
       ui.findingFilters = {};
       return '';
@@ -4574,7 +4574,7 @@
                 esc(label) + ' ×' + counts[code] +
               '</button>';
     }
-    // "Clear" chip — visible only when at least one filter is active.
+    // "Clear" chip, visible only when at least one filter is active.
     var anyHidden = false;
     for (var fc in ui.findingFilters) {
       if (ui.findingFilters[fc]) { anyHidden = true; break; }

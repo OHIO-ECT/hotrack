@@ -128,7 +128,7 @@
       id: opts.id || nextId('r'),
       label: opts.label || null,           // null = auto-label based on order
       description: opts.description || '', // free-text annotation (R3)
-      color: opts.color || null,           // hex string or null (R4 — null = default)
+      color: opts.color || null,           // hex string or null (R4: null = default)
       gridCell: opts.gridCell ? [opts.gridCell[0]|0, opts.gridCell[1]|0] : [0, 0],
       orientation: opts.orientation || 'N',
       rackUnits: u,

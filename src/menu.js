@@ -641,7 +641,7 @@
       else if (br && br.prot > 0)                 backup = '<span class="hr-isp-over">remote (partial)</span>';
       else if (rez.hasDcUps && rez.poolCoveredW > 0) backup = 'room UPS';
       else if (up.hasCritical)                    backup = '<span class="hr-isp-over">none</span>';
-      else                                        backup = '—';
+      else                                        backup = 'not needed';
       rows += '<tr><td>' + esc(NS.room.labelFor(st, rack)) + '</td><td>' + pwrW(up.protectedW || 0) + '</td><td>' + backup + '</td></tr>';
     }
     if (!rows) rows = '<tr><td colspan="3" class="hr-muted">No racks.</td></tr>';
