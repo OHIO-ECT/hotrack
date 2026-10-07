@@ -52,7 +52,10 @@ src/room.js        Hotrack.room     # state model + mutators
 src/encoding.js    Hotrack.encoding # LZ share-code (encode/decode/rehydrate)
 src/scenarios.js   Hotrack.scenarios# built-in library, lockedConstraints
 src/ui.js          Hotrack.ui       # three-pane DOM, drag/drop, zoom, resize
-src/menu.js        Hotrack.menu     # hamburger, theme cycle, modals
+src/iz-about.js    IzAbout          # the standard ECT About box: a byte-for-byte
+                                    # copy of the canonical file in Nightshift
+                                    # (OHIO-ECT/nightshift); never edit it here
+src/menu.js        Hotrack.menu     # hamburger, theme cycle, modals, About content
 src/app.js                          # boot: fetch CSVs, then mount (or boot error)
 ```
 

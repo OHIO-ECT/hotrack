@@ -2530,7 +2530,6 @@ html[data-theme="dark"] .hr-scenlib-title { color: var(--hr-accent); }
   border-color: var(--hr-line);
 }
 .hr-modal-actions button:hover { filter: brightness(1.06); }
-.hr-modal-logo { float: right; width: 70px; height: auto; }
 
 /* 3D1: full-window 3D view. Fixed overlay that covers the entire window
    (header + three-pane app), with a top bar carrying the title, controls

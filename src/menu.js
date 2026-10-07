@@ -1504,26 +1504,37 @@
     setTimeout(function () { btn.textContent = originalLabel; }, 900);
   }
 
-  function aboutHtml() {
-    var year = new Date().getFullYear();
-    return [
-      '<img class="hr-modal-logo" src="images/ducky-small-canvas-clear-rack.png" alt="">',
-      '<h2>About Hotrack</h2>',
-      '<p>A data center sandbox for teaching ',
-      'opportunity cost in rack and room design</p>',
-      '<h3>Authors</h3>',
-      '<p>Dr. Douglas R. Bowie<br>',
-      'Professor Brandon A. Saunders<br>',
-      'J. Warren McClure School of Emerging Communication Technologies<br>',
-      '<a href="https://www.ohio.edu/scripps-college/mcclure" ',
-      'target="_blank" rel="noopener noreferrer">',
-      'ohio.edu/scripps-college/mcclure</a></p>',
-      '<p class="hr-muted">&copy; ' + year +
-      ' Douglas R. Bowie. All rights reserved.</p>',
-      '<div class="hr-modal-actions">',
-        '<button data-act="modal-close">Close</button>',
-      '</div>'
-    ].join('');
+  // About: the standard ECT About box (src/iz-about.js, canonical copy in
+  // Nightshift; never edit the copy here). The description and both authors
+  // are the old modal's; the header's "Data Center Simulator" is the line
+  // under the name.
+  var ABOUT = {
+    name: 'Hotrack',
+    sub: 'Data Center Simulator',
+    about: 'A data center sandbox for teaching opportunity cost in rack and room design.',
+    logo: 'images/ducky-small-canvas-clear-rack.png',
+    ohioLogo: '../Ohio-Primary-Logo.png',
+    authors: ['Dr. Douglas R. Bowie', 'Professor Brandon A. Saunders'],
+    // data-theme is auto / light / dark here, and auto follows the OS.
+    dark: function () {
+      var t = document.documentElement.getAttribute('data-theme');
+      return t === 'dark' || (t === 'auto' && !!window.matchMedia &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches);
+    },
+    hiVis: function () { return document.documentElement.classList.contains('hr-hivis'); },
+    // High Visibility raises the root font from 16px to 17px; scale the box with it.
+    fontSize: function () {
+      return (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) * 13 / 16;
+    }
+  };
+
+  // A page cached from before the iz-about.js tag still opens the box.
+  function showAbout() {
+    if (window.IzAbout) { window.IzAbout.show(ABOUT); return; }
+    var s = document.createElement('script');
+    s.src = 'src/iz-about.js';
+    s.onload = function () { if (window.IzAbout) window.IzAbout.show(ABOUT); };
+    document.head.appendChild(s);
   }
 
   function genCodeHtml(code, url) {
@@ -1804,7 +1815,7 @@
       NS.ui.toast('Cleared local preferences.');
       return;
     }
-    if (act === 'about')      { menuOpen(false); showModal(aboutHtml()); return; }
+    if (act === 'about')      { menuOpen(false); showAbout(); return; }
     if (act === 'modal-close'){ closeModal(); return; }
     // Cooling badge in the header: 3-state cycle (nothing → overhead → floor → nothing).
     if (act === 'cool-cycle') {
