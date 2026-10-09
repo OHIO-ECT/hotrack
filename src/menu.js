@@ -22,14 +22,16 @@
   var LABELS = { auto: 'Auto', dark: 'Dark', light: 'Light' };
   // ENE-style three-state cycle: Auto → Dark → Light → Auto.
   var NEXT   = { auto: 'dark', dark: 'light', light: 'auto' };
-  var currentTheme = 'auto';
+  // Light is the default (user 2026-10-09); a stored choice still wins.
+  var DEFAULT_THEME = 'light';
+  var currentTheme = DEFAULT_THEME;
 
   function refreshDarkBadge() {
     var el = document.querySelector('[data-role="hr-dark-state"]');
-    if (el) el.textContent = LABELS[currentTheme] || 'Auto';
+    if (el) el.textContent = LABELS[currentTheme] || LABELS[DEFAULT_THEME];
   }
   function applyTheme(mode) {
-    if (THEMES.indexOf(mode) < 0) mode = 'auto';
+    if (THEMES.indexOf(mode) < 0) mode = DEFAULT_THEME;
     currentTheme = mode;
     document.documentElement.dataset.theme = mode;
     refreshDarkBadge();
@@ -37,13 +39,13 @@
   function initTheme() {
     var p = null;
     try { p = localStorage.getItem(TH_KEY); } catch (e) {}
-    applyTheme(THEMES.indexOf(p) >= 0 ? p : 'auto');
+    applyTheme(THEMES.indexOf(p) >= 0 ? p : DEFAULT_THEME);
   }
   function setTheme(mode) {
     applyTheme(mode);
     try { localStorage.setItem(TH_KEY, mode); } catch (e) {}
   }
-  function cycleTheme() { setTheme(NEXT[currentTheme] || 'auto'); }
+  function cycleTheme() { setTheme(NEXT[currentTheme] || DEFAULT_THEME); }
 
   function applyHiVis(on) {
     document.documentElement.classList.toggle('hr-hivis', on);
@@ -404,7 +406,7 @@
       '<a href="#" data-act="power-runtime">Power Report</a>' +
       '<a href="#" data-act="cycle-dark-mode" title="Light / Dark / Auto (follow OS)">' +
         '<span>Dark Mode</span>' +
-        '<span class="hr-menu-state" data-role="hr-dark-state">Auto</span>' +
+        '<span class="hr-menu-state" data-role="hr-dark-state">Light</span>' +
       '</a>' +
       '<div class="hr-menu-flyout-host">' +
         '<a href="#" data-act="settingsmenu">Settings ▸</a>' +

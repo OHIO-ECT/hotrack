@@ -151,6 +151,9 @@ Don't reverse these without asking:
   `hotrack.noheader` localStorage.
 - **Dark Mode cycles ENE-style** (`Auto → Dark → Light → Auto`) on a
   single menu row with a state pill. Don't restore the inline submenu.
+  **Light is the default** (user 2026-10-09): `menu.js` `DEFAULT_THEME`, the
+  static `data-theme="light"` on index.html so the first paint is never dark,
+  and the pill's `Light`. A stored choice of any of the three still wins.
 - **Scenario library is a left-popout flyout**, not an inline expand.
   Lives in the same surface style as the parent menu.
 - **Menu surface is ENE-light-theme** (white/dark-surface with green

@@ -209,7 +209,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
 <p>Public surface: <code>init()</code>, <code>setTheme(mode)</code>, <code>toggleHiVis()</code>, <code>showModal(html)</code>, <code>closeModal()</code>.</p>
 <p>Internally:</p>
 <ul>
-  <li><strong>Theme cycle</strong> - ENE-style. <code>cycleTheme()</code> cycles <code>Auto → Dark → Light → Auto</code>. The state pill on the menu row reflects the current label.</li>
+  <li><strong>Theme cycle</strong> - ENE-style. <code>cycleTheme()</code> cycles <code>Auto → Dark → Light → Auto</code>. The state pill on the menu row reflects the current label. Light is the default (<code>DEFAULT_THEME</code>); a stored choice wins.</li>
   <li><strong>localStorage keys</strong> - <code>hotrack.theme</code>, <code>hotrack.hivis</code>. <strong>No others.</strong></li>
   <li><strong>resetFFDefaults</strong> - clears those two keys when <code>/Firefox\//.test(navigator.userAgent)</code>. Never touches <code>location.hash</code>.</li>
   <li><strong>buildMenu()</strong> emits the menu HTML, including a left-popout flyout for Scenario library.</li>
