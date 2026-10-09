@@ -31,6 +31,8 @@
  *     authors: ['Dr. Douglas R. Bowie'],         // optional, this is the default
  *     license: 'MIT License.',                   // optional, this is the default;
  *                                                // false leaves the sentence out
+ *     copyright: 'Douglas R. Bowie',             // optional holder for a personal app;
+ *                                                // the default is Ohio University, ECT Dept.
  *     dark: function () { return ...; },         // optional, else read from the page
  *     hiVis: function () { return ...; },        // optional, High-Visibility inks
  *     fontSize: function () { return 13; }       // optional base px (13), scales the box
@@ -202,10 +204,13 @@
     }
 
     // The license sentence must say what the repo's LICENSE says. An app with
-    // no license passes false rather than borrowing MIT.
+    // no license passes false rather than borrowing MIT. The holder is Ohio
+    // University, ECT Dept. for a department app; a personal app names its own
+    // (user, 2026-10-07), which keeps the Ohio University block as affiliation.
     var lic = opts.license === false ? '' : ' ' + (opts.license || 'MIT License.');
+    var holder = String(opts.copyright || 'Ohio University, ECT Dept.').replace(/\.?$/, '.');
     body.appendChild(el('p', 'iz-about-copy', '\u00A9 ' + new Date().getFullYear() +
-      ' Ohio University, ECT Dept.' + lic));
+      ' ' + holder + lic));
     card.appendChild(body);
 
     var foot = el('div', 'iz-about-foot');
