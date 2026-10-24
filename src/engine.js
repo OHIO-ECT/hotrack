@@ -153,12 +153,15 @@
     var equipCost = cost;             // racks/devices/uplinks, before cooling
     cost  += coolCost;
     watts += coolWatts;
+    var isp = ispUsage(room, catalog);
+    var cc  = coolingCapacity(room);
     return {
       watts: watts, btu: btu,
       powerCost: powerCost(watts),    // E9: escalating electricity opex (recurring; not in capex budget)
       ispCostMo: ispCostMo,           // N7: recurring flat monthly ISP fee (opex; not in capex budget)
       rentCostMo: rentMo,             // E12: monthly lease cost of leased equipment (opex; excluded from capex)
-      ispUsage: ispUsage(room, catalog),   // E10: usage-based ISP opex at a progressive rate (recurring)
+      ispUsage: isp,                  // E10: usage-based ISP opex at a progressive rate (recurring)
+      ispCapBps: isp.connectedCapBps, // F25: capacity of the ISPs at least one rack is wired to
       resilience: powerResilience(room, catalog),   // E4: power-cut posture (generator / UPS-only / off)
       bwUpBps: bwUp, bwDownBps: bwDn,
       vmCapacity: vm, gpuCount: gpu, storageTB: storage,
@@ -168,9 +171,13 @@
       rackCount: room.racks.length,
       abilities: abilities,
       powerCap: room.powerWatts || 0,
-      coolingCap: room.coolingBtu || 0,
+      // F25: the cooling cap is the room's own plant plus the supply
+      // diffusers' BTU/hr the returns take back (see coolingCapacity).
+      coolingBase: cc.base,
+      coolingAdded: Math.round(cc.added),
+      coolingCap: Math.round(cc.total),
       powerHeadroom: (room.powerWatts || 0) - watts,
-      coolingHeadroom: (room.coolingBtu || 0) - btu,
+      coolingHeadroom: Math.round(cc.total) - btu,
       perRack: perRack
     };
   }
@@ -251,30 +258,24 @@
         location: { kind: 'room' },
         message: 'Room draws ' + Math.round(rs.watts) + ' W (cap ' + rs.powerCap + ').' });
     }
-    if (rs.coolingCap && rs.btu > rs.coolingCap) {
+    // A room with no plant of its own (cooling 0) has no cap to break, as before.
+    if (rs.coolingBase && rs.btu > rs.coolingCap) {
       out.push({ severity: 'error', code: 'ROOM_OVER_COOLING',
         location: { kind: 'room' },
         message: 'Heat output ' + Math.round(rs.btu) + ' BTU/hr exceeds cooling ' +
-          rs.coolingCap + '.' });
+          rs.coolingCap + (rs.coolingAdded > 0
+            ? ' (' + rs.coolingBase + ' room + ' + rs.coolingAdded + ' diffusers)' : '') + '.' });
     }
     // E20: cold supply needs a return path. If the supplies push more air than
     // the return vents (plus the base plant's diffuse room return) can pull
     // back, the surplus recirculates and that cold air does no cooling.
-    if (room.coolSources && room.coolSources.length) {
-      var supCfm = 0, retCfm = 0;
-      for (var csi = 0; csi < room.coolSources.length; csi++) {
-        var csrc = room.coolSources[csi];
-        if (csrc.role === 'return') retCfm += (csrc.cfm | 0);
-        else                        supCfm += (csrc.cfm | 0);
-      }
-      retCfm += (room.coolingBtu || 0) / (1.08 * HOT_AISLE_PROXY_F);   // diffuse plant room return
-      if (supCfm > 0 && retCfm < supCfm * 0.85) {
-        out.push({ severity: 'warn', code: 'COOL_RECIRC',
-          location: { kind: 'room' },
-          message: 'Cold supply exceeds return capacity - about ' +
-            Math.round((1 - retCfm / supCfm) * 100) +
-            '% of the cold air recirculates (no cooling). Add or enlarge return vents.' });
-      }
+    var ccap = coolingCapacity(room);
+    if (ccap.supCfm > 0 && ccap.returnedFrac < 0.85) {
+      out.push({ severity: 'warn', code: 'COOL_RECIRC',
+        location: { kind: 'room' },
+        message: 'Cold supply exceeds return capacity - about ' +
+          Math.round((1 - ccap.returnedFrac) * 100) +
+          '% of the cold air recirculates (no cooling). Add or enlarge return vents.' });
     }
     var budget = room.scenario && room.scenario.locked && room.scenario.locked.budgetUsd;
     if (budget != null && rs.cost > budget) {
@@ -359,12 +360,11 @@
       }
     }
     // E8: spatial-cooling teaching warning. Even when aggregate cooling
-    // (room cooling cap + cool sources) is sufficient, a tile far from
+    // (the same cap ROOM_OVER_COOLING uses) is sufficient, a tile far from
     // any diffuser can still run hot. Flag the highest such tile so the
     // student gets pointed at placement, not capacity.
     if (room.coolSources && room.coolSources.length) {
-      var coolTotal = totalCoolBtu(room) + (room.coolingBtu || 0);
-      if (coolTotal >= rs.btu && rs.btu > 0) {
+      if (rs.coolingCap >= rs.btu && rs.btu > 0) {
         var hf = computeHeatField(room, room);
         var HOTSPOT_BTU = 1500;          // tile heat over this is "noticeable" after diffusion
         if (hf.max > HOTSPOT_BTU) {
@@ -425,7 +425,7 @@
   // whole subtree's demand and is capped by that rack's switch capacity;
   // the ISP is capped by its own max Gbps. Returns:
   //   racks[id]    = { cap, demand, flow, outTo, over, reachesIsp }
-  //   uplinks[]    = { id, load, cap, over }
+  //   uplinks[]    = { id, load, cap, over, feeders }
   //   links[]      = { from, to, load, cap, over }
   //   connectedRackIds = set of racks whose path reaches an ISP
   function connInfo(room, catalog) {
@@ -505,7 +505,8 @@
       for (var ff = 0; ff < feeders.length; ff++) load += flow(feeders[ff]);
       out.uplinks.push({
         id: up.id, load: load, cap: up.maxBps || 0,
-        over: (up.maxBps > 0 && load > up.maxBps)
+        over: (up.maxBps > 0 && load > up.maxBps),
+        feeders: feeders.length                    // racks whose OUT link lands here
       });
     }
     return out;
@@ -821,6 +822,32 @@
     return sum;
   }
 
+  // F25: the cooling the room can count against its heat. The base plant
+  // (room.coolingBtu, the Data Center Floor field or a scenario lock) plus
+  // each supply diffuser's nameplate BTU/hr, scaled down when the returns
+  // (placed vents plus the plant's diffuse room return) can't take all the
+  // supply air back. That is the same balance COOL_RECIRC warns about, so
+  // recirculating air adds nothing. Placement (cold vs hot aisle) is left
+  // to the heat field and ROOM_HOTSPOT: this is capacity, not distribution.
+  function coolingCapacity(room) {
+    var base = room.coolingBtu || 0;
+    var supBtu = 0, supCfm = 0, retCfm = 0;
+    var cs = room.coolSources || [];
+    for (var i = 0; i < cs.length; i++) {
+      if (cs[i].role === 'return') {
+        retCfm += (cs[i].cfm | 0);
+      } else {
+        supCfm += (cs[i].cfm | 0);
+        supBtu += coolSourceBtu(cs[i]);
+      }
+    }
+    retCfm += base / (1.08 * HOT_AISLE_PROXY_F);    // diffuse plant room return
+    var frac = supCfm > 0 ? Math.min(1, retCfm / supCfm) : 1;
+    var added = supBtu * frac;
+    return { base: base, added: added, total: base + added,
+             supCfm: supCfm, retCfm: retCfm, returnedFrac: frac };
+  }
+
   // Baseline cost of cooling the (empty) room to its desired temp.
   // Scales with floor area and how far below the uncooled-ambient
   // baseline (90°F) the target sits - colder + bigger ⇒ pricier. At
@@ -905,15 +932,18 @@
              marginalUsdPerGbps: marginal, util: usedG / capG, overCap: usedG > capG };
   }
   // Total usage-based ISP opex across every uplink (uses connInfo's loads).
+  // F25: also totals the capacity of the ISPs at least one rack is wired to
+  // (connectedCapBps), which is what minUplinkGbps grades.
   function ispUsage(room, catalog) {
     var ci = connInfo(room, catalog || room);
-    var mo = 0, over = false;
+    var mo = 0, over = false, connCap = 0;
     for (var i = 0; i < ci.uplinks.length; i++) {
       var c = ispCost(ci.uplinks[i].load, ci.uplinks[i].cap);
       mo += c.usdPerMonth;
       if (c.overCap && ci.uplinks[i].load > 0) over = true;
+      if (ci.uplinks[i].feeders > 0) connCap += ci.uplinks[i].cap;
     }
-    return { usdPerMonth: mo, usdPerYear: mo * 12, overCap: over };
+    return { usdPerMonth: mo, usdPerYear: mo * 12, overCap: over, connectedCapBps: connCap };
   }
 
   // E4: room power resilience. Rolls the UPS picture ([[E3]]) together with the
@@ -1110,7 +1140,7 @@
   //   maxWatts                     room draw <= N W
   //   maxBtu                       heat output <= N BTU/hr
   //   maxPue                       PUE <= N (cooling efficiency)
-  //   minUplinkGbps                aggregate uplink rate >= N Gbps
+  //   minUplinkGbps                capacity of the ISPs the racks are wired to >= N Gbps
   //   mustHaveUps  (true)          no rack with critical gear left unprotected
   //   mustHaveGenerator (true)     room rides a cut on a generator
   //   noErrors    (true)           validateBuild emits no error-severity findings
@@ -1126,7 +1156,7 @@
     maxBudget:    { label: function (v) { return '≤ $' + Number(v).toLocaleString(); }, get: function (s) { return s.cost || 0; },        ok: function (a, v) { return a <= v; }, fmt: function (s) { return '$' + Math.round(s.cost || 0).toLocaleString(); } },
     maxWatts:     { label: function (v) { return '≤ ' + Number(v).toLocaleString() + ' W'; }, get: function (s) { return s.watts || 0; },  ok: function (a, v) { return a <= v; }, fmt: function (s) { return Math.round(s.watts || 0).toLocaleString() + ' W'; } },
     maxBtu:       { label: function (v) { return '≤ ' + Number(v).toLocaleString() + ' BTU'; }, get: function (s) { return s.btu || 0; },  ok: function (a, v) { return a <= v; }, fmt: function (s) { return Math.round(s.btu || 0).toLocaleString() + ' BTU'; } },
-    minUplinkGbps:{ label: function (v) { return '≥ ' + v + ' Gbps uplink'; },  get: function (s) { return (s.bwUpBps || 0) / 1e9; },      ok: function (a, v) { return a >= v; }, fmt: function (s) { return Math.round((s.bwUpBps || 0) / 1e9) + ' Gbps'; } }
+    minUplinkGbps:{ label: function (v) { return '≥ ' + v + ' Gbps ISP uplink'; }, get: function (s) { return (s.ispCapBps || 0) / 1e9; },  ok: function (a, v) { return a >= v; }, fmt: function (s) { return Math.round((s.ispCapBps || 0) / 1e9) + ' Gbps'; } }
   };
 
   function evaluateAcceptance(room, catalog) {
@@ -1178,7 +1208,8 @@
   // Teaching estimate of average room temperature. Baseline is the
   // room's desired temp (what the baseline cooling is paid to hold);
   // the room rises 10°F for every 1.0 ratio of equipment heat to
-  // available cooling (room cooling cap + cool sources). At ratio 1
+  // available cooling (the same cap ROOM_OVER_COOLING uses: the room's
+  // plant plus the diffuser cooling the returns take back). At ratio 1
   // (heat == cooling) it sits one design-span above target; beyond
   // that it climbs. An uncooled room with any load pegs hot.
   var TEMP_SPAN_F   = 10;     // °F gained per 1.0 heat/cooling ratio
@@ -1186,7 +1217,7 @@
 
   function estimateRoomTemp(room, catalog) {
     var heat    = summarizeRoom(room, catalog || room).btu;
-    var cooling = (room.coolingBtu || 0) + totalCoolBtu(room);
+    var cooling = coolingCapacity(room).total;
     var baseF   = (room.desiredTempF != null) ? room.desiredTempF : 65;
     var ratio;
     if (cooling <= 0) ratio = heat > 0 ? 6 : 0;     // no cooling + load → very hot
@@ -1410,6 +1441,7 @@
     coolSourceBtu: coolSourceBtu,
     returnDrainBtu: returnDrainBtu,
     totalCoolBtu: totalCoolBtu,
+    coolingCapacity: coolingCapacity,  // F25: room plant + returned diffuser cooling (the cooling cap)
     baseCoolCost: baseCoolCost,
     powerCost: powerCost,
     upsCapacityVA: upsCapacityVA,     // E3: UPS backup VA (editable field or name-parse)

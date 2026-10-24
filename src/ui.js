@@ -3673,7 +3673,8 @@
       if (key === 'coolingBtu') {
         tip = 'Locked by this scenario at ' + Number(locked[key]).toLocaleString() +
               ' BTU/hr. Raise effective cooling by placing diffusers or floor tiles ' +
-              'on the Ceiling / Raised Floor layers - each adds its BTU/hr on top of this base.';
+              'on the Ceiling / Raised Floor layers - each adds its BTU/hr on top of this base, ' +
+              'as long as return vents can take its air back.';
       } else if (key === 'powerWatts') {
         tip = 'Locked by this scenario at ' + (Number(locked[key]) / 1000) + ' kW.';
       } else {
@@ -4880,12 +4881,17 @@
       pairs.push(['Size',    state.widthTiles + '×' + state.heightTiles + ' tiles (' + state.tileFeet + ' ft)']);
       pairs.push(['Power',   kwNum(rs.watts) + ' / ' + kwNum(rs.powerCap) + ' kW']);
       pairs.push(['Cooling', Math.round(rs.btu) + ' / ' + rs.coolingCap + ' BTU/hr']);
+      // F25: what the supply diffusers add on top of the room's own plant.
+      if (rs.coolingAdded > 0) pairs.push(['Diffusers', '+' + rs.coolingAdded + ' BTU/hr']);
       pairs.push(['Cost',    '$' + Math.round(rs.cost).toLocaleString()]);
       pairs.push(['Racks',   rs.rackCount + ' (' + rs.deviceCount + ' dev)']);
       if (rs.vmCapacity) pairs.push(['VMs',     rs.vmCapacity]);
       if (rs.gpuCount)   pairs.push(['GPUs',    rs.gpuCount]);
       if (rs.storageTB)  pairs.push(['Storage', rs.storageTB + ' TB']);
-      if (rs.bwUpBps)    pairs.push(['Uplink',  prettyBps(rs.bwUpBps)]);
+      // F25: the device total is port speed, not the ISP; show the ISP the
+      // racks are wired to beside it so the two aren't confused.
+      if (rs.bwUpBps)    pairs.push(['Device ports', prettyBps(rs.bwUpBps)]);
+      if (rs.ispCapBps)  pairs.push(['ISP',     prettyBps(rs.ispCapBps)]);
       // E5: TCO summary - recurring opex/yr + the 3-year total (capex is the
       // 'Cost' pair above). The full charts live in the TCO Report (button below).
       var dPowerYr = (rs.powerCost && rs.powerCost.usdPerYear) || 0;

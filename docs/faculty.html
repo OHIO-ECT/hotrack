@@ -74,7 +74,7 @@
 <p>A scenario can specify a <code>locked</code> block (inside <code>state.scenario</code>) that gets applied to the room on load <em>and</em> snapshotted into the share code:</p>
 <ul>
   <li><code>budgetUsd</code> - the build's dollar cap. It paints a green/red budget chip in the top readout and cost token, and an over-budget build raises a finding.</li>
-  <li><code>coolingBtu</code> - hard cap on the room's cooling. The Data Center Floor editor greys this field out and marks it <strong>Scenario Locked</strong> when a scenario locks it; the locked value <em>is</em> the room's actual cooling cap.</li>
+  <li><code>coolingBtu</code> - the room's own cooling plant. The Data Center Floor editor greys this field out and marks it <strong>Scenario Locked</strong> when a scenario locks it. Supply diffusers and tiles the student places add their BTU/hr on top of it, as far as the return vents can take their air back, so a locked value fixes the plant, not the total: students can still buy more cooling with budget and power. The over-cooling error and the room temperature both use that total.</li>
   <li><code>powerWatts</code> - hard cap on the room's power (the Data Center Floor field is in <strong>kW</strong>; the value rides the code in watts). Same greyed-out, Scenario-Locked editor behaviour as <code>coolingBtu</code>.</li>
   <li><code>allowedCategories</code> - an array of catalog categories the student is permitted to use. See <a href="#allowed-categories">below</a>.</li>
 </ul>
@@ -141,7 +141,7 @@
 <p>The block lives in <code>state.scenario.acceptance</code> and rides inside the share code beside the locked constraints. The supported criteria keys (mix as many as you like; unknown keys are ignored):</p>
 <ul>
   <li><strong>Compute / capacity:</strong> <code>minVms</code> / <code>maxVms</code>, <code>minGpus</code> / <code>maxGpus</code>, <code>minStorageTb</code> / <code>maxStorageTb</code>, <code>minRacks</code> / <code>maxRacks</code>.</li>
-  <li><strong>Budgets:</strong> <code>maxBudget</code> (capex ≤ $N), <code>maxWatts</code>, <code>maxBtu</code>, <code>maxPue</code> (cooling efficiency ≤ N), <code>minUplinkGbps</code>.</li>
+  <li><strong>Budgets:</strong> <code>maxBudget</code> (capex ≤ $N), <code>maxWatts</code>, <code>maxBtu</code>, <code>maxPue</code> (cooling efficiency ≤ N), <code>minUplinkGbps</code> (total capacity of the ISP uplinks at least one rack is wired to ≥ N Gbps; an ISP nothing links into doesn't count).</li>
   <li><strong>Posture flags (set to <code>true</code>):</strong> <code>mustHaveUps</code> (no critical gear left unprotected), <code>mustHaveGenerator</code> (rides a cut on a generator), <code>noErrors</code> (zero build-blocking errors).</li>
 </ul>
 <p>The shipped <em>GPU Crunch</em> scenario carries <code>{ minGpus: 4, maxWatts: 18000 }</code> as a worked example. To add a rubric to your own scenario, author the block into the encoded state - the easiest path is the browser console:</p>
