@@ -331,15 +331,19 @@ Edge (not Chrome). Filter by URL substring because Edge spawns a
 - Bundle unrequested cleanups into a fix. Add them to TODO.md in a separate category of Fixes
 
 - **Showing the TODO backlog** - when the user asks to "show todos" (or
-  any equivalent), show **ALL sections** of `TODO.md` (user request
-  2026-06-03: "when asking for todo show all todos"), not just Remaining:
-  **Remaining**, then **Deferred**, then **Fixes**, then **Done**. Render
+  any equivalent), show **Deferred**, then **Remaining**, and nothing else:
+  do NOT show **Fixes** or **Done** (user 2026-10-24: "When showing TODOs,
+  don't show Done, or Fixes. Show Deferred before Remaining"). Render
   **Remaining** as **one unified table ranked S → L** (not split into
   per-tier tables), columns ID, Feature, PreReq, Tier (PreReq sits between
   Feature and Tier and lists the still-queued task IDs that must ship
   first; `-` when none), best-pick-first across tiers (S rows first, then
-  M, then L). Done is long (100+ shipped items) - render it compactly
-  (ID + feature + tier, drop the long Notes) so it stays scannable.
+  M, then L). Fixes and Done still live in `TODO.md`; they're only left
+  out of the display.
+
+  **Superseded rule (history, 2026-06-03):** "when asking for todo show all
+  todos" - Remaining, Deferred, Fixes, then a compact Done. Reversed
+  2026-10-24.
 
 ## Reference docs
 
