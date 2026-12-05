@@ -70,3 +70,8 @@ extended,apc-ap8959,APC AP8959 (0U Switched 30A 208V),rack,pdu,0,1450,,16,0,0,,,
 extended,raritan-px3-5470v,Raritan PX3-5470V (Intelligent 30A 208V),rack,pdu,0,1600,,18,0,0,,,,,NEMA L6-30P,,Raritan,PX3-5470V,47,
 extended,eaton-epdu-mi-iec,Eaton ePDU MI (Managed IEC 60309),rack,pdu,0,1380,,16,0,0,,,,,IEC 60309 32A,,Eaton,ePDU EMA112-10,40,
 extended,apc-ap8941-1u,APC AP8941 (1U Metered 20A 120V),rack,pdu,1,680,,8,0,0,,,,,NEMA 5-20P,,APC,AP8941,20,
+extended,apc-netshelter-sx-ar3150,APC NetShelter SX AR3150 42U Rack (750 x 1070 mm),rack,rack,42,2655,,0,0,0,,,,,,,APC,AR3150SP1,,,
+extended,apc-srt5krmxlt,APC Smart-UPS On-Line SRT 5.4kVA 208V,rack,ups,3,5497,,307,0,0,ups,,,,NEMA L6-30P,,APC,SRT5KRMXLT,,,
+extended,apc-ap8841,APC AP8841 (0U Metered 30A 208V),rack,pdu,0,930,,0,0,0,,,,,NEMA L6-30P,,APC,AP8841,,,
+extended,vertiv-crd30,Vertiv CoolPhase Row CRD30 In-Row Cooler,overhead,cooling,0,18700,,850,0,0,cooling,,,,,,Vertiv,CRD30,3900,51,supply
+extended,vertiv-crd30-intake,Vertiv CRD30 Hot-Aisle Intake,overhead,cooling,0,0,,0,0,0,cooling,,,,,,Vertiv,CRD30,3900,75,return
