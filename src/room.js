@@ -11,9 +11,10 @@
  *     customCatalog: [...],
  *     scenario: null | { id, locked:{...} },
  *     blocked: [ [x, y], ... ]      // F26: non-floor tiles inside the rectangle
- *     walls: [ {o:'h'|'v', x, y, type, door?} ],   // W1: interior walls on tile edges
+ *     walls: [ {o:'h'|'v', x, y, type, door?, doorFlip?} ],   // W1: interior walls on tile edges
  *     wallTypes: null | {n, s, e, w},              // W2: outer wall types (null = drywall)
- *     extraDoors: [ {wall, pos} ]                  // W3: outer doors past the first
+ *     door: null | {wall, pos, flip?},             // the first outer door (null = south, centered)
+ *     extraDoors: [ {wall, pos, flip?} ]           // W3: outer doors past the first
  *   }
  */
 (function (NS) {
@@ -84,7 +85,7 @@
       // W1/W2/W3: interior walls, outer wall types and the extra outer doors.
       walls: opts.walls ? opts.walls.map(normWall) : [],
       wallTypes: opts.wallTypes ? normWallTypes(opts.wallTypes) : null,
-      extraDoors: opts.extraDoors ? opts.extraDoors.map(function (d) { return { wall: d.wall, pos: d.pos | 0 }; }) : []
+      extraDoors: opts.extraDoors ? opts.extraDoors.map(function (d) { return doorRecord(d.wall, d.pos | 0, d.flip); }) : []
     };
   }
 
@@ -101,6 +102,15 @@
 
   function effectiveDoor(room) {
     return room.door ? room.door : defaultDoor(room);
+  }
+
+  // W4: a door record. `flip` moves the hinge to the other jamb (east for a
+  // north or south door, south for an east or west one); it is left off the
+  // record when false. The swing still goes into the room.
+  function doorRecord(wall, pos, flip) {
+    var d = { wall: wall, pos: pos };
+    if (flip) d.flip = true;
+    return d;
   }
 
   // Clamp a door position to a valid offset along its wall.
@@ -120,8 +130,10 @@
     }
   }
 
-  function setDoor(room, wall, pos) {
+  // `flip` (W4) sets the hinge; left undefined, the door keeps the one it has.
+  function setDoor(room, wall, pos, flip) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
+    if (flip === undefined) flip = !!effectiveDoor(room).flip;
     if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
     var clamped = clampDoorPos(room, wall, pos);
     // F26: a door has to open onto floor, not onto a blocked tile.
@@ -130,10 +142,10 @@
     // W3: two doors can't share one spot.
     if (perimeterDoorAt(room, wall, clamped, 0) >= 0) return { ok: false, reason: 'duplicate' };
     var def = defaultDoor(room);
-    if (wall === def.wall && clamped === def.pos) {
+    if (wall === def.wall && clamped === def.pos && !flip) {
       room.door = null;                    // collapse back to default
     } else {
-      room.door = { wall: wall, pos: clamped };
+      room.door = doorRecord(wall, clamped, flip);
     }
     return { ok: true, door: effectiveDoor(room) };
   }
@@ -321,6 +333,7 @@
   function normWall(w) {
     var out = { o: w.o === 'v' ? 'v' : 'h', x: w.x | 0, y: w.y | 0, type: normWallType(w.type) };
     if (w.door) out.door = true;
+    if (w.door && w.doorFlip) out.doorFlip = true;     // W4: hinge on the other jamb
     return out;
   }
   function normWallTypes(t) {
@@ -454,16 +467,30 @@
     }
     if (!w || !w.door) return { ok: true, changed: false };
     delete w.door;
+    delete w.doorFlip;
     return { ok: true, changed: true };
+  }
+
+  // W4: move an interior door's hinge to the other jamb. An 'h' door is
+  // hinged on its west jamb until flipped (then east), a 'v' door on its
+  // north jamb (then south); either way it swings into the tile below or
+  // east of the edge.
+  function flipWallDoor(room, o, x, y) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var w = findWall(room, o, x | 0, y | 0);
+    if (!w || !w.door) return { ok: false, reason: 'no-door' };
+    if (w.doorFlip) delete w.doorFlip;
+    else w.doorFlip = true;
+    return { ok: true, flip: !!w.doorFlip };
   }
 
   // W3: every outer door, the first (room.door) at index 0.
   function perimeterDoors(room) {
     var first = effectiveDoor(room);
-    var out = [{ wall: first.wall, pos: clampDoorPos(room, first.wall, first.pos) }];
+    var out = [doorRecord(first.wall, clampDoorPos(room, first.wall, first.pos), first.flip)];
     var ex = room.extraDoors || [];
     for (var i = 0; i < ex.length; i++) {
-      out.push({ wall: ex[i].wall, pos: clampDoorPos(room, ex[i].wall, ex[i].pos) });
+      out.push(doorRecord(ex[i].wall, clampDoorPos(room, ex[i].wall, ex[i].pos), ex[i].flip));
     }
     return out;
   }
@@ -498,7 +525,21 @@
     var dt = doorTile(room, wall, p);
     if (isBlocked(room, dt[0], dt[1])) return { ok: false, reason: 'blocked' };
     if (perimeterDoorAt(room, wall, p, idx) >= 0) return { ok: false, reason: 'duplicate' };
-    ex[idx - 1] = { wall: wall, pos: p };
+    ex[idx - 1] = doorRecord(wall, p, ex[idx - 1].flip);
+    return { ok: true };
+  }
+  // W4: move outer door `idx`'s hinge to the other jamb.
+  function flipPerimeterDoor(room, idx) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    idx = idx | 0;
+    if (idx === 0) {
+      var d = effectiveDoor(room);
+      return setDoor(room, d.wall, d.pos, !d.flip);
+    }
+    var ex = room.extraDoors || [];
+    if (idx < 1 || idx > ex.length) return { ok: false };
+    var cur = ex[idx - 1];
+    ex[idx - 1] = doorRecord(cur.wall, cur.pos, !cur.flip);
     return { ok: true };
   }
   // Remove outer door `idx`. The room keeps at least one: removing the first
@@ -512,7 +553,8 @@
     if (idx === 0) {
       var next = ex.shift();
       var def = defaultDoor(room);
-      room.door = (next.wall === def.wall && next.pos === def.pos) ? null : { wall: next.wall, pos: next.pos };
+      room.door = (next.wall === def.wall && next.pos === def.pos && !next.flip) ? null
+                : doorRecord(next.wall, next.pos, next.flip);
     } else {
       ex.splice(idx - 1, 1);
     }
@@ -1461,11 +1503,13 @@
     perimeterType: perimeterType,
     setPerimeterType: setPerimeterType,
     setWallDoor: setWallDoor,
+    flipWallDoor: flipWallDoor,
     perimeterDoors: perimeterDoors,
     perimeterDoorAt: perimeterDoorAt,
     addPerimeterDoor: addPerimeterDoor,
     movePerimeterDoor: movePerimeterDoor,
     removePerimeterDoor: removePerimeterDoor,
+    flipPerimeterDoor: flipPerimeterDoor,
     doorTiles: doorTiles,
     isDoorTile: isDoorTile,
     footprintFits: footprintFits,

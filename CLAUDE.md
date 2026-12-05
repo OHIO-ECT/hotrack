@@ -144,8 +144,11 @@ Don't reverse these without asking:
 
 - **Header is "ECT Hotrack" only.** Removed the Scripps College + McClure
   School text. Logo is the project ducky at 36 px (not the Ohio U primary
-  logo). Subtitle is "Data Center Simulator" (no hyphen, no
-  "opportunity cost" tagline).
+  logo). No subtitle (user 2026-12-05: "Remove Data Center Simulator"):
+  that slot (`#hr-header-scenario`) shows the loaded scenario's title, empty
+  with none, and the browser tab reads "ECT Hotrack: <title>". The header's
+  scenario button is "Scenarios" (was "Scenario Library"; the hamburger's
+  Scenarios group keeps its "Scenario Library" flyout).
 - **Hide Header is gone** - not just the option, the entire feature.
   Don't reintroduce `hr-no-header`, the restore pill, or
   `hotrack.noheader` localStorage.
@@ -280,10 +283,11 @@ Room state:
   ],
   customCatalog: [],                  // rides inside the share code
   blocked: [ [x, y], ... ],           // F26: non-floor tiles (L-shaped rooms); share code "bk"
-  walls: [ { o: 'h'|'v', x, y, type, door? } ],   // W1: interior walls on tile edges; "wl" runs + "wd" doors
+  walls: [ { o: 'h'|'v', x, y, type, door?, doorFlip? } ],   // W1: interior walls on tile edges; "wl" runs,
+                                      //     "wd" doors, "wf" doors hinged on the other jamb (W4)
   wallTypes: null | { n, s, e, w },   // W2: outer wall types (null = all drywall); share code "wt"
-  door: null | { wall, pos },         // the first outer door (null = south, centered); "d"
-  extraDoors: [ { wall, pos } ],      // W3: the other outer doors; share code "xd"
+  door: null | { wall, pos, flip? },  // the first outer door (null = south, centered); "d", flip "f" (W4)
+  extraDoors: [ { wall, pos, flip? } ],  // W3: the other outer doors; "xd" ([wall, pos, 1] when flipped)
   scenario: null | { id, locked: {...} }
 }
 ```
@@ -295,8 +299,12 @@ leaves them out. Don't add a placement path that only checks `inBounds`.
 Interior walls (W1) sit on tile edges: `'h'` at (x, y) is between tiles
 (x, y-1) and (x, y), `'v'` between (x-1, y) and (x, y). A rack can't
 straddle one (`footprintFits` and `checkMoveRacks` say `'wall'`), and
-`setBlocked` refuses every tile a door opens onto (`room.isDoorTile`). The
-wall types (W2) live in `data.WALL_TYPES`; the engine reads their `pass`,
+`setBlocked` refuses every tile a door opens onto (`room.isDoorTile`). A
+door hangs from its west jamb (north and south walls) or north jamb (east
+and west walls) unless `flip` (`doorFlip` on an interior wall, W4) moves
+it to the other one; both 2D and 3D mirror the leaf, and it always swings
+into the room. The wall types (W2) live in `data.WALL_TYPES`; the engine
+reads their `pass`,
 `leak` and `trap` in `wallCoefficients`, and the default room (drywall
 outside, no interior walls) must give exactly the field it gave before
 walls had types. Before deploying an engine change, load the previous

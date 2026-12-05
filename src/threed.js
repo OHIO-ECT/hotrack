@@ -494,14 +494,16 @@
     // Door leaf swung 90 degrees into the tile it opens onto (hinged at one
     // edge of the opening) + a dotted quarter-circle swing arc on the floor.
     // `side` is the wall seen from that tile, `pos` the tile along the wall
-    // and `line` the wall's grid line (0, W or H for the outer walls).
+    // and `line` the wall's grid line (0, W or H for the outer walls). The
+    // hinge is on the low jamb (west or north) unless `flip` (W4) moves it
+    // to the high one, as in the 2D view.
     var dThk = 0.07, doorH = Math.min(ceilH - 0.15, 2.2), dcol = [0.667,0.541,0.0];
-    function pushDoor(side, pos, line) {
-      var dcfg;
-      if (side === 'n')      { pushBox(P,N,C, pos,0,line,      pos+dThk,doorH,line+1, dcol); dcfg = { h:[pos,line], a:[0,1],  b:[1,0] }; }
-      else if (side === 's') { pushBox(P,N,C, pos,0,line-1,    pos+dThk,doorH,line,   dcol); dcfg = { h:[pos,line], a:[0,-1], b:[1,0] }; }
-      else if (side === 'w') { pushBox(P,N,C, line,0,pos,      line+1,doorH,pos+dThk, dcol); dcfg = { h:[line,pos], a:[1,0],  b:[0,1] }; }
-      else                   { pushBox(P,N,C, line-1,0,pos,    line,doorH,pos+dThk,   dcol); dcfg = { h:[line,pos], a:[-1,0], b:[0,1] }; }
+    function pushDoor(side, pos, line, flip) {
+      var dcfg, p0 = flip ? pos + 1 - dThk : pos, p1 = p0 + dThk, hp = flip ? pos + 1 : pos, sb = flip ? -1 : 1;
+      if (side === 'n')      { pushBox(P,N,C, p0,0,line,       p1,doorH,line+1, dcol); dcfg = { h:[hp,line], a:[0,1],  b:[sb,0] }; }
+      else if (side === 's') { pushBox(P,N,C, p0,0,line-1,     p1,doorH,line,   dcol); dcfg = { h:[hp,line], a:[0,-1], b:[sb,0] }; }
+      else if (side === 'w') { pushBox(P,N,C, line,0,p0,       line+1,doorH,p1, dcol); dcfg = { h:[line,hp], a:[1,0],  b:[0,sb] }; }
+      else                   { pushBox(P,N,C, line-1,0,p0,     line,doorH,p1,   dcol); dcfg = { h:[line,hp], a:[-1,0], b:[0,sb] }; }
       for (var sg = 0; sg <= 10; sg++) {
         var aa = sg/10 * 1.5707963;
         var adx = dcfg.a[0]*Math.cos(aa) + dcfg.b[0]*Math.sin(aa), adz = dcfg.a[1]*Math.cos(aa) + dcfg.b[1]*Math.sin(aa);
@@ -510,7 +512,7 @@
       }
     }
     doors.forEach(function (d) {
-      pushDoor(d.wall, d.pos, d.wall === 's' ? H : d.wall === 'e' ? W : 0);
+      pushDoor(d.wall, d.pos, d.wall === 's' ? H : d.wall === 'e' ? W : 0, d.flip);
     });
 
     // W1: interior walls, centered on their tile edge and long enough to
@@ -521,10 +523,10 @@
       if (RM.edgeValid && !RM.edgeValid(st, w.o, w.x, w.y)) return;
       var t = w.type || 'drywall';
       if (w.o === 'h') {
-        if (w.door) { pushDoor('n', w.x, w.y); return; }
+        if (w.door) { pushDoor('n', w.x, w.y, w.doorFlip); return; }
         pushWallPiece(w.y < H / 2 ? 'n' : 's', t, w.x - half, w.y - half, w.x + 1 + half, w.y + half, true);
       } else {
-        if (w.door) { pushDoor('w', w.y, w.x); return; }
+        if (w.door) { pushDoor('w', w.y, w.x, w.doorFlip); return; }
         pushWallPiece(w.x < W / 2 ? 'w' : 'e', t, w.x - half, w.y - half, w.x + half, w.y + 1 + half, false);
       }
     });

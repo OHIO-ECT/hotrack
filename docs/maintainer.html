@@ -171,6 +171,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   <li>Interior walls (W1): <code>room.walls</code> is <code>[{ o, x, y, type, door? }]</code>. <code>o:'h'</code> is the edge between tile (x, y-1) and (x, y); <code>o:'v'</code> the edge between (x-1, y) and (x, y). <code>edgeValid</code>, <code>edgeTiles</code>, <code>edgeBetween</code>, <code>findWall</code>, <code>wallBetween</code>; <code>setWall(room, o, x, y, on, type?)</code> refuses an edge a rack straddles (<code>'occupied'</code>) and one on the outline (<code>'out-of-bounds'</code>), and building over a wall changes its type; <code>clearWalls</code>, <code>interiorWallFeet</code>. <code>footprintFits</code> and <code>checkMoveRacks</code> refuse a rack across a wall with <code>'wall'</code>.</li>
   <li>Wall types (W2): <code>perimeterType(room, side)</code> and <code>setPerimeterType(room, side, type)</code>; <code>room.wallTypes</code> is <code>null</code> while all four are drywall.</li>
   <li>Doors (W3): <code>room.door</code> stays the first outer door (<code>null</code> = south, centered) and <code>room.extraDoors</code> holds the rest. <code>perimeterDoors</code> lists them all, first door at index 0; <code>addPerimeterDoor</code>, <code>movePerimeterDoor(room, idx, wall, pos)</code>, <code>removePerimeterDoor(room, idx)</code> (removing the first promotes the next; the last can't go, <code>'last-door'</code>), <code>perimeterDoorAt</code>. Two doors can't share a spot (<code>'duplicate'</code>). <code>setWallDoor(room, o, x, y, on, type?)</code> puts a door in an interior wall, building one if the edge has none. <code>doorTiles</code> / <code>isDoorTile</code>: <code>setBlocked</code> refuses every tile a door opens onto.</li>
+  <li>Hinges (W4): a door hangs from its west jamb (north and south walls) or its north jamb (east and west walls) and swings into the room; <code>flip: true</code> on an outer door, or <code>doorFlip: true</code> on a wall holding a door, moves the hinge to the other jamb. <code>flipPerimeterDoor(room, idx)</code> and <code>flipWallDoor(room, o, x, y)</code> (<code>'no-door'</code> when the edge has none) toggle it. <code>setDoor(room, wall, pos, flip?)</code> keeps the hinge when <code>flip</code> is left out, and a flipped first door at the default spot stays a record instead of collapsing to <code>null</code>; moving or promoting a door keeps its hinge, and taking an interior door out drops its flag.</li>
   <li><code>slotsFree(rack, uStart, uHeight, exceptInstanceId?)</code> - collision check.</li>
   <li><code>findRack(room, rackId)</code>, <code>findSlot(rack, deviceId)</code>, <code>labelFor(room, rack)</code>.</li>
   <li><code>nextId(prefix)</code>, <code>resetIds()</code> - module-local id factory (<code>r1</code>, <code>r2</code>, <code>d1</code>, <code>d2</code>, …). IDs are not stable across imports; the share code re-uses them but they aren't an external handle.</li>
@@ -269,9 +270,11 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
     "wl"?: [ [o, x, y, len, type?] ],          // W1: interior wall runs; o 0 = 'h' (runs along x), 1 = 'v' (along y);
                                                //     type "b" | "g" | "c" (block, glass, cage), omitted for drywall
     "wd"?: [o, x, y, ...],                     // W3: the walls holding a door, flattened
+    "wf"?: [o, x, y, ...],                     // W4: the interior doors hinged on the other jamb, flattened
     "wt"?: "dddd",                             // W2: outer wall types in n, s, e, w order (d b g c); omitted if all drywall
-    "d"?:  { "w", "p" },                       // the first door (omitted at the default, south center)
-    "xd"?: [ [wall, pos] ],                    // W3: the other outer doors
+    "d"?:  { "w", "p", "f"? },                 // the first door (omitted at the default, south center, unflipped);
+                                               //     f 1 = hinged on the other jamb (W4)
+    "xd"?: [ [wall, pos, 1?] ],                // W3: the other outer doors; a third element 1 flips the hinge (W4)
     "gen"?: { "kw", "ts" },                    // E4: standby generator (omitted if none)
     "up"?: [...uplinks...], "ln"?: [...links...],
     "sc"?: { "id": "...", "locked": {...} }   // scenario metadata

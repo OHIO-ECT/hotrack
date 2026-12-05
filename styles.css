@@ -125,6 +125,18 @@ html[data-theme="dark"] .ect-header-title .college { color: var(--hr-accent); }
 html[data-theme="dark"] .ect-header-title .school  { color: var(--hr-accent); }
 html[data-theme="dark"] .ect-header-app-title .app-name { color: var(--hr-accent); }
 html[data-theme="dark"] .ect-header-app-title .app-description { color: var(--hr-ink-muted); }
+/* The loaded scenario's title, in the header slot the "Data Center
+   Simulator" subtitle used to fill (empty with no scenario). A long title
+   ends in an ellipsis; the whole title is its tooltip. */
+.ect-header-app-title { min-width: 0; }
+#hr-header-scenario {
+  font-size: 1.05rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 38vw;
+}
 html[data-theme="dark"] .ect-hamburger-btn {
   border-color: var(--hr-accent);
   color: var(--hr-accent);
@@ -822,6 +834,8 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-disabled {
   opacity: 0.55;
 }
 .hr-ctx-menu .hr-ctx-danger { color: var(--hr-err-fg); }
+/* W4: the rule between a door's items and the tile's in the floor menu. */
+.hr-ctx-menu .hr-ctx-sep { height: 0; border-top: 1px solid var(--hr-line-soft); margin: 4px 0; }
 .hr-ctx-color-row {
   display: flex;
   flex-wrap: wrap;
@@ -2191,7 +2205,7 @@ html[data-theme="dark"] .hr-blocked {
 .hr-cool-badge[data-layer="floor"]       { background: #9c7d00; color: #fff; border-color: #806600; }
 .hr-cool-badge[data-layer]:hover { filter: brightness(1.1); color: #fff; }
 
-/* Header "Scenario Library" dropdown button (right of the hamburger).
+/* Header "Scenarios" dropdown button (right of the hamburger).
    The button mirrors the hamburger's outlined-green look; the popup
    mirrors the ENE-themed light menu surface and right-aligns so it
    stays on-screen at the header's right edge. */

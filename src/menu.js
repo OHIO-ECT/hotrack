@@ -152,7 +152,7 @@
     var m = $('hr-menu');
     var b = $('hr-menu-btn');
     if (!m) return;
-    if (on) closeScenLibPopup();          // mutually exclusive with the header Scenario Library dropdown
+    if (on) closeScenLibPopup();          // mutually exclusive with the header Scenarios dropdown
     m.classList.toggle('open', on);
     b.setAttribute('aria-expanded', on ? 'true' : 'false');
     if (!on) {
@@ -328,7 +328,7 @@
     refreshScenLibPopup();
   }
 
-  // Header "Scenario Library" dropdown: one row per (non-empty) category;
+  // Header "Scenarios" dropdown: one row per (non-empty) category;
   // hovering a category opens a flyout (to the left, since the button
   // hugs the header's right edge) listing that category's scenarios.
   // Each scenario loads via the same scenario-<name> action the main
@@ -719,7 +719,7 @@
         '<li>Hover the <b>Equipment</b> palette on the left edge (or click the pin to keep it open).</li>',
         '<li>Drag a server onto an empty slot in the rack-elevation pane.</li>',
         '<li>Watch the readout at the top: racks, $ cost, watts vs. cap, BTU vs. cooling.</li>',
-        '<li>Grab the door symbol and drop it on any wall to move the entrance.</li>',
+        '<li>Grab the door symbol and drop it on any wall to move the entrance; right-click it to flip its hinge.</li>',
         '<li>With nothing selected, the Data Center Floor pane can draw interior walls, ',
         'change what the walls are made of, and add more doors.</li>',
       '</ol>',
@@ -727,7 +727,7 @@
       '<p><b>Generate URL/Load State</b> packages your build into a code or a link, ',
       'and the same modal accepts a pasted code / URL to restore one. Faculty hand out URLs with a scenario locked in.</p>',
       '<h3>Scenarios</h3>',
-      '<p>Pick one from <b>Scenario Library</b> to load a starter room with budget / cooling / ',
+      '<p>Pick one from <b>Scenarios</b> in the header to load a starter room with budget / cooling / ',
       'power constraints set by faculty. Your job is to fit the goal under those caps.</p>',
       '<p class="hr-muted">More detail in the <a href="docs/index.html" target="_blank" rel="noopener">Docs</a> (Student / Faculty / Maintainer pages).</p>',
       '<div class="hr-modal-actions">',
@@ -1510,8 +1510,8 @@
 
   // About: the standard ECT About box (src/iz-about.js, canonical copy in
   // Nightshift; never edit the copy here). The description and both authors
-  // are the old modal's; the header's "Data Center Simulator" is the line
-  // under the name.
+  // are the old modal's. "Data Center Simulator" is the line under the name
+  // here only: the header dropped it (2026-12-05) for the scenario's title.
   var ABOUT = {
     name: 'Hotrack',
     sub: 'Data Center Simulator',
@@ -1826,7 +1826,7 @@
       if (NS.ui && NS.ui.cycleCoolMode) NS.ui.cycleCoolMode();
       return;
     }
-    // Header "Scenario Library" dropdown: toggle (rebuild content fresh).
+    // Header "Scenarios" dropdown: toggle (rebuild content fresh).
     if (act === 'scenlib-menu') {
       var pop = $('hr-scenlib-popup');
       var btn = $('hr-scenlib-btn');
@@ -1924,7 +1924,7 @@
             !menu.contains(ev.target) && ev.target !== mbtn) {
           menuOpen(false);
         }
-        // Close the header Scenario Library dropdown on an outside click.
+        // Close the header Scenarios dropdown on an outside click.
         var pop = $('hr-scenlib-popup');
         var sbtn = $('hr-scenlib-btn');
         if (pop && !pop.hidden && !pop.contains(ev.target) && ev.target !== sbtn) {

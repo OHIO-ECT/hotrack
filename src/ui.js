@@ -144,6 +144,7 @@
       renderDetails();
       renderRack();
       renderTopReadout();
+      renderScenarioTitle();
     }, 80);
   }
 
@@ -1004,12 +1005,19 @@
       if (!wasMoved && button === 2 && currentLayer() === 'rack') {
         var underEl = document.elementFromPoint(clientX, clientY);
         var rackEl = underEl && underEl.closest('.hr-rack-tile');
-        if (rackEl) {
+        // W4: an outer door's symbol takes the right-click first.
+        var outerDoor = underEl && underEl.closest('[data-role="door"]');
+        if (outerDoor && !ui.viewOnly) {
+          showFloorContextMenu(clientX, clientY, null, { idx: outerDoor.getAttribute('data-door-idx') | 0 });
+        } else if (rackEl) {
           showRackContextMenu(clientX, clientY, rackEl.dataset.rackId);
         } else if (!ui.viewOnly) {
           var cell = pointToCell(clientX, clientY);
+          var inner = interiorDoorAt(clientX, clientY);
           if (cell && deps.room.inBounds(state, cell.x, cell.y) && !deps.room.cellOccupied(state, cell.x, cell.y)) {
-            showEmptyContextMenu(clientX, clientY, cell);
+            showFloorContextMenu(clientX, clientY, cell, inner ? { wall: inner } : null);
+          } else if (inner) {
+            showFloorContextMenu(clientX, clientY, null, { wall: inner });
           }
         }
       }
@@ -1080,16 +1088,32 @@
   // Right-click on an empty cell pops this menu: Add Rack drops a fresh rack
   // on exactly the tile pointed at; Paste Here (enabled only with a rack on
   // the clipboard) pastes a copy there.
-  function showEmptyContextMenu(x, y, cell) {
+  // Right-click menu on the floor. An empty tile offers Add Rack, Paste Here
+  // and Block Tile (a blocked one only Unblock Tile). A door (W4) puts Flip
+  // Hinge and Remove Door first: `door` is { idx } for an outer door or
+  // { wall } for a door in an interior wall, and `cell` is null when the
+  // click was on an outer door's symbol rather than a floor tile.
+  function showFloorContextMenu(x, y, cell, door) {
     closeRackContextMenu();
     var menu = document.createElement('div');
     menu.className = 'hr-ctx-menu';
+    var html = '';
+    if (door) {
+      var lastDoor = !door.wall && deps.room.perimeterDoors(state).length < 2;
+      html += '<button data-ctx="flip-door">Flip Hinge</button>' +
+              '<button data-ctx="remove-door"' +
+                (lastDoor ? ' disabled title="' + esc(wallRefusal('last-door')) + '"' : '') + '>Remove Door</button>';
+      if (cell) html += '<div class="hr-ctx-sep" role="separator"></div>';
+    }
     // F26: a blocked tile is not floor, so it offers only Unblock Tile.
-    menu.innerHTML = deps.room.isBlocked(state, cell.x, cell.y)
-      ? '<button data-ctx="unblock-tile">Unblock Tile</button>'
-      : '<button data-ctx="add-rack-here">Add Rack</button>' +
-        '<button data-ctx="paste-here"' + (rackClipboard ? '' : ' disabled') + '>Paste Here</button>' +
-        '<button data-ctx="block-tile">Block Tile</button>';
+    if (cell) {
+      html += deps.room.isBlocked(state, cell.x, cell.y)
+        ? '<button data-ctx="unblock-tile">Unblock Tile</button>'
+        : '<button data-ctx="add-rack-here">Add Rack</button>' +
+          '<button data-ctx="paste-here"' + (rackClipboard ? '' : ' disabled') + '>Paste Here</button>' +
+          '<button data-ctx="block-tile">Block Tile</button>';
+    }
+    menu.innerHTML = html;
     document.body.appendChild(menu);
     var vw = window.innerWidth, vh = window.innerHeight;
     var mw = menu.offsetWidth, mh = menu.offsetHeight;
@@ -1098,7 +1122,9 @@
     menu.addEventListener('click', function (cev) {
       var b = cev.target.closest('[data-ctx]');
       if (!b || b.disabled) return;
-      if (b.dataset.ctx === 'add-rack-here') {
+      if (b.dataset.ctx === 'flip-door' || b.dataset.ctx === 'remove-door') {
+        handleDoorCtx(b.dataset.ctx, door);
+      } else if (b.dataset.ctx === 'add-rack-here') {
         var res = deps.room.addRack(state, [cell.x, cell.y], 'N');
         if (res.ok) { select({ kind: 'rack', rackId: res.rack.id }); renderRoom(); renderRack(); mutated(); }
         else toast(rackFitMessage(res.reason));
@@ -1121,6 +1147,18 @@
     ctxEscClose = function (ev) { if (ev.key === 'Escape') closeRackContextMenu(); };
     document.addEventListener('keydown', ctxEscClose);
     ctxMenuEl = menu;
+  }
+
+  // W4: Flip Hinge / Remove Door from the floor's right-click menu.
+  function handleDoorCtx(action, door) {
+    var R = deps.room, w = door.wall, res;
+    if (action === 'flip-door') {
+      res = w ? R.flipWallDoor(state, w.o, w.x, w.y) : R.flipPerimeterDoor(state, door.idx);
+    } else {
+      res = w ? R.setWallDoor(state, w.o, w.x, w.y, false) : R.removePerimeterDoor(state, door.idx);
+    }
+    if (res.ok) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+    else toast(wallRefusal(res.reason));
   }
 
   function closeRackContextMenu() {
@@ -1846,11 +1884,29 @@
     return { o: 'v', x: gx, y: cy };
   }
 
+  // W4: the interior door under a point: the one in the nearest edge, or
+  // else the one whose swing fills the tile (the tile below an 'h' door or
+  // east of a 'v' door). null when there's none.
+  function interiorDoorAt(clientX, clientY) {
+    var R = deps.room, ed = nearestEdge(clientX, clientY);
+    if (ed && !ed.wall) {
+      var on = R.findWall(state, ed.o, ed.x, ed.y);
+      if (on && on.door) return on;
+    }
+    var t = pointToTileUnits(clientX, clientY), cx = Math.floor(t.fx), cy = Math.floor(t.fy);
+    var h = R.findWall(state, 'h', cx, cy), v = R.findWall(state, 'v', cx, cy);
+    h = (h && h.door) ? h : null;
+    v = (v && v.door) ? v : null;
+    if (h && v) return (t.fy - cy) <= (t.fx - cx) ? h : v;
+    return h || v;
+  }
+
   function wallRefusal(reason) {
     if (reason === 'occupied')  return 'A rack sits across that edge. Move it first.';
     if (reason === 'blocked')   return 'A door has to open onto floor on both sides.';
     if (reason === 'duplicate') return 'There is already a door there.';
     if (reason === 'last-door') return 'A room needs at least one outer door.';
+    if (reason === 'no-door')   return 'There is no door there.';
     if (reason === 'view-only') return 'View-only: the build cannot be changed.';
     return 'That is past the room.';
   }
@@ -2002,7 +2058,22 @@
     renderRack();
     renderDetails();
     renderArmed();
+    renderScenarioTitle();
     scheduleRecompute();
+  }
+
+  // The header shows the loaded scenario's title, and the browser tab
+  // carries it after the app's name; with no scenario both are plain.
+  function renderScenarioTitle() {
+    var sc = state && state.scenario;
+    var t = sc ? String(sc.title || sc.id || '') : '';
+    var el = document.getElementById('hr-header-scenario');
+    if (el) {
+      if (el.textContent !== t) el.textContent = t;
+      el.title = t ? 'Scenario: ' + t : '';
+    }
+    var doc = t ? 'ECT Hotrack: ' + t : 'ECT Hotrack';
+    if (document.title !== doc) document.title = doc;
   }
 
   // ── palette ───────────────────────────────────────────────────────────
@@ -2579,7 +2650,10 @@
   // One architectural door symbol: an r x r SVG with its hinge on the wall
   // and the leaf swung 90 degrees into the tile it opens onto, plus a dashed
   // swing arc. `side` is the wall the door sits in, seen from that tile.
-  function doorSvgHtml(side, left, top, r, cls, attrs) {
+  // The hinge is on the west jamb of a north or south door and the north
+  // jamb of an east or west one; `flip` (W4) mirrors the symbol across the
+  // opening, so the hinge moves to the other jamb and the leaf still swings in.
+  function doorSvgHtml(side, left, top, r, cls, attrs, flip) {
     var slab = Math.max(2, Math.floor(r * 0.10));   // door-slab thickness
     var hingeR = Math.max(1.5, slab * 0.8);
     var arcPath, slabRect, hingeCx, hingeCy;
@@ -2604,14 +2678,17 @@
       slabRect = 'x="0" y="0" width="' + r + '" height="' + slab + '"';
       hingeCx = r; hingeCy = slab / 2;
     }
-    return '<svg class="hr-door-svg' + (cls ? ' ' + cls : '') + '" ' + (attrs || '') +
+    var mirror = !flip ? '' : (side === 'n' || side === 's')
+      ? ' transform="matrix(-1 0 0 1 ' + r + ' 0)"'
+      : ' transform="matrix(1 0 0 -1 0 ' + r + ')"';
+    return '<svg class="hr-door-svg' + (cls ? ' ' + cls : '') + (flip ? ' hr-door-flip' : '') + '" ' + (attrs || '') +
       ' style="left:' + left + 'px;top:' + top + 'px;width:' + r + 'px;height:' + r + 'px" ' +
-      'viewBox="0 0 ' + r + ' ' + r + '">' +
+      'viewBox="0 0 ' + r + ' ' + r + '"><g' + mirror + '>' +
         '<path d="' + arcPath + '" fill="none" stroke="currentColor" ' +
         'stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7"/>' +
         '<rect ' + slabRect + ' fill="currentColor"/>' +
         '<circle cx="' + hingeCx + '" cy="' + hingeCy + '" r="' + hingeR + '" fill="currentColor"/>' +
-      '</svg>';
+      '</g></svg>';
   }
 
   // Draw the four outer walls, each split around every door in it and
@@ -2655,7 +2732,7 @@
       if (w.door) {
         // Opens into the tile below ('h') or to the right ('v') of the edge.
         innerDoors += doorSvgHtml(w.o === 'h' ? 'n' : 'w', w.x * px, w.y * px, px, 'hr-door-inner',
-                                  'data-role="iwall-door" aria-hidden="true"');
+                                  'data-role="iwall-door" aria-hidden="true"', w.doorFlip);
         return;
       }
       var box = w.o === 'h'
@@ -2671,7 +2748,7 @@
       var top  = (d.wall === 's') ? totalH - px : (d.wall === 'n') ? 0 : d.pos * px;
       html += doorSvgHtml(d.wall, left, top, px, '',
         'data-role="door" data-door-idx="' + i + '" tabindex="0" role="button" ' +
-        'title="Drag to move this door along the walls"');
+        'title="Drag to move this door along the walls; right-click to flip its hinge"', d.flip);
     });
     els.roomWalls.innerHTML = html;
   }
@@ -4130,7 +4207,7 @@
       ? 'Click the outline or an interior wall to add a door; click a door to remove it. Press Esc or Add Doors again when done.'
       : pDoors.length + ' outer door' + (pDoors.length === 1 ? '' : 's') + ' (' + doorList + ')' +
         (nInner ? ', ' + nInner + ' interior door' + (nInner === 1 ? '' : 's') : '') +
-        '. Drag an outer door to move it.';
+        '. Drag an outer door to move it; right-click a door to flip its hinge.';
     var doorsHtml =
       '<div class="hr-field hr-field-block hr-doors-field"><b>Doors</b>' +
         '<span class="hr-edit-actions hr-blocked-actions">' +
@@ -6046,12 +6123,12 @@
     var ex = state.extraDoors || [];
     if (idx > 0 && ex[idx - 1]) {
       var savedX = ex[idx - 1];
-      ex[idx - 1] = { wall: snap.wall, pos: snap.pos };
+      ex[idx - 1] = { wall: snap.wall, pos: snap.pos, flip: savedX.flip };
       renderWalls();
       ex[idx - 1] = savedX;
     } else {
       var saved = state.door;
-      state.door = { wall: snap.wall, pos: snap.pos };
+      state.door = { wall: snap.wall, pos: snap.pos, flip: !!(saved && saved.flip) };
       renderWalls();
       state.door = saved;
     }
