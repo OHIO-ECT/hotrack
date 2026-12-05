@@ -272,7 +272,9 @@ Room state:
   coolingBtu, powerWatts,
   racks: [
     {
-      id, label, gridCell: [x, y], orientation, rackUnits, maxWatts,
+      id, modelCid,                   // R5: frame model (a `rack` catalog id); share code "m"
+      label, gridCell: [x, y], orientation, rackUnits, maxWatts,
+      cost, rentUsdMo, rent,          // seeded from the model, then editable
       slots: [null | { u, deviceId, cid, locked? } ...]   // sparse
     }
   ],

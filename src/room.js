@@ -6,8 +6,8 @@
  *     v: 1,
  *     widthTiles, heightTiles, tileFeet,
  *     coolingBtu, powerWatts,
- *     racks: [ { id, label, gridCell:[x,y], orientation, rackUnits, maxWatts,
- *                slots: [ {u, deviceId, cid} | null ] } ],
+ *     racks: [ { id, modelCid, label, gridCell:[x,y], orientation, rackUnits, maxWatts,
+ *                slots: [ {u, deviceId, cid} | null ] } ],   // R5: modelCid = frame model
  *     customCatalog: [...],
  *     scenario: null | { id, locked:{...} },
  *     blocked: [ [x, y], ... ]      // F26: non-floor tiles inside the rectangle
@@ -129,20 +129,30 @@
     return { ok: true, door: effectiveDoor(room) };
   }
 
+  // R5: the catalog entry for a rack frame model, or null when `cid` isn't a
+  // rack (or the catalog hasn't loaded).
+  function rackModelEntry(cid, customCatalog) {
+    if (!cid || !NS.data || !NS.data.getEntry) return null;
+    var e = NS.data.getEntry(cid, customCatalog);
+    return (e && e.category === 'rack') ? e : null;
+  }
+
   function createRack(opts) {
     opts = opts || {};
-    var u = opts.rackUnits || DEFAULTS.rackUnits;
+    // R5: the frame model (a `rack` catalog entry) seeds the U count, cost
+    // and monthly lease, so editing the CSV reprices new racks. Explicit opts
+    // win; DEFAULTS cover a catalog that hasn't loaded yet.
+    var modelCid = opts.modelCid || DEFAULT_RACK_CID;
+    var re = rackModelEntry(modelCid, opts.customCatalog);
+    var u = opts.rackUnits || (re && re.u) || DEFAULTS.rackUnits;
     var slots = new Array(u);
     for (var i = 0; i < u; i++) slots[i] = null;
-    // The rack frame is priced equipment - seed cost + monthly lease from the
-    // catalog `rack-std-48u` entry (so editing the CSV reprices new racks),
-    // falling back to DEFAULTS when the catalog isn't loaded yet.
-    var re = (NS.data && NS.data.getEntry) ? NS.data.getEntry(DEFAULT_RACK_CID) : null;
     var rackCost = (opts.cost != null) ? (opts.cost | 0) : (re ? (re.cost | 0) : DEFAULTS.rackCost);
     var rackRent = (opts.rentUsdMo != null) ? (opts.rentUsdMo | 0)
                  : (re && NS.data.rentOf ? NS.data.rentOf(re) : DEFAULTS.rackRentUsdMo);
     return {
       id: opts.id || nextId('r'),
+      modelCid: modelCid,                  // R5: catalog id of the frame model
       label: opts.label || null,           // null = auto-label based on order
       description: opts.description || '', // free-text annotation (R3)
       color: opts.color || null,           // hex string or null (R4: null = default)
@@ -293,13 +303,41 @@
     return { ok: true };
   }
 
-  function addRack(room, gridCell, orientation) {
+  // `modelCid` (R5) picks the frame model; omitted = the standard 48U rack.
+  function addRack(room, gridCell, orientation, modelCid) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
+    if (modelCid && !rackModelEntry(modelCid, room.customCatalog)) return { ok: false, reason: 'not-a-rack' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     var fit = footprintFits(room, [x, y], orientation || 'N', null);
     if (!fit.ok) return { ok: false, reason: fit.reason };
-    var r = createRack({ gridCell: [x, y], orientation: orientation || 'N' });
+    var r = createRack({ gridCell: [x, y], orientation: orientation || 'N',
+                         modelCid: modelCid || null, customCatalog: room.customCatalog });
     room.racks.push(r);
+    return { ok: true, rack: r };
+  }
+
+  // R5: swap a rack's frame model. The U count, purchase price and monthly
+  // lease follow the new model's catalog entry; label, color, power cap and
+  // devices stay. Refuses (`devices-above`, with `count`) when the new frame
+  // is shorter than a device it holds, rather than dropping gear silently.
+  function setRackModel(room, rackId, modelCid) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var r = findRack(room, rackId);
+    if (!r) return { ok: false };
+    var e = rackModelEntry(modelCid, room.customCatalog);
+    if (!e) return { ok: false, reason: 'not-a-rack' };
+    var u = (e.u | 0) || DEFAULTS.rackUnits;
+    var lost = 0;
+    for (var i = 0; i < r.slots.length; i++) {
+      var sl = r.slots[i];
+      if (!sl || !sl.cid) continue;
+      var de = NS.data.getEntry(sl.cid, room.customCatalog);
+      if (sl.u + ((de && de.u) || 1) > u) lost++;
+    }
+    if (lost) return { ok: false, reason: 'devices-above', count: lost, rackUnits: u };
+    r.modelCid = modelCid;
+    editRack(room, rackId, { rackUnits: u, cost: e.cost | 0,
+                             rentUsdMo: NS.data.rentOf ? NS.data.rentOf(e) : DEFAULTS.rackRentUsdMo });
     return { ok: true, rack: r };
   }
 
@@ -1087,6 +1125,9 @@
     clampDoorPos: clampDoorPos,
     setDoor: setDoor,
     createRack: createRack,
+    DEFAULT_RACK_CID: DEFAULT_RACK_CID,
+    rackModelEntry: rackModelEntry,
+    setRackModel: setRackModel,
     labelFor: labelFor,
     addRack: addRack,
     removeRack: removeRack,

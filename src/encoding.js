@@ -25,6 +25,10 @@
 
   function stripRack(r) {
     var out = { id: r.id, gridCell: [r.gridCell[0] | 0, r.gridCell[1] | 0] };
+    // R5: the frame model, elided for the standard rack. U count, cost and
+    // lease still ride on their own (below), so a code doesn't reprice when
+    // the catalog changes.
+    if (r.modelCid && r.modelCid !== room.DEFAULT_RACK_CID) out.m = r.modelCid;
     if (r.orientation && r.orientation !== 'N') out.o = r.orientation;
     if (r.rackUnits && r.rackUnits !== D.rackUnits) out.u = r.rackUnits;
     if (r.maxWatts != null && r.maxWatts !== D.maxWatts) out.mw = r.maxWatts;
@@ -249,6 +253,7 @@
       // `findRack` lookups. Encoded ids are session-local handles -
       // nothing outside the session needs the same value back.
       id: room.nextId('r'),
+      modelCid: r.m || room.DEFAULT_RACK_CID,   // R5: older codes have no `m`: standard rack
       label: r.label || null,
       description: r.dsc || '',
       color: r.c || null,
@@ -429,6 +434,16 @@
           blockKey(state.blocked, state.widthTiles, state.heightTiles)) {
         console.warn('[hotrack] selfCheck blocked tiles mismatch');
         return false;
+      }
+      // R5: every rack keeps its frame model, U count and price.
+      var D0 = room.DEFAULT_RACK_CID;
+      for (var ri = 0; ri < state.racks.length; ri++) {
+        var a = state.racks[ri], b = re.racks[ri];
+        if ((a.modelCid || D0) !== (b.modelCid || D0) || a.rackUnits !== b.rackUnits ||
+            (a.cost | 0) !== (b.cost | 0) || (a.rentUsdMo | 0) !== (b.rentUsdMo | 0)) {
+          console.warn('[hotrack] selfCheck rack model mismatch');
+          return false;
+        }
       }
       return true;
     } catch (e) {

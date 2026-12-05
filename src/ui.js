@@ -380,7 +380,16 @@
       // (and hidden via CSS); zoom/fit + notes stay live.
       if (ui.viewOnly && (act === 'add-rack' || act === 'rotate-rack' || act === 'remove-rack' ||
           act === 'add-uplink-tool' || act === 'add-diffuser' || act === 'add-floor')) return;
-      if (act === 'add-rack') { ui.armed = (ui.armed === 'add-rack') ? null : 'add-rack'; ui.connTool = null; renderArmed(); return; }
+      if (act === 'add-rack') {
+        // R5: + Rack always places the standard rack, so it also puts down a
+        // rack model armed from the palette (switching to the standard one).
+        var hadModel = !!armedRackModel();
+        if (hadModel) ui.placeEntry = null;
+        ui.armed = (ui.armed === 'add-rack' && !hadModel) ? null : 'add-rack';
+        ui.connTool = null; renderArmed();
+        if (hadModel) renderPalette();
+        return;
+      }
       if (act === 'add-diffuser') { ui.armed = (ui.armed === 'add-diffuser') ? null : 'add-diffuser'; renderArmed(); renderPalette(); return; }
       if (act === 'add-floor')    { ui.armed = (ui.armed === 'add-floor')    ? null : 'add-floor';    renderArmed(); renderPalette(); return; }
       if (act === 'add-uplink-tool') { ui.connTool = (ui.connTool === 'uplink') ? null : 'uplink'; ui.placeEntry = null; renderArmed(); renderPalette(); return; }
@@ -469,10 +478,13 @@
       if (ui.armed === 'add-rack') {
         var cell = pointToCell(ev.clientX, ev.clientY);
         if (cell) {
-          var res = deps.room.addRack(state, [cell.x, cell.y], 'N');
+          // R5: a rack model armed from the palette places that frame and
+          // stays armed for the next tile; + Rack places one standard rack.
+          var model = armedRackModel();
+          var res = deps.room.addRack(state, [cell.x, cell.y], 'N', model ? model.id : null);
           if (res.ok) {
             select({ kind: 'rack', rackId: res.rack.id });
-            ui.armed = null;
+            if (!model) ui.armed = null;
             renderArmed();
             renderRoom();
             renderRack();
@@ -1185,11 +1197,20 @@
     // paste can't overlap a rack, cross a wall or land on a blocked tile.
     var fit = deps.room.footprintFits(state, [cell.x, cell.y], src.orientation || 'N');
     if (!fit.ok) { toast(fit.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.'); return; }
+    // R5 + F28: the copy keeps the frame model, its price and lease, the
+    // buy/lease choice, color and description (the label re-numbers).
     var newRack = deps.room.createRack({
       gridCell: [cell.x, cell.y],
       orientation: src.orientation,
+      modelCid: src.modelCid,
+      customCatalog: state.customCatalog,
       rackUnits: src.rackUnits,
-      maxWatts: src.maxWatts
+      maxWatts: src.maxWatts,
+      cost: src.cost,
+      rentUsdMo: src.rentUsdMo,
+      rent: src.rent,
+      color: src.color,
+      description: src.description
     });
     // Replay each device slot with a fresh deviceId so it's distinct
     // from the source rack's instances.
@@ -1198,6 +1219,7 @@
       if (s && s.cid) {
         var rec = { u: s.u, deviceId: deps.room.nextId('d'), cid: s.cid };
         if (s.locked) rec.locked = true;
+        if (s.rent) rec.rent = true;       // F28: a leased device stays leased
         newRack.slots[i] = rec;
       }
     }
@@ -1809,11 +1831,37 @@
   // off CATEGORY, not the `layers` tags - an ISP is now also tagged
   // `rack` so it shows in the rack-view palette (N7), but it must still
   // stamp onto the floor, so the stamp-vs-slot decision can't use layers.
+  // R5: a rack frame model (category `rack`) also stamps onto the floor.
   function isRoomStampEntry(e) {
-    return !!e && (e.category === 'isp' || e.category === 'cooling');
+    return !!e && (e.category === 'isp' || e.category === 'cooling' || e.category === 'rack');
   }
   function isRoomStamp(cid) {
     return isRoomStampEntry(deps.data.getEntry(cid, state.customCatalog));
+  }
+
+  // R5: the rack model armed from the palette, or null (+ Rack, or nothing).
+  function armedRackModel() {
+    if (ui.armed !== 'add-rack' || !ui.placeEntry) return null;
+    return deps.room.rackModelEntry(ui.placeEntry, state.customCatalog);
+  }
+
+  // R5: <option>s for the rack details pane's Model dropdown: every rack
+  // frame the palette would list (the extended ones only with Extended
+  // Catalog on), plus the rack's own model so it always shows.
+  function rackModelOptionsHtml(currentCid) {
+    currentCid = currentCid || deps.room.DEFAULT_RACK_CID;
+    var includeExtended = !!(NS.menu && NS.menu.extendedEnabled && NS.menu.extendedEnabled());
+    var cat = deps.data.mergeCatalog(deps.data.BUILTIN_CATALOG, state.customCatalog,
+                                     { includeExtended: includeExtended });
+    var models = cat.filter(function (e) { return e.category === 'rack'; });
+    if (!models.some(function (e) { return e.id === currentCid; })) {
+      var cur = deps.room.rackModelEntry(currentCid, state.customCatalog);
+      models.unshift(cur || { id: currentCid, name: currentCid, u: 0 });
+    }
+    return models.map(function (e) {
+      return '<option value="' + esc(e.id) + '"' + (e.id === currentCid ? ' selected' : '') + '>' +
+             esc(e.name) + '</option>';
+    }).join('');
   }
 
   // Arm a cooling/uplink catalog variant as the active stamp. The room
@@ -1824,10 +1872,14 @@
     if (!e) return;
     ui.placeEntry = (ui.placeEntry === cid) ? null : cid;   // click again to disarm
     if (ui.placeEntry && e.category === 'isp') ui.connTool = 'uplink';
+    // R5: a rack model arms rack placement; disarming it puts the tool down.
+    if (e.category === 'rack') ui.armed = ui.placeEntry ? 'add-rack' : null;
     renderArmed();
     renderPalette();
     if (ui.placeEntry) {
-      var where = (e.category === 'isp') ? 'Click the room to place ' : 'Click a tile to place ';
+      var where = (e.category === 'isp') ? 'Click the room to place '
+                : (e.category === 'rack') ? 'Click tiles to place the '
+                : 'Click a tile to place ';
       toast(where + e.name + '.');
     }
   }
@@ -1846,8 +1898,10 @@
     var pool = [];
     for (var i = 0; i < cat.length; i++) {
       var e = cat[i];
-      if (e.category === 'rack') continue;   // racks are placed via + Rack / right-click, not the palette
-      if (locked && locked.indexOf(e.category) < 0) continue;
+      // R5: rack frame models list on the rack layer (click to arm, then
+      // click tiles; or drag one onto the floor). A scenario's allowed
+      // categories limit devices, not frames, so they don't hide racks.
+      if (locked && e.category !== 'rack' && locked.indexOf(e.category) < 0) continue;
       var eLayers = (e.layers && e.layers.length) ? e.layers : ['rack'];
       if (eLayers.indexOf(layer) < 0) continue;
       pool.push(e);
@@ -1889,7 +1943,9 @@
         var eg = sorted[g];
         (groups[eg.category] = groups[eg.category] || []).push(eg);
       }
-      var order = deps.data.CATEGORIES;
+      // R5: rack frames lead (they aren't a device category, so they're not
+      // in data.CATEGORIES).
+      var order = ['rack'].concat(deps.data.CATEGORIES);
       for (var k = 0; k < order.length; k++) {
         var cname = order[k];
         var entries = groups[cname];
@@ -1927,7 +1983,7 @@
     // U-height only applies to rack-mounted gear; cooling/uplink items have
     // no U, so drop the "0U" badge for them even though an uplink is now
     // tagged `rack` (N7) so it appears in the rack-view palette.
-    var uSpan = (entryLayers(ee).indexOf('rack') >= 0 && !isRoomStampEntry(ee)) ?
+    var uSpan = (entryLayers(ee).indexOf('rack') >= 0 && (!isRoomStampEntry(ee) || ee.category === 'rack')) ?
       '<span class="hr-pal-u">' + ee.u + 'U</span>' : '';
     // Cooling items carry their nameplate BTU/hr right in the name so the
     // student can size delivery without opening the tooltip.
@@ -2139,6 +2195,7 @@
 
   function labelCategory(c, layer) {
     switch (c) {
+      case 'rack':   return 'Racks';
       case 'server': return 'Servers';
       case 'switch': return 'Switches';
       case 'nas':    return 'Storage';
@@ -3421,7 +3478,9 @@
   function renderArmed() {
     // Only the Racks layer's "+ Rack" prompt stays in the top toolbar;
     // every non-Rack layer's instructions move to the details pane.
-    var msg = (ui.armed === 'add-rack') ? 'Click a tile to place a rack…'
+    var armedModel = (ui.armed === 'add-rack') ? armedRackModel() : null;
+    var msg = armedModel ? 'Click tiles to place the ' + armedModel.name + '. Esc when done.'
+            : (ui.armed === 'add-rack') ? 'Click a tile to place a rack.'
             : (ui.armed === 'block-tiles') ? 'Click or drag across tiles to block or unblock them. Esc when done.'
             : '';
     els.roomArmed.textContent = msg;
@@ -4914,6 +4973,8 @@
                   '<button type="button" class="hr-rack-desc-pencil" data-act-det="rack-desc-edit" title="Edit description" aria-label="Edit description">✎</button>' +
                 '</div>';
         var rackPairs = [];
+        var rModel = deps.room.rackModelEntry(r2.modelCid || deps.room.DEFAULT_RACK_CID, state.customCatalog);
+        if (rModel) rackPairs.push(['Model', esc(rModel.name)]);   // R5
         rackPairs.push(['Pos',  '(' + r2.gridCell[0] + ', ' + r2.gridCell[1] + ')']);
         rackPairs.push(['Face', r2.orientation + ' (cold ' + oppositeOf(r2.orientation) + ')']);
         rackPairs.push(['U',    s.uUsed + '/' + s.uMax]);
@@ -4951,6 +5012,8 @@
         }
         html += '</div>';
         html += '<h4 class="hr-h2">Edit</h4>';
+        html += '<label class="hr-field">Model <select data-edit-rack="model" title="The rack frame. Changing it sets Rack U, Purchase $ and Rental $/mo from the catalog.">' +
+                  rackModelOptionsHtml(r2.modelCid) + '</select></label>';
         html += '<label class="hr-field">Label <input data-edit-rack="label" value="' + esc(r2.label || label) + '"></label>';
         html += '<label class="hr-field">Rack U <input type="number" min="6" max="60" data-edit-rack="rackUnits" value="' + r2.rackUnits + '"></label>';
         html += '<label class="hr-field">Max W <input type="number" min="500" step="100" data-edit-rack="maxWatts" value="' + r2.maxWatts + '"></label>';
@@ -5219,6 +5282,22 @@
         if (ui.selection.kind !== 'rack') return;
         var patch = {};
         var key = input.dataset.editRack;
+        if (key === 'model') {
+          // R5: swap the frame; U count and prices follow the catalog entry.
+          var mres = deps.room.setRackModel(state, ui.selection.rackId, input.value);
+          if (!mres.ok) {
+            if (mres.reason === 'devices-above') {
+              toast('The new frame has ' + mres.rackUnits + 'U. Move or remove the ' +
+                    (mres.count === 1 ? 'device' : mres.count + ' devices') + ' above U' + mres.rackUnits + ' first.');
+            } else if (mres.reason === 'view-only') {
+              toast('View-only: the build cannot be changed.');
+            }
+            renderDetails();                  // put the dropdown back
+            return;
+          }
+          renderRacks(); renderRack(); renderDetails(); mutated();
+          return;
+        }
         if (key === 'label') patch.label = input.value.trim();
         else if (key === 'rackUnits') patch.rackUnits = parseInt(input.value, 10) || 48;
         else if (key === 'maxWatts')  patch.maxWatts  = parseInt(input.value, 10) || 10000;
@@ -5715,6 +5794,13 @@
   function placePaletteEntryAt(e, clientX, clientY) {
     var cell = pointToCell(clientX, clientY);
     if (!cell) { toast('Out of bounds.'); return; }
+    if (e.category === 'rack') {
+      // R5: drop a rack of this frame model on the tile under the cursor.
+      var rres = deps.room.addRack(state, [cell.x, cell.y], 'N', e.id);
+      if (rres.ok) { select({ kind: 'rack', rackId: rres.rack.id }); renderRoom(); renderRack(); mutated(); }
+      else toast(rres.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.');
+      return;
+    }
     if (e.category === 'isp') {
       var uopts = { maxBps: e.bwUpBps, cost: e.cost, watts: e.watts };
       var ures = deps.room.addUplink(state, [cell.x, cell.y], uopts);
