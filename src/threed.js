@@ -411,29 +411,53 @@
     // walls with a door gap - each wall is its own mesh (fadeable per-side).
     var door = (NS.room.effectiveDoor ? NS.room.effectiveDoor(st) : (st.door || { wall:'s', pos:Math.floor(W/2) }));
     var wcol = [0.42,0.40,0.36];
-    function wallX(z0, z1, isGapWall) {  // north/south walls run along X
+    // F26: blocked (non-floor) tiles get a dark cap over the floor grid and a
+    // wall along each edge they share with floor. Each of those walls joins
+    // the perimeter wall that faces the same way (floor to its south = like
+    // the north wall), so it fades with that wall when the camera is behind it.
+    var inner = { n: [], s: [], e: [], w: [] };
+    var blk = (NS.engine && NS.engine.blockedMask) ? NS.engine.blockedMask(st, W, H) : null;
+    if (blk) {
+      var floorAt = function (x, z) { return x >= 0 && z >= 0 && x < W && z < H && !blk[z * W + x]; };
+      for (var bz = 0; bz < H; bz++) {
+        for (var bx0 = 0; bx0 < W; bx0++) {
+          if (!blk[bz * W + bx0]) continue;
+          pushFlatRect(fP,fN,fC, bx0, bz, bx0 + 1, bz + 1, 0.006, [0.05, 0.05, 0.06]);
+          if (floorAt(bx0, bz + 1)) inner.n.push([bx0, bz + 1 - WALL_T, bx0 + 1, bz + 1]);
+          if (floorAt(bx0, bz - 1)) inner.s.push([bx0, bz, bx0 + 1, bz + WALL_T]);
+          if (floorAt(bx0 + 1, bz)) inner.w.push([bx0 + 1 - WALL_T, bz, bx0 + 1, bz + 1]);
+          if (floorAt(bx0 - 1, bz)) inner.e.push([bx0, bz, bx0 + WALL_T, bz + 1]);
+        }
+      }
+    }
+    function pushInner(side, p, n, c) {
+      inner[side].forEach(function (b) { pushBox(p,n,c, b[0],0,b[1], b[2],ceilH,b[3], wcol); });
+    }
+    function wallX(z0, z1, isGapWall, side) {  // north/south walls run along X
       var p = [], n = [], c = [];
       if (isGapWall) {
         var dp1 = door.pos;
         if (dp1 > 0)   pushBox(p,n,c, 0,0,z0, dp1,ceilH,z1, wcol);
         if (dp1+1 < W) pushBox(p,n,c, dp1+1,0,z0, W,ceilH,z1, wcol);
       } else pushBox(p,n,c, 0,0,z0, W,ceilH,z1, wcol);
+      pushInner(side, p, n, c);
       return meshArrays(p,n,c,1);
     }
-    function wallZ(x0, x1, isGapWall) {  // east/west walls run along Z
+    function wallZ(x0, x1, isGapWall, side) {  // east/west walls run along Z
       var p = [], n = [], c = [];
       if (isGapWall) {
         var dp2 = door.pos;
         if (dp2 > 0)   pushBox(p,n,c, x0,0,0, x1,ceilH,dp2, wcol);
         if (dp2+1 < H) pushBox(p,n,c, x0,0,dp2+1, x1,ceilH,H, wcol);
       } else pushBox(p,n,c, x0,0,0, x1,ceilH,H, wcol);
+      pushInner(side, p, n, c);
       return meshArrays(p,n,c,1);
     }
     var walls = {
-      n: wallX(0, WALL_T, door.wall === 'n'),
-      s: wallX(H - WALL_T, H, door.wall === 's'),
-      w: wallZ(0, WALL_T, door.wall === 'w'),
-      e: wallZ(W - WALL_T, W, door.wall === 'e')
+      n: wallX(0, WALL_T, door.wall === 'n', 'n'),
+      s: wallX(H - WALL_T, H, door.wall === 's', 's'),
+      w: wallZ(0, WALL_T, door.wall === 'w', 'w'),
+      e: wallZ(W - WALL_T, W, door.wall === 'e', 'e')
     };
 
     // door leaf swung 90 degrees into the room (hinged at one edge of the
@@ -1083,7 +1107,25 @@
   function defaultCam(st) {
     var W = st.widthTiles, H = st.heightTiles, span = Math.max(W, H);
     return { mode: 'orbit', az: -0.9, el: 0.75, dist: span * 1.25, target: [W / 2, 0.8, H / 2],
-             eye: [W / 2, EYE_H, H / 2], yaw: 0, pitch: 0 };
+             eye: walkStart(st), yaw: 0, pitch: 0 };
+  }
+
+  // Where walk mode starts: the room's center, or (F26) the center of the
+  // nearest floor tile when the center tile is blocked.
+  function walkStart(st) {
+    var W = st.widthTiles, H = st.heightTiles;
+    var blk = (NS.engine && NS.engine.blockedMask) ? NS.engine.blockedMask(st, W, H) : null;
+    var cx = Math.min(W - 1, Math.floor(W / 2)), cz = Math.min(H - 1, Math.floor(H / 2));
+    if (!blk || !blk[cz * W + cx]) return [W / 2, EYE_H, H / 2];
+    var best = null, bestD = Infinity;
+    for (var z = 0; z < H; z++) {
+      for (var x = 0; x < W; x++) {
+        if (blk[z * W + x]) continue;
+        var d = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+        if (d < bestD) { bestD = d; best = [x + 0.5, EYE_H, z + 0.5]; }
+      }
+    }
+    return best || [W / 2, EYE_H, H / 2];
   }
   // Reset the camera to the default vantage. Called when the user switches
   // scenarios or starts a new build (via ui.setState) so 3D doesn't re-enter
@@ -1225,6 +1267,16 @@
         x0: gx + (hd[0] < 0 ? -0.5 : 0), x1: gx + 1 + (hd[0] > 0 ? 0.5 : 0),
         z0: gy + (hd[1] < 0 ? -0.5 : 0), z1: gy + 1 + (hd[1] > 0 ? 0.5 : 0)
       });
+    }
+    // F26: blocked tiles are solid too, so walk mode stays on the floor.
+    var W = st.widthTiles, H = st.heightTiles;
+    var blk = (NS.engine && NS.engine.blockedMask) ? NS.engine.blockedMask(st, W, H) : null;
+    if (blk) {
+      for (var z = 0; z < H; z++) {
+        for (var x = 0; x < W; x++) {
+          if (blk[z * W + x]) out.push({ x0: x, x1: x + 1, z0: z, z1: z + 1 });
+        }
+      }
     }
     return out;
   }

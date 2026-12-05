@@ -141,6 +141,16 @@
       out.du = { kw: state.dcUps.capKw, rt: state.dcUps.runtimeMin | 0,
                  co: state.dcUps.cost | 0, w: state.dcUps.watts | 0 };
     }
+    // F26: blocked (non-floor) tiles, flattened to [x0, y0, x1, y1, ...] and
+    // omitted when there are none. Tiles past the walls are dropped.
+    if (state.blocked && state.blocked.length) {
+      var bk = [];
+      state.blocked.forEach(function (t) {
+        var bx = t[0] | 0, by = t[1] | 0;
+        if (bx >= 0 && by >= 0 && bx < state.widthTiles && by < state.heightTiles) bk.push(bx, by);
+      });
+      if (bk.length) out.bk = bk;
+    }
     // Door: encode only if user has moved it off the default
     // (south wall, centered on current width).
     if (state.door) {
@@ -256,6 +266,16 @@
     };
   }
 
+  // F26: [x0, y0, x1, y1, ...] back to [[x, y], ...], sorted row by row
+  // (the order room.setBlocked keeps). Older codes have no `bk`: no blocks.
+  function rehydrateBlocked(bk) {
+    var out = [];
+    if (!bk || !bk.length) return out;
+    for (var i = 0; i + 1 < bk.length; i += 2) out.push([bk[i] | 0, bk[i + 1] | 0]);
+    out.sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
+    return out;
+  }
+
   function rehydrate(payload) {
     var s = payload && payload.s ? payload.s : {};
     var st = {
@@ -273,6 +293,7 @@
       generator: s.gen ? { capKw: +s.gen.kw || 0, transferSec: s.gen.ts | 0 } : null,
       dcUps: s.du ? { capKw: +s.du.kw || 0, runtimeMin: s.du.rt | 0, cost: s.du.co | 0, watts: s.du.w | 0 } : null,
       door: s.d ? { wall: s.d.w, pos: s.d.p | 0 } : null,
+      blocked: rehydrateBlocked(s.bk),
       coolSources: s.cs ? s.cs.map(function (c) {
         var kind = c.k === 'f' ? 'floor' : 'overhead';
         var role = (c.rl === 'r') ? 'return' : 'supply';
@@ -397,6 +418,17 @@
           console.warn('[hotrack] selfCheck coolSource role mismatch');
           return false;
         }
+      }
+      // F26: the blocked tiles must come back as the same set.
+      var blockKey = function (list, W, H) {
+        return (list || []).filter(function (t) {
+          return t[0] >= 0 && t[1] >= 0 && t[0] < W && t[1] < H;
+        }).map(function (t) { return t[0] + ',' + t[1]; }).sort().join(' ');
+      };
+      if (blockKey(re.blocked, re.widthTiles, re.heightTiles) !==
+          blockKey(state.blocked, state.widthTiles, state.heightTiles)) {
+        console.warn('[hotrack] selfCheck blocked tiles mismatch');
+        return false;
       }
       return true;
     } catch (e) {

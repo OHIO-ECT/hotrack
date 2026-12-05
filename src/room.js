@@ -9,7 +9,8 @@
  *     racks: [ { id, label, gridCell:[x,y], orientation, rackUnits, maxWatts,
  *                slots: [ {u, deviceId, cid} | null ] } ],
  *     customCatalog: [...],
- *     scenario: null | { id, locked:{...} }
+ *     scenario: null | { id, locked:{...} },
+ *     blocked: [ [x, y], ... ]      // F26: non-floor tiles inside the rectangle
  *   }
  */
 (function (NS) {
@@ -73,7 +74,10 @@
       uplinks: [],                          // N1: ISP uplink objects (single upload port)
       links: [],                            // N4: directed edges {from, to} (rack OUT → rack IN / ISP)
       generator: opts.generator || null,    // E4: standby generator {capKw, transferSec} | null
-      dcUps: opts.dcUps || null             // E17: room-level UPS {capKw, runtimeMin, cost, watts} | null
+      dcUps: opts.dcUps || null,            // E17: room-level UPS {capKw, runtimeMin, cost, watts} | null
+      // F26: tiles inside the rectangle that are NOT floor ([[x, y], ...]),
+      // so an L-shaped or merged room can be modelled. See setBlocked.
+      blocked: opts.blocked ? opts.blocked.map(function (t) { return [t[0] | 0, t[1] | 0]; }) : []
     };
   }
 
@@ -99,10 +103,23 @@
     return Math.max(0, Math.min(span - 1, pos | 0));
   }
 
+  // The floor tile a door on `wall` at `pos` opens onto.
+  function doorTile(room, wall, pos) {
+    switch (wall) {
+      case 'n': return [pos, 0];
+      case 's': return [pos, room.heightTiles - 1];
+      case 'w': return [0, pos];
+      default:  return [room.widthTiles - 1, pos];
+    }
+  }
+
   function setDoor(room, wall, pos) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
     var clamped = clampDoorPos(room, wall, pos);
+    // F26: a door has to open onto floor, not onto a blocked tile.
+    var dt = doorTile(room, wall, clamped);
+    if (isBlocked(room, dt[0], dt[1])) return { ok: false, reason: 'blocked' };
     var def = defaultDoor(room);
     if (wall === def.wall && clamped === def.pos) {
       room.door = null;                    // collapse back to default
@@ -189,8 +206,79 @@
     return false;
   }
 
+  // Inside the room's rectangle. Geometry only: a blocked tile is still in
+  // bounds. Placement checks use placeable() instead.
   function inBounds(room, x, y) {
     return x >= 0 && y >= 0 && x < room.widthTiles && y < room.heightTiles;
+  }
+
+  // ── blocked tiles (F26) ───────────────────────────────────────────────
+  //
+  // Hotrack rooms are rectangles. `room.blocked` marks tiles inside the
+  // rectangle that are not floor (the missing corner of an L-shaped room,
+  // or the space beside a merged room). Nothing can be placed, moved or
+  // pasted onto one; the engine treats it as wall in the heat field and
+  // leaves it out of the floor area. A placement that lands on one fails
+  // with the same 'out-of-bounds' reason as a tile past the walls.
+
+  function isBlocked(room, x, y) {
+    var b = room.blocked;
+    if (!b || !b.length) return false;
+    for (var i = 0; i < b.length; i++) {
+      if (b[i][0] === x && b[i][1] === y) return true;
+    }
+    return false;
+  }
+
+  // In bounds AND real floor: the test every placement uses.
+  function placeable(room, x, y) {
+    return inBounds(room, x, y) && !isBlocked(room, x, y);
+  }
+
+  // Number of blocked tiles inside the rectangle.
+  function blockedCount(room) {
+    var b = room.blocked || [], n = 0;
+    for (var i = 0; i < b.length; i++) if (inBounds(room, b[i][0], b[i][1])) n++;
+    return n;
+  }
+
+  // What sits on a tile that blocking it would bury: a rack's footprint, a
+  // cool source on either layer, or an ISP uplink.
+  function tileInUse(room, x, y) {
+    if (cellOccupied(room, x, y)) return true;
+    if (coolCellOccupied(room, x, y)) return true;
+    return uplinkCellOccupied(room, x, y);
+  }
+
+  // Block (on = true) or unblock one tile. Refuses a tile with something on
+  // it ('occupied') and the tile a door opens onto ('door'). The list stays
+  // sorted row by row so equal rooms encode to the same share code.
+  function setBlocked(room, x, y, on) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    x = x | 0; y = y | 0;
+    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (!room.blocked) room.blocked = [];
+    var has = isBlocked(room, x, y);
+    if (on) {
+      if (has) return { ok: true, changed: false };
+      if (tileInUse(room, x, y)) return { ok: false, reason: 'occupied' };
+      var door = effectiveDoor(room);
+      var dt = doorTile(room, door.wall, clampDoorPos(room, door.wall, door.pos));
+      if (dt[0] === x && dt[1] === y) return { ok: false, reason: 'door' };
+      room.blocked.push([x, y]);
+      room.blocked.sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
+    } else {
+      if (!has) return { ok: true, changed: false };
+      room.blocked = room.blocked.filter(function (t) { return !(t[0] === x && t[1] === y); });
+    }
+    return { ok: true, changed: true };
+  }
+
+  function clearBlocked(room) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var had = !!(room.blocked && room.blocked.length);
+    room.blocked = [];
+    return { ok: true, changed: had };
   }
 
   function footprintFits(room, gridCell, orientation, exceptRackId) {
@@ -199,7 +287,7 @@
                  [(gridCell[0] | 0) + d[0], (gridCell[1] | 0) + d[1]]];
     for (var i = 0; i < tiles.length; i++) {
       var t = tiles[i];
-      if (!inBounds(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
+      if (!placeable(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
       if (cellOccupied(room, t[0], t[1], exceptRackId)) return { ok: false, reason: 'occupied' };
     }
     return { ok: true };
@@ -256,7 +344,7 @@
       var tiles = [[nx, ny], [nx + d[0], ny + d[1]]];
       for (var k = 0; k < tiles.length; k++) {
         var t = tiles[k];
-        if (!inBounds(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
+        if (!placeable(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
         for (var m = 0; m < room.racks.length; m++) {
           var o = room.racks[m];
           if (moving[o.id]) continue;                 // ignore racks that are moving with us
@@ -674,7 +762,7 @@
   function addCoolSource(room, kind, gridCell, opts) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (!placeable(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     // No rack-tile rejection: cool sources live on physically separate
     // layers (under-floor / ceiling) and may sit on the same tile as
     // a rack. Same-kind same-role same-tile is still rejected to prevent
@@ -712,7 +800,7 @@
     var c = findCoolSource(room, csId);
     if (!c) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (!placeable(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     // Sources may sit on rack tiles (separate layer); reject only a
     // same-kind same-role collision on the destination.
     for (var i = 0; i < room.coolSources.length; i++) {
@@ -784,7 +872,7 @@
   function addUplink(room, gridCell, opts) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (!placeable(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     if (uplinkCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
     var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, cost: opts && opts.cost, watts: opts && opts.watts, costMo: opts && opts.costMo });
     if (!room.uplinks) room.uplinks = [];
@@ -810,7 +898,7 @@
     var u = findUplink(room, id);
     if (!u) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!inBounds(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (!placeable(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
     for (var i = 0; i < room.uplinks.length; i++) {
       var o = room.uplinks[i];
       if (o.id !== id && o.gridCell[0] === x && o.gridCell[1] === y) return { ok: false, reason: 'occupied' };
@@ -980,6 +1068,10 @@
         return endpointExists(room, l.from) && endpointExists(room, l.to);
       });
     }
+    // F26: forget blocked tiles a shrink left outside the rectangle.
+    if (room.blocked && room.blocked.length) {
+      room.blocked = room.blocked.filter(function (t) { return inBounds(room, t[0], t[1]); });
+    }
     // Re-clamp the door so a resize doesn't leave it past the wall end.
     if (room.door) {
       room.door.pos = clampDoorPos(room, room.door.wall, room.door.pos);
@@ -1040,6 +1132,14 @@
     UPLINK_DEFAULTS: UPLINK_DEFAULTS,
     editRoom: editRoom,
     inBounds: inBounds,
+    isBlocked: isBlocked,          // F26: blocked (non-floor) tiles
+    placeable: placeable,
+    blockedCount: blockedCount,
+    setBlocked: setBlocked,
+    clearBlocked: clearBlocked,
+    tileInUse: tileInUse,
+    doorTile: doorTile,
+    footprintFits: footprintFits,
     cellOccupied: cellOccupied,
     nextId: nextId,
     resetIds: resetIds

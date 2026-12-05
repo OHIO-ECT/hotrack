@@ -1379,6 +1379,30 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-wall-e { width: 4px; }
 .hr-wall-w { width: 4px; }
 
+/* F26: blocked tiles - inside the room's rectangle but not floor (the
+   missing corner of an L-shaped or merged room). Solid, hatched in the
+   wall color so they read as building, and opaque enough to hide the heat
+   overlay beneath. The walls along their floor edges are .hr-wall boxes. */
+.hr-blocked {
+  position: absolute;
+  background-color: #d6d1c9;
+  background-image: repeating-linear-gradient(45deg,
+    rgba(117, 110, 101, 0.55) 0 2px, transparent 2px 8px);
+}
+html[data-theme="dark"] .hr-blocked {
+  background-color: #2b2925;
+  background-image: repeating-linear-gradient(45deg,
+    rgba(160, 150, 138, 0.35) 0 2px, transparent 2px 8px);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .hr-blocked {
+    background-color: #2b2925;
+    background-image: repeating-linear-gradient(45deg,
+      rgba(160, 150, 138, 0.35) 0 2px, transparent 2px 8px);
+  }
+}
+.hr-blocked-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* Door - architectural symbol drawn in SVG (slab + swing arc + hinge dot).
    pointer-events: auto re-enables interactivity (the parent
    .hr-room-walls disables it). Cursor doubles as the drag affordance. */

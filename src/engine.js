@@ -858,9 +858,29 @@
   var COOL_REF_DELTA_F   = 25;     // 90 − 65
   var COOL_REF_PER_SQFT  = 3;      // $/sqft to hold the 65°F reference
 
+  // F26: blocked tiles (room.blocked) are not floor. A per-tile mask of the
+  // ones inside the W x H rectangle, or null when there are none. Built here
+  // from the state rather than through room.js, which sits above the engine.
+  function blockedMask(room, W, H) {
+    var b = room.blocked;
+    if (!b || !b.length) return null;
+    var mask = null;
+    for (var i = 0; i < b.length; i++) {
+      var x = b[i][0] | 0, y = b[i][1] | 0;
+      if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      if (!mask) mask = new Uint8Array(W * H);
+      mask[y * W + x] = 1;
+    }
+    return mask;
+  }
+
+  // Floor area: the rectangle less its blocked tiles (F26).
   function roomAreaSqFt(room) {
     var tf = room.tileFeet || 2;
-    return (room.widthTiles || 0) * (room.heightTiles || 0) * tf * tf;
+    var W = room.widthTiles || 0, H = room.heightTiles || 0;
+    var mask = blockedMask(room, W, H), open = W * H;
+    if (mask) for (var i = 0; i < mask.length; i++) open -= mask[i];
+    return open * tf * tf;
   }
 
   function baseCoolCost(room) {
@@ -1262,6 +1282,10 @@
       if (sinks[si].drain) S[sp] = Math.max(0, S[sp] + sinks[si].btu);
       else                 S[sp] += sinks[si].btu;
     }
+    // F26: blocked tiles are solid. Nothing can be placed on one, but zero
+    // any stray deposit so heat never starts inside a wall.
+    var blk = blockedMask(room, W, H);
+    if (blk) for (var bz = 0; bz < N; bz++) if (blk[bz]) S[bz] = 0;
     var F = new Float32Array(S);
     var Fp = new Float32Array(N);
     var loss = 0.92, src = 0.08;
@@ -1325,8 +1349,14 @@
       for (var y = 0; y < H; y++) {
         for (var x = 0; x < W; x++) {
           var p = y * W + x;
+          if (blk && blk[p]) { Fp[p] = 0; continue; }   // F26: a blocked tile holds no heat
           var c = F[p];
-          var atW = (x === 0), atE = (x === W - 1), atN = (y === 0), atS = (y === H - 1);
+          // A blocked neighbor counts as wall (F26): reflecting + wall trap,
+          // exactly like the room's own perimeter.
+          var atW = (x === 0)     || !!(blk && blk[p - 1]);
+          var atE = (x === W - 1) || !!(blk && blk[p + 1]);
+          var atN = (y === 0)     || !!(blk && blk[p - W]);
+          var atS = (y === H - 1) || !!(blk && blk[p + W]);
           var n = atN ? c : F[p - W];           // reflecting: missing neighbor = self
           var s = atS ? c : F[p + W];
           var w = atW ? c : F[p - 1];
@@ -1454,6 +1484,7 @@
     pue: pue,                          // E15: Power Usage Effectiveness (cooling overhead)
     evaluateAcceptance: evaluateAcceptance,   // UI5: faculty grade rubric (live pass/fail)
     roomAreaSqFt: roomAreaSqFt,
+    blockedMask: blockedMask,          // F26: per-tile mask of the blocked (non-floor) tiles
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,
     HEAT_REF: HEAT_REF,

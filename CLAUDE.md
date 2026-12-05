@@ -277,9 +277,14 @@ Room state:
     }
   ],
   customCatalog: [],                  // rides inside the share code
+  blocked: [ [x, y], ... ],           // F26: non-floor tiles (L-shaped rooms); share code "bk"
   scenario: null | { id, locked: {...} }
 }
 ```
+
+Blocked tiles (F26) are walls, not floor: every placement path checks
+`room.placeable`, the heat field treats them as walls, and `roomAreaSqFt`
+leaves them out. Don't add a placement path that only checks `inBounds`.
 
 Share-code payload (pre-compression):
 

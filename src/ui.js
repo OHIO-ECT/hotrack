@@ -88,6 +88,8 @@
     // strips the selection ring and the details pane snaps back to room
     // info, which reads as the focus jumping to the other lower pane.
     ui.selection = { kind: 'none' };
+    // The floor always exists, so the Data Center Floor pane stays open (F26).
+    if (prevSel && prevSel.kind === 'floor') ui.selection = { kind: 'floor' };
     if (prevSel && prevSel.rackId) {
       var keep = deps.room.findRack(newState, prevSel.rackId);
       if (keep) {
@@ -182,7 +184,9 @@
     if (ui.drag) return false;                       // never yank state out from under an in-flight drag
     if (undoStack.length < 2) return false;          // only the seed left - nothing to undo
     redoStack.push(undoStack.pop());                 // current state becomes the redo target
+    var keepBlockTool = ui.armed === 'block-tiles';  // F26: undoing a stroke keeps the tool in hand
     applyState(snapshotOf(undoStack[undoStack.length - 1]));
+    if (keepBlockTool) { ui.armed = 'block-tiles'; renderArmed(); }
     refreshUndoButtons();
     toast('Undo');
     return true;
@@ -194,7 +198,9 @@
     if (!redoStack.length) return false;
     var target = redoStack.pop();
     undoStack.push(target);
+    var keepBlockTool = ui.armed === 'block-tiles';  // F26: as in undo()
     applyState(snapshotOf(target));                  // clone so further mutations don't alias the stack
+    if (keepBlockTool) { ui.armed = 'block-tiles'; renderArmed(); }
     refreshUndoButtons();
     toast('Redo');
     return true;
@@ -403,6 +409,9 @@
       if (ev.button !== 0) return;
       // N1: the Connections layer takes over all left-click interaction.
       if (ui.armed === 'connections') { handleConnPointerDown(ev); return; }
+      // F26: the Block Tiles tool (armed from the Data Center Floor pane)
+      // takes every left-click: click or drag across tiles to block/unblock.
+      if (ui.armed === 'block-tiles') { startBlockPaint(ev); return; }
       var layer = currentLayer();
       // N7: the ISP demarc box is visible + draggable on every non-conn
       // layer. Left-click selects (Gbps + monthly cost edit in the right
@@ -678,6 +687,7 @@
         // add-floor, connections). Only the rack-placement sub-mode is
         // cancelled by Escape - never flip the user off a non-rack layer.
         if (ui.armed === 'add-rack') ui.armed = null;
+        if (ui.armed === 'block-tiles') ui.armed = null;   // F26: put the tool down
         ui.placeEntry = null;   // drop any armed cooling/uplink stamp
         ui.connTool = null;     // disarm the uplink sub-tool (stay on the layer)
         renderArmed();
@@ -1058,9 +1068,12 @@
     closeRackContextMenu();
     var menu = document.createElement('div');
     menu.className = 'hr-ctx-menu';
-    menu.innerHTML =
-      '<button data-ctx="add-rack-here">Add Rack</button>' +
-      '<button data-ctx="paste-here"' + (rackClipboard ? '' : ' disabled') + '>Paste Here</button>';
+    // F26: a blocked tile is not floor, so it offers only Unblock Tile.
+    menu.innerHTML = deps.room.isBlocked(state, cell.x, cell.y)
+      ? '<button data-ctx="unblock-tile">Unblock Tile</button>'
+      : '<button data-ctx="add-rack-here">Add Rack</button>' +
+        '<button data-ctx="paste-here"' + (rackClipboard ? '' : ' disabled') + '>Paste Here</button>' +
+        '<button data-ctx="block-tile">Block Tile</button>';
     document.body.appendChild(menu);
     var vw = window.innerWidth, vh = window.innerHeight;
     var mw = menu.offsetWidth, mh = menu.offsetHeight;
@@ -1075,6 +1088,10 @@
         else toast(res.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.');
       } else if (b.dataset.ctx === 'paste-here' && rackClipboard) {
         pasteRackAt(cell);                          // pasteRackAt calls mutated() (F11)
+      } else if (b.dataset.ctx === 'block-tile' || b.dataset.ctx === 'unblock-tile') {
+        var bres = deps.room.setBlocked(state, cell.x, cell.y, b.dataset.ctx === 'block-tile');
+        if (bres.ok && bres.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+        else if (!bres.ok) toast(blockRefusal(bres.reason));
       }
       closeRackContextMenu();
     });
@@ -1147,20 +1164,27 @@
     }
   }
 
+  // The orientation a pasted rack will have (the copied rack's).
+  function pasteOrientation() { return (rackClipboard && rackClipboard.orientation) || 'N'; }
+
+  // A neighbor of `cell` where the pasted rack's whole footprint fits: in
+  // bounds, on real floor (F26) and clear of other racks.
   function findEmptyAdjacentCell(cell) {
     var dx = [1, 0, -1, 0, 1, 1, -1, -1];
     var dy = [0, 1, 0, -1, 1, -1, 1, -1];
     for (var i = 0; i < dx.length; i++) {
       var x = cell[0] + dx[i], y = cell[1] + dy[i];
-      if (deps.room.inBounds(state, x, y) && !deps.room.cellOccupied(state, x, y)) {
-        return { x: x, y: y };
-      }
+      if (deps.room.footprintFits(state, [x, y], pasteOrientation()).ok) return { x: x, y: y };
     }
     return null;
   }
 
   function pasteRackAt(cell) {
     var src = rackClipboard;
+    // Check the whole footprint before pasting (the back tile too), so a
+    // paste can't overlap a rack, cross a wall or land on a blocked tile.
+    var fit = deps.room.footprintFits(state, [cell.x, cell.y], src.orientation || 'N');
+    if (!fit.ok) { toast(fit.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.'); return; }
     var newRack = deps.room.createRack({
       gridCell: [cell.x, cell.y],
       orientation: src.orientation,
@@ -1610,7 +1634,7 @@
     // fall back to nearest-empty adjacent to whatever's anchoring
     // the user's attention (selected rack → first rack → first empty).
     var cell = cellUnderCursor();
-    if (cell && deps.room.cellOccupied(state, cell.x, cell.y)) {
+    if (cell && !deps.room.footprintFits(state, [cell.x, cell.y], pasteOrientation()).ok) {
       cell = findEmptyAdjacentCell([cell.x, cell.y]);
     }
     if (!cell) {
@@ -1619,7 +1643,7 @@
         anchor = deps.room.findRack(state, ui.selection.rackId);
       }
       if (!anchor && state.racks.length) anchor = state.racks[0];
-      cell = anchor ? findEmptyAdjacentCell(anchor.gridCell) : findFirstEmptyCell();
+      cell = anchor ? findEmptyAdjacentCell(anchor.gridCell) : findFirstEmptyCell(pasteOrientation());
     }
     if (!cell) { toast('No empty tile to paste into.'); return true; }
     pasteRackAt(cell);                              // pasteRackAt calls mutated() (F11)
@@ -1662,13 +1686,55 @@
     return true;
   }
 
-  function findFirstEmptyCell() {
+  // First tile (row by row) where a rack facing `orientation` fits: both
+  // footprint tiles real floor (not blocked, F26) and clear of other racks.
+  function findFirstEmptyCell(orientation) {
     for (var y = 0; y < state.heightTiles; y++) {
       for (var x = 0; x < state.widthTiles; x++) {
-        if (!deps.room.cellOccupied(state, x, y)) return { x: x, y: y };
+        if (deps.room.footprintFits(state, [x, y], orientation || 'N').ok) return { x: x, y: y };
       }
     }
     return null;
+  }
+
+  // ── blocked tiles (F26) ──────────────────────────────────────────────
+
+  function blockRefusal(reason) {
+    if (reason === 'occupied') return 'Something sits on that tile. Move it first.';
+    if (reason === 'door')     return 'The door opens onto that tile. Move the door first.';
+    if (reason === 'view-only') return 'View-only: the build cannot be changed.';
+    return 'Out of bounds.';
+  }
+
+  // The Block Tiles tool: the first tile pressed decides the stroke (block an
+  // open tile, unblock a blocked one) and every tile the pointer then drags
+  // across gets the same change. One undo step per stroke.
+  function startBlockPaint(ev) {
+    var cell = pointToCell(ev.clientX, ev.clientY);
+    if (!cell) return;
+    ev.preventDefault();
+    var stroke = { on: !deps.room.isBlocked(state, cell.x, cell.y), changed: 0, refused: null, last: null };
+    function paint(c) {
+      if (!c) return;
+      var key = c.x + ',' + c.y;
+      if (key === stroke.last) return;
+      stroke.last = key;
+      var res = deps.room.setBlocked(state, c.x, c.y, stroke.on);
+      if (res.ok && res.changed) { stroke.changed++; renderWalls(); }
+      else if (!res.ok && !stroke.refused) stroke.refused = res.reason;
+    }
+    function move(e) { paint(pointToCell(e.clientX, e.clientY)); }
+    function up() {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      if (stroke.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+      if (stroke.refused) toast(blockRefusal(stroke.refused));
+    }
+    paint(cell);
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
   }
 
   function wireDivider(el, axis) {
@@ -2225,6 +2291,39 @@
     els.roomRacks.style.height = (H * px) + 'px';
   }
 
+  // F26: blocked tiles render as solid hatched fill, with a wall along every
+  // edge they share with real floor (on the blocked side, so the floor tile
+  // keeps its full width) and a small square where two such walls meet at a
+  // corner, so an L-shaped room reads as one continuous outline.
+  function blockedTilesHtml(W, H, px) {
+    var mask = deps.engine.blockedMask ? deps.engine.blockedMask(state, W, H) : null;
+    if (!mask) return '';
+    var t = 4;                                       // matches .hr-wall-* thickness
+    function open(x, y) { return x >= 0 && y >= 0 && x < W && y < H && !mask[y * W + x]; }
+    function box(cls, l, tp, w, h) {
+      return '<div class="' + cls + '" style="left:' + l + 'px;top:' + tp + 'px;width:' + w +
+             'px;height:' + h + 'px"></div>';
+    }
+    var html = '';
+    for (var y = 0; y < H; y++) {
+      for (var x = 0; x < W; x++) {
+        if (!mask[y * W + x]) continue;
+        var l = x * px, tp = y * px;
+        html += box('hr-blocked', l, tp, px, px);
+        if (open(x, y - 1)) html += box('hr-wall', l, tp, px, t);
+        if (open(x, y + 1)) html += box('hr-wall', l, tp + px - t, px, t);
+        if (open(x - 1, y)) html += box('hr-wall', l, tp, t, px);
+        if (open(x + 1, y)) html += box('hr-wall', l + px - t, tp, t, px);
+        // Corner squares where floor touches this tile only diagonally.
+        if (open(x - 1, y - 1) && !open(x - 1, y) && !open(x, y - 1)) html += box('hr-wall', l, tp, t, t);
+        if (open(x + 1, y - 1) && !open(x + 1, y) && !open(x, y - 1)) html += box('hr-wall', l + px - t, tp, t, t);
+        if (open(x - 1, y + 1) && !open(x - 1, y) && !open(x, y + 1)) html += box('hr-wall', l, tp + px - t, t, t);
+        if (open(x + 1, y + 1) && !open(x + 1, y) && !open(x, y + 1)) html += box('hr-wall', l + px - t, tp + px - t, t, t);
+      }
+    }
+    return html;
+  }
+
   // Draw four walls around the room edge, with a draggable architectural
   // door symbol cut into one of them. Wall strips themselves remain
   // decorative (pointer-events:none in CSS); the door SVG re-enables
@@ -2238,7 +2337,8 @@
     var r = px;                                     // door is 1 tile wide
     var slab = Math.max(2, Math.floor(r * 0.10));   // door-slab thickness
 
-    var html = '';
+    // F26: blocked (non-floor) tiles first, so the walls draw over them.
+    var html = blockedTilesHtml(W, H, px);
     // Wall segments: every wall split into two pieces around the opening,
     // unless the door is on a different wall (in which case the wall is
     // drawn whole).
@@ -3321,9 +3421,12 @@
   function renderArmed() {
     // Only the Racks layer's "+ Rack" prompt stays in the top toolbar;
     // every non-Rack layer's instructions move to the details pane.
-    var msg = (ui.armed === 'add-rack') ? 'Click a tile to place a rack…' : '';
+    var msg = (ui.armed === 'add-rack') ? 'Click a tile to place a rack…'
+            : (ui.armed === 'block-tiles') ? 'Click or drag across tiles to block or unblock them. Esc when done.'
+            : '';
     els.roomArmed.textContent = msg;
-    els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack' || ui.connTool === 'uplink');
+    els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack' || ui.armed === 'block-tiles' ||
+                                                   ui.connTool === 'uplink');
     // Header Layers badge: 4-state cycle, "Layer - <mode>". The default
     // (and the transient + Rack arm) is the Racks layer.
     var coolOn = ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
@@ -3359,6 +3462,10 @@
       upBtn.classList.toggle('hr-on', connOn && ui.connTool === 'uplink');
     }
     if (!connOn) ui.connTool = null;
+    // F26: the floor pane's Block Tiles button and note follow the tool, so
+    // + Rack, a layer switch or Esc that puts it down re-render that pane.
+    var blockBtn = els.rackElev && els.rackElev.querySelector('[data-floor-act="block-tool"]');
+    if (blockBtn && blockBtn.classList.contains('hr-on') !== (ui.armed === 'block-tiles')) renderRack();
     renderConnections();
     renderRack();         // the rack-elevation (lower-right) pane shows the layer's instructions
     renderHeadroomBars(); // UI12: show/hide the Network bar with the layer
@@ -3690,6 +3797,25 @@
     }
     var gen = st.generator || {};
     var du = st.dcUps || {};   // E17: room-level UPS
+    // F26: blocked (non-floor) tiles, for L-shaped and merged rooms.
+    var nBlocked = deps.room.blockedCount(st);
+    var blockOn = ui.armed === 'block-tiles';
+    var blockNote = blockOn
+      ? 'Click or drag across tiles in the room to block or unblock them. Press Esc or Block Tiles again when done.'
+      : nBlocked
+        ? nBlocked + ' tile' + (nBlocked === 1 ? '' : 's') + ' blocked. Floor area ' +
+          Math.round(deps.engine.roomAreaSqFt(st)).toLocaleString() + ' sq ft.'
+        : 'None. Block the tiles that are not floor to shape an L-shaped or merged room.';
+    var blockedHtml =
+      '<div class="hr-field hr-field-block hr-blocked-field"><b>Blocked Tiles</b>' +
+        '<span class="hr-edit-actions hr-blocked-actions">' +
+          '<button type="button" data-floor-act="block-tool" class="' + (blockOn ? 'hr-on' : '') +
+            '" aria-pressed="' + blockOn + '" title="Mark tiles that are not part of the room">Block Tiles</button>' +
+          '<button type="button" data-floor-act="clear-blocked"' + (nBlocked ? '' : ' disabled') +
+            ' title="Make every tile floor again">Clear Blocked Tiles</button>' +
+        '</span>' +
+        '<span class="hr-field-note hr-note-dim">' + esc(blockNote) + '</span>' +
+      '</div>';
     els.rackLabel.style.borderLeft = '';
     els.rackLabel.style.paddingLeft = '';
     els.rackLabel.textContent = 'Data Center Floor';
@@ -3700,6 +3826,7 @@
         '<label class="hr-field"><b>Width (tiles)</b><input type="number" min="2" max="80" data-edit-floor="widthTiles" value="' + st.widthTiles + '"></label>' +
         '<label class="hr-field"><b>Height (tiles)</b><input type="number" min="2" max="80" data-edit-floor="heightTiles" value="' + st.heightTiles + '"></label>' +
         '<label class="hr-field"><b>Tile size (ft)</b><input type="number" min="1" max="6" step="0.5" data-edit-floor="tileFeet" value="' + st.tileFeet + '"></label>' +
+        blockedHtml +
         '<label class="hr-field' + lockCls('coolingBtu') + '"><b>Cooling (BTU/hr)</b><input type="number" min="0" step="1000" data-edit-floor="coolingBtu" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '>' + lockTag('coolingBtu') + '</label>' +
         '<label class="hr-field' + lockCls('powerWatts') + '"><b>Power (kW)</b><input type="number" min="0" step="0.5" data-edit-floor="powerWatts" value="' + (st.powerWatts / 1000) + '"' + dis('powerWatts') + '>' + lockTag('powerWatts') + '</label>' +
         '<label class="hr-field"><b>Desired temp (°F)</b><input type="number" min="55" max="90" data-edit-floor="desiredTempF" value="' + ((st.desiredTempF != null) ? st.desiredTempF : 65) + '"></label>' +
@@ -3736,6 +3863,21 @@
         }
         deps.room.editRoom(state, patch);
         renderRoom(); renderRack(); renderDetails(); mutated();
+      });
+    });
+    // F26: Block Tiles arms the paint tool on the room view (a second click,
+    // or Esc, puts it down); Clear Blocked Tiles makes every tile floor.
+    els.rackElev.querySelectorAll('[data-floor-act]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (ui.viewOnly) return;
+        if (btn.dataset.floorAct === 'block-tool') {
+          ui.armed = (ui.armed === 'block-tiles') ? null : 'block-tiles';
+          ui.connTool = null; ui.placeEntry = null;
+          renderArmed(); renderPalette();         // renderArmed re-renders this pane (F26)
+        } else if (btn.dataset.floorAct === 'clear-blocked') {
+          var res = deps.room.clearBlocked(state);
+          if (res.ok && res.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+        }
       });
     });
   }
@@ -5713,9 +5855,10 @@
       }
     } else if (d.kind === 'door') {
       if (d.moved && d.target) {
-        deps.room.setDoor(state, d.target.wall, d.target.pos);
+        var dres = deps.room.setDoor(state, d.target.wall, d.target.pos);
         renderWalls();
-        mutated();
+        if (dres.ok) mutated();
+        else if (dres.reason === 'blocked') toast('A door has to open onto floor, not a blocked tile.');
       } else {
         renderWalls();                              // clear preview class
       }

@@ -151,7 +151,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   <li><code>evaluateAcceptance(room, catalog)</code> (UI5) → <code>{ rows:[{key,label,ok,detail}], metCount, total, passed }</code> or <code>null</code> when <code>state.scenario.acceptance</code> is absent. Drives the faculty grade-rubric checklist.</li>
   <li><code>connInfo(room, catalog)</code> (N4) - flows rack traffic up the directed uplink tree; per-rack/uplink load vs. capacity.</li>
   <li><code>getSourceCells(rack, W, H, catalog)</code> → heat sources (one per rack, on its exhaust tile); <code>getCoolSourceCells(room, W, H, sets)</code> → directional cooling deposits (E16): a <em>supply</em> diffuser cools its cold-aisle tile (bypass-penalized on the hot aisle, credited mostly to the served exhaust), a <em>return</em> drains the hot tile. <code>buildAisleSets</code>/<code>zoneFor</code> classify each tile hot/cold/neutral; <code>returnDrainBtu(entry)</code> is a return's nameplate removal.</li>
-  <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, W, H }</code>. Reflecting (insulating) wall boundary + per-wall heat trap. See <a href="#heat-algorithm">algorithm</a>.</li>
+  <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, W, H }</code>. Reflecting (insulating) wall boundary + per-wall heat trap; a blocked tile (F26) counts as wall and holds no heat. See <a href="#heat-algorithm">algorithm</a>.</li>
   <li><code>heatColor(t)</code> / <code>heatColorRGB(t)</code> - 9-stop HSL interpolation for the heat overlay (deep blue → cyan → green → yellow → orange → red).</li>
 </ul>
 
@@ -260,6 +260,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
     "cc"?: [...custom catalog...],
     "cs"?: [ { "k":"o|f", "g":[x,y], "cfm", "t", "co", "w", "rl"?:"r" } ],  // cool sources; rl:"r" = a return (E16), else a supply
     "du"?: { "kw", "rt", "co", "w" },          // E17: room-level UPS (omitted if none)
+    "bk"?: [x0, y0, x1, y1, ...],              // F26: blocked (non-floor) tiles, flattened (omitted if none)
     "gen"?: { "kw", "ts" },                    // E4: standby generator (omitted if none)
     "up"?: [...uplinks...], "ln"?: [...links...],
     "sc"?: { "id": "...", "locked": {...} }   // scenario metadata
