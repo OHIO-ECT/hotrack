@@ -350,8 +350,30 @@
     return { usd: usd, rentMo: rent };
   }
 
+  // W2: wall types. Interior walls (W1) and the four outer walls each have
+  // one. `costPerFt` is the build price per linear foot of wall, about 10 ft
+  // tall. The room's own outer drywall is already there, so it's free; any
+  // other outer type, and every interior wall, is priced. The heat field
+  // reads the last three:
+  //   pass  share of the air on the far side that mixes through (0 solid, 1 open)
+  //   leak  share of the heat against an OUTER wall that escapes the room
+  //   trap  how much the wall holds heat in the tiles beside it (1 = drywall)
+  var WALL_TYPES = {
+    drywall: { id: 'drywall', name: 'Drywall', costPerFt: 60,  pass: 0,   leak: 0,   trap: 1,
+               blurb: 'Stops air. The cheap default.' },
+    block:   { id: 'block',   name: 'Block',   costPerFt: 120, pass: 0,   leak: 0,   trap: 1,
+               blurb: 'Concrete block. Stops air like drywall, costs twice as much, and holds up to fire and forced entry.' },
+    glass:   { id: 'glass',   name: 'Glass',   costPerFt: 300, pass: 0.1, leak: 0.1, trap: 0.5,
+               blurb: 'Lets people see in. Stops air, but passes some heat through.' },
+    cage:    { id: 'cage',    name: 'Cage',    costPerFt: 50,  pass: 1,   leak: 0.5, trap: 0,
+               blurb: 'Wire mesh. Locks people out but lets air straight through.' }
+  };
+  var WALL_TYPE_IDS = ['drywall', 'block', 'glass', 'cage'];
+
   NS.data = {
     CATEGORIES: CATEGORIES,
+    WALL_TYPES: WALL_TYPES,
+    WALL_TYPE_IDS: WALL_TYPE_IDS,
     BUILTIN_CATALOG: BUILTIN_CATALOG,
     EXTENDED_CATALOG: EXTENDED_CATALOG,
     mergeCatalog: mergeCatalog,

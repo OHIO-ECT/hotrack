@@ -408,9 +408,17 @@
     for (var gx2 = 0; gx2 <= W; gx2++) pushFlatRect(fP,fN,fC, gx2-gt, 0, gx2+gt, H, gyy, GL);
     for (var gz2 = 0; gz2 <= H; gz2++) pushFlatRect(fP,fN,fC, 0, gz2-gt, W, gz2+gt, gyy, GL);
 
-    // walls with a door gap - each wall is its own mesh (fadeable per-side).
-    var door = (NS.room.effectiveDoor ? NS.room.effectiveDoor(st) : (st.door || { wall:'s', pos:Math.floor(W/2) }));
-    var wcol = [0.42,0.40,0.36];
+    // Walls: the four outer walls split around every door (W3) and built in
+    // their type (W2), plus the interior walls (W1). Each piece joins the
+    // side group it faces, so the 3D9 camera fade treats it like that outer
+    // wall; glass panes go in one translucent mesh drawn after the scene.
+    var RM = NS.room;
+    var doors = RM.perimeterDoors ? RM.perimeterDoors(st)
+              : [(RM.effectiveDoor ? RM.effectiveDoor(st) : (st.door || { wall:'s', pos:Math.floor(W/2) }))];
+    var wcol = [0.42,0.40,0.36], bcol = [0.30,0.28,0.26], mcol = [0.36,0.38,0.40], ccol = [0.50,0.50,0.47];
+    var grp = { n: { p: [], n: [], c: [] }, s: { p: [], n: [], c: [] },
+                e: { p: [], n: [], c: [] }, w: { p: [], n: [], c: [] } };
+    var gP = [], gN = [], gC = [], GLASS = [0.62, 0.80, 0.92];
     // F26: blocked (non-floor) tiles get a dark cap over the floor grid and a
     // wall along each edge they share with floor. Each of those walls joins
     // the perimeter wall that faces the same way (floor to its south = like
@@ -430,49 +438,103 @@
         }
       }
     }
-    function pushInner(side, p, n, c) {
-      inner[side].forEach(function (b) { pushBox(p,n,c, b[0],0,b[1], b[2],ceilH,b[3], wcol); });
+    // One straight, full-height wall piece from (x0, z0) to (x1, z1) on the
+    // floor plan, of wall type `t`, into side group `g`. `alongX` says which
+    // way it runs. Glass is a framed pane; a cage is posts, rails and wire.
+    function pushWallPiece(g, t, x0, z0, x1, z1, alongX) {
+      var G = grp[g];
+      if (t !== 'glass' && t !== 'cage') {
+        pushBox(G.p,G.n,G.c, x0,0,z0, x1,ceilH,z1, t === 'block' ? bcol : wcol);
+        return;
+      }
+      var len = alongX ? (x1 - x0) : (z1 - z0), fr = 0.05, fcol = (t === 'glass') ? mcol : ccol;
+      var steps = Math.max(1, Math.round(len)), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      for (var i = 0; i <= steps; i++) {                     // a post at each tile boundary
+        var a = (alongX ? x0 : z0) + len * i / steps;
+        if (alongX) pushBox(G.p,G.n,G.c, a - fr / 2,0,z0, a + fr / 2,ceilH,z1, fcol);
+        else        pushBox(G.p,G.n,G.c, x0,0,a - fr / 2, x1,ceilH,a + fr / 2, fcol);
+      }
+      var rails = (t === 'glass') ? [[0, 0.08], [ceilH - 0.06, ceilH]]
+                                  : [[0, 0.05], [1.1, 1.14], [ceilH - 0.05, ceilH]];
+      rails.forEach(function (rr) { pushBox(G.p,G.n,G.c, x0,rr[0],z0, x1,rr[1],z1, fcol); });
+      if (t === 'glass') {
+        if (alongX) pushBox(gP,gN,gC, x0,0.08,mz - 0.01, x1,ceilH - 0.06,mz + 0.01, GLASS);
+        else        pushBox(gP,gN,gC, mx - 0.01,0.08,z0, mx + 0.01,ceilH - 0.06,z1, GLASS);
+        return;
+      }
+      var nWire = Math.max(1, Math.round(len * 8)), ww = 0.008;   // wire every 1/8 tile
+      for (var k = 1; k < nWire; k++) {
+        var b = (alongX ? x0 : z0) + len * k / nWire;
+        if (alongX) pushBox(G.p,G.n,G.c, b - ww,0.05,mz - ww, b + ww,ceilH - 0.05,mz + ww, fcol);
+        else        pushBox(G.p,G.n,G.c, mx - ww,0.05,b - ww, mx + ww,ceilH - 0.05,b + ww, fcol);
+      }
     }
-    function wallX(z0, z1, isGapWall, side) {  // north/south walls run along X
-      var p = [], n = [], c = [];
-      if (isGapWall) {
-        var dp1 = door.pos;
-        if (dp1 > 0)   pushBox(p,n,c, 0,0,z0, dp1,ceilH,z1, wcol);
-        if (dp1+1 < W) pushBox(p,n,c, dp1+1,0,z0, W,ceilH,z1, wcol);
-      } else pushBox(p,n,c, 0,0,z0, W,ceilH,z1, wcol);
-      pushInner(side, p, n, c);
-      return meshArrays(p,n,c,1);
-    }
-    function wallZ(x0, x1, isGapWall, side) {  // east/west walls run along Z
-      var p = [], n = [], c = [];
-      if (isGapWall) {
-        var dp2 = door.pos;
-        if (dp2 > 0)   pushBox(p,n,c, x0,0,0, x1,ceilH,dp2, wcol);
-        if (dp2+1 < H) pushBox(p,n,c, x0,0,dp2+1, x1,ceilH,H, wcol);
-      } else pushBox(p,n,c, x0,0,0, x1,ceilH,H, wcol);
-      pushInner(side, p, n, c);
-      return meshArrays(p,n,c,1);
-    }
-    var walls = {
-      n: wallX(0, WALL_T, door.wall === 'n', 'n'),
-      s: wallX(H - WALL_T, H, door.wall === 's', 's'),
-      w: wallZ(0, WALL_T, door.wall === 'w', 'w'),
-      e: wallZ(W - WALL_T, W, door.wall === 'e', 'e')
-    };
+    // Outer walls, one run per stretch between doors.
+    ['n', 's', 'e', 'w'].forEach(function (side) {
+      var t = RM.perimeterType ? RM.perimeterType(st, side) : 'drywall';
+      var alongX = side === 'n' || side === 's', len = alongX ? W : H, gaps = {}, a0 = 0;
+      doors.forEach(function (d) { if (d.wall === side) gaps[d.pos] = true; });
+      for (var i = 0; i <= len; i++) {
+        if (i < len && !gaps[i]) continue;
+        if (i > a0) {
+          if (side === 'n')      pushWallPiece('n', t, a0, 0, i, WALL_T, true);
+          else if (side === 's') pushWallPiece('s', t, a0, H - WALL_T, i, H, true);
+          else if (side === 'w') pushWallPiece('w', t, 0, a0, WALL_T, i, false);
+          else                   pushWallPiece('e', t, W - WALL_T, a0, W, i, false);
+        }
+        a0 = i + 1;
+      }
+    });
+    // F26: the walls along blocked tiles, drywall, in their facing group.
+    ['n', 's', 'e', 'w'].forEach(function (side) {
+      var G = grp[side];
+      inner[side].forEach(function (b) { pushBox(G.p,G.n,G.c, b[0],0,b[1], b[2],ceilH,b[3], wcol); });
+    });
 
-    // door leaf swung 90 degrees into the room (hinged at one edge of the
-    // opening) + a dotted quarter-circle swing arc on the floor.
-    var dp = door.pos, dThk = 0.07, doorH = Math.min(ceilH - 0.15, 2.2), dcol = [0.667,0.541,0.0], dcfg;
-    if (door.wall === 'n')      { pushBox(P,N,C, dp,0,0,    dp+dThk,doorH,1, dcol); dcfg = { h:[dp,0],   a:[0,1],  b:[1,0] }; }
-    else if (door.wall === 's') { pushBox(P,N,C, dp,0,H-1,  dp+dThk,doorH,H, dcol); dcfg = { h:[dp,H],   a:[0,-1], b:[1,0] }; }
-    else if (door.wall === 'w') { pushBox(P,N,C, 0,0,dp,    1,doorH,dp+dThk, dcol); dcfg = { h:[0,dp],   a:[1,0],  b:[0,1] }; }
-    else                        { pushBox(P,N,C, W-1,0,dp,  W,doorH,dp+dThk, dcol); dcfg = { h:[W,dp],   a:[-1,0], b:[0,1] }; }
-    for (var sg = 0; sg <= 10; sg++) {
-      var aa = sg/10 * 1.5707963;
-      var adx = dcfg.a[0]*Math.cos(aa) + dcfg.b[0]*Math.sin(aa), adz = dcfg.a[1]*Math.cos(aa) + dcfg.b[1]*Math.sin(aa);
-      var axx = dcfg.h[0] + adx, azz = dcfg.h[1] + adz;
-      pushFlatRect(P,N,C, axx-0.035, azz-0.035, axx+0.035, azz+0.035, 0.005, dcol);
+    // Door leaf swung 90 degrees into the tile it opens onto (hinged at one
+    // edge of the opening) + a dotted quarter-circle swing arc on the floor.
+    // `side` is the wall seen from that tile, `pos` the tile along the wall
+    // and `line` the wall's grid line (0, W or H for the outer walls).
+    var dThk = 0.07, doorH = Math.min(ceilH - 0.15, 2.2), dcol = [0.667,0.541,0.0];
+    function pushDoor(side, pos, line) {
+      var dcfg;
+      if (side === 'n')      { pushBox(P,N,C, pos,0,line,      pos+dThk,doorH,line+1, dcol); dcfg = { h:[pos,line], a:[0,1],  b:[1,0] }; }
+      else if (side === 's') { pushBox(P,N,C, pos,0,line-1,    pos+dThk,doorH,line,   dcol); dcfg = { h:[pos,line], a:[0,-1], b:[1,0] }; }
+      else if (side === 'w') { pushBox(P,N,C, line,0,pos,      line+1,doorH,pos+dThk, dcol); dcfg = { h:[line,pos], a:[1,0],  b:[0,1] }; }
+      else                   { pushBox(P,N,C, line-1,0,pos,    line,doorH,pos+dThk,   dcol); dcfg = { h:[line,pos], a:[-1,0], b:[0,1] }; }
+      for (var sg = 0; sg <= 10; sg++) {
+        var aa = sg/10 * 1.5707963;
+        var adx = dcfg.a[0]*Math.cos(aa) + dcfg.b[0]*Math.sin(aa), adz = dcfg.a[1]*Math.cos(aa) + dcfg.b[1]*Math.sin(aa);
+        var axx = dcfg.h[0] + adx, azz = dcfg.h[1] + adz;
+        pushFlatRect(P,N,C, axx-0.035, azz-0.035, axx+0.035, azz+0.035, 0.005, dcol);
+      }
     }
+    doors.forEach(function (d) {
+      pushDoor(d.wall, d.pos, d.wall === 's' ? H : d.wall === 'e' ? W : 0);
+    });
+
+    // W1: interior walls, centered on their tile edge and long enough to
+    // meet at the corners. A door in one opens into the tile below ('h') or
+    // to the east ('v') of the edge, as in the 2D view.
+    var half = WALL_T / 2;
+    (st.walls || []).forEach(function (w) {
+      if (RM.edgeValid && !RM.edgeValid(st, w.o, w.x, w.y)) return;
+      var t = w.type || 'drywall';
+      if (w.o === 'h') {
+        if (w.door) { pushDoor('n', w.x, w.y); return; }
+        pushWallPiece(w.y < H / 2 ? 'n' : 's', t, w.x - half, w.y - half, w.x + 1 + half, w.y + half, true);
+      } else {
+        if (w.door) { pushDoor('w', w.y, w.x); return; }
+        pushWallPiece(w.x < W / 2 ? 'w' : 'e', t, w.x - half, w.y - half, w.x + half, w.y + 1 + half, false);
+      }
+    });
+    var walls = {
+      n: meshArrays(grp.n.p, grp.n.n, grp.n.c, 1),
+      s: meshArrays(grp.s.p, grp.s.n, grp.s.c, 1),
+      e: meshArrays(grp.e.p, grp.e.n, grp.e.c, 1),
+      w: meshArrays(grp.w.p, grp.w.n, grp.w.c, 1),
+      glass: meshArrays(gP, gN, gC, 0.35)        // W2: translucent panes
+    };
 
     // racks
     var racks = st.racks || [];
@@ -1069,7 +1131,8 @@
     floorMesh  = makeMesh(sb.floor);
     ceilMesh   = makeMesh(sb.ceil);
     wallMeshes = { n: makeMesh(sb.walls.n), s: makeMesh(sb.walls.s),
-                   e: makeMesh(sb.walls.e), w: makeMesh(sb.walls.w) };
+                   e: makeMesh(sb.walls.e), w: makeMesh(sb.walls.w),
+                   glass: makeMesh(sb.walls.glass) };   // W2: glass panes
     // 3D12: upload one textured face-mesh per art id + kick off its async
     // texture load (pops in over the procedural face when ready).
     for (var aid in artQuadData) {
@@ -1268,6 +1331,13 @@
         z0: gy + (hd[1] < 0 ? -0.5 : 0), z1: gy + 1 + (hd[1] > 0 ? 0.5 : 0)
       });
     }
+    // W1: interior walls are solid, except the edges that hold a door.
+    var hw = WALL_T / 2;
+    (st.walls || []).forEach(function (w) {
+      if (w.door) return;
+      if (w.o === 'h') out.push({ x0: w.x, x1: w.x + 1, z0: w.y - hw, z1: w.y + hw });
+      else             out.push({ x0: w.x - hw, x1: w.x + hw, z0: w.y, z1: w.y + 1 });
+    });
     // F26: blocked tiles are solid too, so walk mode stays on the floor.
     var W = st.widthTiles, H = st.heightTiles;
     var blk = (NS.engine && NS.engine.blockedMask) ? NS.engine.blockedMask(st, W, H) : null;
@@ -1442,6 +1512,13 @@
     if (fE) drawMesh(wallMeshes.e);
     if (fW) drawMesh(wallMeshes.w);
     setA(1);
+    // W2: glass panes last, translucent on their own, without writing depth
+    // so whatever sits behind them still draws through.
+    if (wallMeshes.glass && wallMeshes.glass.count) {
+      gl.depthMask(false);
+      drawMesh(wallMeshes.glass);
+      gl.depthMask(true);
+    }
   }
 
   function wireInput(canvas) {

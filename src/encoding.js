@@ -55,6 +55,74 @@
     return out;
   }
 
+  // W1/W2/W3: wall type ids as one-letter codes in the share code.
+  var WALL_CODE = { drywall: 'd', block: 'b', glass: 'g', cage: 'c' };
+  var WALL_FROM_CODE = { d: 'drywall', b: 'block', g: 'glass', c: 'cage' };
+
+  // Interior walls as runs: [o, x, y, len] with o 0 = 'h' (runs along x) and
+  // 1 = 'v' (runs along y), plus a fifth type code when it isn't drywall.
+  // Walls past the room's edges are dropped.
+  function stripWalls(state) {
+    var W = state.widthTiles, H = state.heightTiles;
+    var ws = (state.walls || []).filter(function (w) {
+      return w.o === 'h' ? (w.x >= 0 && w.x < W && w.y >= 1 && w.y <= H - 1)
+                         : (w.y >= 0 && w.y < H && w.x >= 1 && w.x <= W - 1);
+    });
+    var hs = ws.filter(function (w) { return w.o === 'h'; })
+               .sort(function (a, b) { return (a.y - b.y) || (a.x - b.x); });
+    var vs = ws.filter(function (w) { return w.o === 'v'; })
+               .sort(function (a, b) { return (a.x - b.x) || (a.y - b.y); });
+    var runs = [], doors = [];
+    function emit(list, o) {
+      var cur = null;
+      list.forEach(function (w) {
+        var t = w.type || 'drywall';
+        var along = o === 0 ? w.x : w.y, across = o === 0 ? w.y : w.x;
+        if (cur && cur.t === t && cur.across === across && cur.start + cur.len === along) {
+          cur.len++;
+        } else {
+          if (cur) runs.push(cur);
+          cur = { o: o, x: w.x, y: w.y, len: 1, t: t, across: across, start: along };
+        }
+        if (w.door) doors.push(o, w.x, w.y);
+      });
+      if (cur) runs.push(cur);
+    }
+    emit(hs, 0);
+    emit(vs, 1);
+    var wl = runs.map(function (r) {
+      var a = [r.o, r.x, r.y, r.len];
+      if (r.t !== 'drywall') a.push(WALL_CODE[r.t] || 'd');
+      return a;
+    });
+    return { wl: wl, wd: doors };
+  }
+
+  function rehydrateWalls(wl, wd) {
+    var out = [], byKey = {};
+    (wl || []).forEach(function (r) {
+      var o = r[0] === 1 ? 'v' : 'h', len = Math.max(1, r[3] | 0);
+      var type = WALL_FROM_CODE[r[4]] || 'drywall';
+      for (var i = 0; i < len; i++) {
+        var w = { o: o, x: (r[1] | 0) + (o === 'h' ? i : 0), y: (r[2] | 0) + (o === 'v' ? i : 0), type: type };
+        var key = w.o + w.x + ',' + w.y;
+        if (byKey[key]) continue;
+        byKey[key] = w;
+        out.push(w);
+      }
+    });
+    var d = wd || [];
+    for (var j = 0; j + 2 < d.length; j += 3) {
+      var hit = byKey[(d[j] === 1 ? 'v' : 'h') + (d[j + 1] | 0) + ',' + (d[j + 2] | 0)];
+      if (hit) hit.door = true;
+    }
+    // The order room.sortWalls keeps.
+    out.sort(function (a, b) {
+      return (a.o === b.o ? 0 : (a.o < b.o ? -1 : 1)) || (a.y - b.y) || (a.x - b.x);
+    });
+    return out;
+  }
+
   function stripState(state) {
     var out = { v: 1 };
     if (state.widthTiles  !== D.widthTiles)  out.W  = state.widthTiles;
@@ -154,6 +222,24 @@
         if (bx >= 0 && by >= 0 && bx < state.widthTiles && by < state.heightTiles) bk.push(bx, by);
       });
       if (bk.length) out.bk = bk;
+    }
+    // W1/W3: interior walls (runs) and the doors in them.
+    if (state.walls && state.walls.length) {
+      var sw = stripWalls(state);
+      if (sw.wl.length) out.wl = sw.wl;
+      if (sw.wd.length) out.wd = sw.wd;
+    }
+    // W2: outer wall types as four codes in n, s, e, w order, omitted when
+    // all four are drywall.
+    if (state.wallTypes) {
+      var wtc = ['n', 's', 'e', 'w'].map(function (k) {
+        return WALL_CODE[state.wallTypes[k]] || 'd';
+      }).join('');
+      if (wtc !== 'dddd') out.wt = wtc;
+    }
+    // W3: outer doors past the first, as [[wall, pos], ...].
+    if (state.extraDoors && state.extraDoors.length) {
+      out.xd = state.extraDoors.map(function (d) { return [d.wall, d.pos | 0]; });
     }
     // Door: encode only if user has moved it off the default
     // (south wall, centered on current width).
@@ -299,6 +385,12 @@
       dcUps: s.du ? { capKw: +s.du.kw || 0, runtimeMin: s.du.rt | 0, cost: s.du.co | 0, watts: s.du.w | 0 } : null,
       door: s.d ? { wall: s.d.w, pos: s.d.p | 0 } : null,
       blocked: rehydrateBlocked(s.bk),
+      walls: rehydrateWalls(s.wl, s.wd),
+      wallTypes: (s.wt && s.wt !== 'dddd') ? {
+        n: WALL_FROM_CODE[s.wt.charAt(0)] || 'drywall', s: WALL_FROM_CODE[s.wt.charAt(1)] || 'drywall',
+        e: WALL_FROM_CODE[s.wt.charAt(2)] || 'drywall', w: WALL_FROM_CODE[s.wt.charAt(3)] || 'drywall'
+      } : null,
+      extraDoors: s.xd ? s.xd.map(function (d) { return { wall: d[0], pos: d[1] | 0 }; }) : [],
       coolSources: s.cs ? s.cs.map(function (c) {
         var kind = c.k === 'f' ? 'floor' : 'overhead';
         var role = (c.rl === 'r') ? 'return' : 'supply';
@@ -433,6 +525,36 @@
       if (blockKey(re.blocked, re.widthTiles, re.heightTiles) !==
           blockKey(state.blocked, state.widthTiles, state.heightTiles)) {
         console.warn('[hotrack] selfCheck blocked tiles mismatch');
+        return false;
+      }
+      // W1/W3: the interior walls, their types and doors come back the same.
+      var wallKey = function (st) {
+        var W = st.widthTiles, H = st.heightTiles;
+        return (st.walls || []).filter(function (w) {
+          return w.o === 'h' ? (w.x >= 0 && w.x < W && w.y >= 1 && w.y <= H - 1)
+                             : (w.y >= 0 && w.y < H && w.x >= 1 && w.x <= W - 1);
+        }).map(function (w) {
+          return w.o + w.x + ',' + w.y + ':' + (w.type || 'drywall') + (w.door ? '+' : '');
+        }).sort().join(' ');
+      };
+      if (wallKey(re) !== wallKey(state)) {
+        console.warn('[hotrack] selfCheck walls mismatch');
+        return false;
+      }
+      // W2: outer wall types.
+      var typesKey = function (t) {
+        return ['n', 's', 'e', 'w'].map(function (k) { return (t && t[k]) || 'drywall'; }).join();
+      };
+      if (typesKey(re.wallTypes) !== typesKey(state.wallTypes)) {
+        console.warn('[hotrack] selfCheck wall types mismatch');
+        return false;
+      }
+      // W3: the extra outer doors.
+      var doorsKey = function (list) {
+        return (list || []).map(function (d) { return d.wall + (d.pos | 0); }).join();
+      };
+      if (doorsKey(re.extraDoors) !== doorsKey(state.extraDoors)) {
+        console.warn('[hotrack] selfCheck extra doors mismatch');
         return false;
       }
       // R5: every rack keeps its frame model, U count and price.

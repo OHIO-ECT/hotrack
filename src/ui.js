@@ -31,6 +31,7 @@
     findingFilters: {},  // A1: { code: true } means "hide this code in the Issues list"
     connTool: null,      // N1: 'uplink' when the + Uplink placement tool is armed
     placeEntry: null,    // catalog id of the cooling/uplink variant armed for stamping
+    wallType: 'drywall', // W2: the type the Draw Walls and Add Doors tools build
     viewOnly: false      // U1: faculty read-only viewer - palette hidden, drag/edit blocked
   };
 
@@ -184,9 +185,9 @@
     if (ui.drag) return false;                       // never yank state out from under an in-flight drag
     if (undoStack.length < 2) return false;          // only the seed left - nothing to undo
     redoStack.push(undoStack.pop());                 // current state becomes the redo target
-    var keepBlockTool = ui.armed === 'block-tiles';  // F26: undoing a stroke keeps the tool in hand
+    var keepTool = isFloorTool(ui.armed) ? ui.armed : null;  // F26/W1: undoing a stroke keeps the tool in hand
     applyState(snapshotOf(undoStack[undoStack.length - 1]));
-    if (keepBlockTool) { ui.armed = 'block-tiles'; renderArmed(); }
+    if (keepTool) { ui.armed = keepTool; renderArmed(); }
     refreshUndoButtons();
     toast('Undo');
     return true;
@@ -198,9 +199,9 @@
     if (!redoStack.length) return false;
     var target = redoStack.pop();
     undoStack.push(target);
-    var keepBlockTool = ui.armed === 'block-tiles';  // F26: as in undo()
+    var keepTool = isFloorTool(ui.armed) ? ui.armed : null;  // F26/W1: as in undo()
     applyState(snapshotOf(target));                  // clone so further mutations don't alias the stack
-    if (keepBlockTool) { ui.armed = 'block-tiles'; renderArmed(); }
+    if (keepTool) { ui.armed = keepTool; renderArmed(); }
     refreshUndoButtons();
     toast('Redo');
     return true;
@@ -421,6 +422,9 @@
       // F26: the Block Tiles tool (armed from the Data Center Floor pane)
       // takes every left-click: click or drag across tiles to block/unblock.
       if (ui.armed === 'block-tiles') { startBlockPaint(ev); return; }
+      // W1/W3: Draw Walls and Add Doors, armed from the same pane.
+      if (ui.armed === 'draw-walls') { startWallDraw(ev); return; }
+      if (ui.armed === 'add-doors')  { toggleDoorAt(ev); return; }
       var layer = currentLayer();
       // N7: the ISP demarc box is visible + draggable on every non-conn
       // layer. Left-click selects (Gbps + monthly cost edit in the right
@@ -447,7 +451,7 @@
       if (layer === 'rack') {
         var doorEl = ev.target.closest('[data-role="door"]');
         if (doorEl) {
-          startDoorDrag(ev);
+          startDoorDrag(ev, (doorEl.getAttribute('data-door-idx') | 0));
           return;
         }
         var rackEl = ev.target.closest('.hr-rack-tile');
@@ -490,7 +494,7 @@
             renderRack();
             mutated();
           } else {
-            toast(res.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.');
+            toast(rackFitMessage(res.reason));
           }
         }
       } else if (ui.armed === 'add-diffuser' || ui.armed === 'add-floor') {
@@ -699,7 +703,7 @@
         // add-floor, connections). Only the rack-placement sub-mode is
         // cancelled by Escape - never flip the user off a non-rack layer.
         if (ui.armed === 'add-rack') ui.armed = null;
-        if (ui.armed === 'block-tiles') ui.armed = null;   // F26: put the tool down
+        if (isFloorTool(ui.armed)) ui.armed = null;   // F26/W1/W3: put the tool down
         ui.placeEntry = null;   // drop any armed cooling/uplink stamp
         ui.connTool = null;     // disarm the uplink sub-tool (stay on the layer)
         renderArmed();
@@ -1097,7 +1101,7 @@
       if (b.dataset.ctx === 'add-rack-here') {
         var res = deps.room.addRack(state, [cell.x, cell.y], 'N');
         if (res.ok) { select({ kind: 'rack', rackId: res.rack.id }); renderRoom(); renderRack(); mutated(); }
-        else toast(res.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.');
+        else toast(rackFitMessage(res.reason));
       } else if (b.dataset.ctx === 'paste-here' && rackClipboard) {
         pasteRackAt(cell);                          // pasteRackAt calls mutated() (F11)
       } else if (b.dataset.ctx === 'block-tile' || b.dataset.ctx === 'unblock-tile') {
@@ -1196,7 +1200,7 @@
     // Check the whole footprint before pasting (the back tile too), so a
     // paste can't overlap a rack, cross a wall or land on a blocked tile.
     var fit = deps.room.footprintFits(state, [cell.x, cell.y], src.orientation || 'N');
-    if (!fit.ok) { toast(fit.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.'); return; }
+    if (!fit.ok) { toast(rackFitMessage(fit.reason)); return; }
     // R5 + F28: the copy keeps the frame model, its price and lease, the
     // buy/lease choice, color and description (the label re-numbers).
     var newRack = deps.room.createRack({
@@ -1723,18 +1727,31 @@
 
   function blockRefusal(reason) {
     if (reason === 'occupied') return 'Something sits on that tile. Move it first.';
-    if (reason === 'door')     return 'The door opens onto that tile. Move the door first.';
+    if (reason === 'door')     return 'A door opens onto that tile. Move the door first.';
     if (reason === 'view-only') return 'View-only: the build cannot be changed.';
+    return 'Out of bounds.';
+  }
+
+  // F26/W1/W3: the tools armed from the Data Center Floor pane. Each takes
+  // every left-click on the room until Esc or its button puts it down.
+  function isFloorTool(a) { return a === 'block-tiles' || a === 'draw-walls' || a === 'add-doors'; }
+
+  // Why a rack can't go where it was dropped.
+  function rackFitMessage(reason) {
+    if (reason === 'occupied') return 'A rack already sits here.';
+    if (reason === 'wall')     return "A rack can't straddle a wall.";
     return 'Out of bounds.';
   }
 
   // The Block Tiles tool: the first tile pressed decides the stroke (block an
   // open tile, unblock a blocked one) and every tile the pointer then drags
-  // across gets the same change. One undo step per stroke.
+  // across gets the same change. Shift+drag fills the rectangle between the
+  // first tile and the last instead (W1). One undo step per stroke.
   function startBlockPaint(ev) {
     var cell = pointToCell(ev.clientX, ev.clientY);
     if (!cell) return;
     ev.preventDefault();
+    if (ev.shiftKey) { startBlockRect(cell); return; }
     var stroke = { on: !deps.room.isBlocked(state, cell.x, cell.y), changed: 0, refused: null, last: null };
     function paint(c) {
       if (!c) return;
@@ -1757,6 +1774,184 @@
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
     document.addEventListener('pointercancel', up);
+  }
+
+  // W1: Shift+drag with Block Tiles fills a rectangle. The first tile still
+  // decides block or unblock; a dashed box previews the area.
+  function startBlockRect(cell) {
+    var on = !deps.room.isBlocked(state, cell.x, cell.y);
+    var end = cell, px = ui.cellPx;
+    var box = document.createElement('div');
+    box.className = 'hr-block-rect' + (on ? '' : ' hr-block-rect-clear');
+    els.roomWalls.appendChild(box);
+    function place() {
+      var x0 = Math.min(cell.x, end.x), y0 = Math.min(cell.y, end.y);
+      var x1 = Math.max(cell.x, end.x), y1 = Math.max(cell.y, end.y);
+      box.style.left = (x0 * px) + 'px'; box.style.top = (y0 * px) + 'px';
+      box.style.width = ((x1 - x0 + 1) * px) + 'px'; box.style.height = ((y1 - y0 + 1) * px) + 'px';
+    }
+    function move(e) {
+      var c = pointToCell(e.clientX, e.clientY);
+      if (c) { end = c; place(); }
+    }
+    function up() {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      if (box.parentNode) box.parentNode.removeChild(box);
+      var changed = 0, refused = null;
+      for (var y = Math.min(cell.y, end.y); y <= Math.max(cell.y, end.y); y++) {
+        for (var x = Math.min(cell.x, end.x); x <= Math.max(cell.x, end.x); x++) {
+          var res = deps.room.setBlocked(state, x, y, on);
+          if (res.ok && res.changed) changed++;
+          else if (!res.ok && !refused) refused = res.reason;
+        }
+      }
+      if (changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+      else renderWalls();
+      if (refused) toast(blockRefusal(refused) + (changed ? ' The other tiles changed.' : ''));
+    }
+    place();
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  }
+
+  // ── interior walls and doors (W1, W3) ────────────────────────────────
+
+  // A screen point in tile units, measured from the room's top-left corner.
+  function pointToTileUnits(clientX, clientY) {
+    var rect = els.room.getBoundingClientRect();
+    var px = ui.cellPx || 36;
+    return { fx: (clientX - rect.left) / px, fy: (clientY - rect.top) / px };
+  }
+
+  // The tile edge nearest a point: { o:'h'|'v', x, y } in room.walls terms,
+  // or, on the room's outline, { wall:'n'|'s'|'e'|'w', pos } as for doors.
+  // null when the point is well outside the room.
+  function nearestEdge(clientX, clientY) {
+    var W = state.widthTiles, H = state.heightTiles;
+    var t = pointToTileUnits(clientX, clientY), fx = t.fx, fy = t.fy;
+    if (fx < -0.5 || fy < -0.5 || fx > W + 0.5 || fy > H + 0.5) return null;
+    var gx = Math.round(fx), gy = Math.round(fy);
+    var cx = Math.max(0, Math.min(W - 1, Math.floor(fx)));
+    var cy = Math.max(0, Math.min(H - 1, Math.floor(fy)));
+    if (Math.abs(fy - gy) <= Math.abs(fx - gx)) {
+      if (gy <= 0) return { wall: 'n', pos: cx };
+      if (gy >= H) return { wall: 's', pos: cx };
+      return { o: 'h', x: cx, y: gy };
+    }
+    if (gx <= 0) return { wall: 'w', pos: cy };
+    if (gx >= W) return { wall: 'e', pos: cy };
+    return { o: 'v', x: gx, y: cy };
+  }
+
+  function wallRefusal(reason) {
+    if (reason === 'occupied')  return 'A rack sits across that edge. Move it first.';
+    if (reason === 'blocked')   return 'A door has to open onto floor on both sides.';
+    if (reason === 'duplicate') return 'There is already a door there.';
+    if (reason === 'last-door') return 'A room needs at least one outer door.';
+    if (reason === 'view-only') return 'View-only: the build cannot be changed.';
+    return 'That is past the room.';
+  }
+
+  // The edges along a straight run between two grid points, snapped to
+  // whichever axis the pointer moved further along.
+  function edgesAlong(g0, g1) {
+    var out = [];
+    if (Math.abs(g1.x - g0.x) >= Math.abs(g1.y - g0.y)) {
+      for (var x = Math.min(g0.x, g1.x); x < Math.max(g0.x, g1.x); x++) out.push({ o: 'h', x: x, y: g0.y });
+    } else {
+      for (var y = Math.min(g0.y, g1.y); y < Math.max(g0.y, g1.y); y++) out.push({ o: 'v', x: g0.x, y: y });
+    }
+    return out.filter(function (e) { return deps.room.edgeValid(state, e.o, e.x, e.y); });
+  }
+
+  // The Draw Walls tool. Dragging from a grid point draws a straight wall
+  // along the grid lines (the first edge decides build or take down, like
+  // Block Tiles); a click without a drag toggles the edge under the pointer,
+  // or changes its type when it holds a wall of another type.
+  function startWallDraw(ev) {
+    var t0 = pointToTileUnits(ev.clientX, ev.clientY);
+    var W = state.widthTiles, H = state.heightTiles;
+    if (t0.fx < -0.5 || t0.fy < -0.5 || t0.fx > W + 0.5 || t0.fy > H + 0.5) return;
+    ev.preventDefault();
+    var g0 = { x: Math.max(0, Math.min(W, Math.round(t0.fx))), y: Math.max(0, Math.min(H, Math.round(t0.fy))) };
+    var startX = ev.clientX, startY = ev.clientY, dragging = false, edges = [];
+    var type = ui.wallType || 'drywall';
+    function preview() {
+      renderWalls();
+      var px = ui.cellPx, th = 6, html = '';
+      edges.forEach(function (e) {
+        html += e.o === 'h'
+          ? '<div class="hr-iwall-preview" style="left:' + (e.x * px - th / 2) + 'px;top:' + (e.y * px - th / 2) +
+            'px;width:' + (px + th) + 'px;height:' + th + 'px"></div>'
+          : '<div class="hr-iwall-preview" style="left:' + (e.x * px - th / 2) + 'px;top:' + (e.y * px - th / 2) +
+            'px;width:' + th + 'px;height:' + (px + th) + 'px"></div>';
+      });
+      els.roomWalls.insertAdjacentHTML('beforeend', html);
+    }
+    function move(e) {
+      if (!dragging && Math.abs(e.clientX - startX) < 4 && Math.abs(e.clientY - startY) < 4) return;
+      dragging = true;
+      var t = pointToTileUnits(e.clientX, e.clientY);
+      var g1 = { x: Math.max(0, Math.min(W, Math.round(t.fx))), y: Math.max(0, Math.min(H, Math.round(t.fy))) };
+      edges = edgesAlong(g0, g1);
+      preview();
+    }
+    function up() {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      var changed = 0, refused = null, R = deps.room;
+      if (!dragging || !edges.length) {
+        var ed = nearestEdge(startX, startY);
+        if (!ed) { renderWalls(); return; }
+        if (ed.wall) { renderWalls(); toast('That is an outer wall. Set its type under Outer Walls.'); return; }
+        var cur = R.findWall(state, ed.o, ed.x, ed.y);
+        var res = (cur && cur.type === type) ? R.setWall(state, ed.o, ed.x, ed.y, false)
+                                             : R.setWall(state, ed.o, ed.x, ed.y, true, type);
+        if (res.ok && res.changed) changed++;
+        else if (!res.ok) refused = res.reason;
+      } else {
+        var first = R.findWall(state, edges[0].o, edges[0].x, edges[0].y);
+        var on = !(first && first.type === type);
+        edges.forEach(function (e2) {
+          var r2 = R.setWall(state, e2.o, e2.x, e2.y, on, type);
+          if (r2.ok && r2.changed) changed++;
+          else if (!r2.ok && !refused) refused = r2.reason;
+        });
+      }
+      if (changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+      else renderWalls();
+      if (refused) toast(wallRefusal(refused) + (changed ? ' The rest of the wall was drawn.' : ''));
+    }
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  }
+
+  // The Add Doors tool: a click on the room's outline adds an outer door
+  // there or removes the one already there; a click on an interior edge puts
+  // a door in it (building a wall of the Draw Walls type if it has none) or
+  // takes its door out.
+  function toggleDoorAt(ev) {
+    var ed = nearestEdge(ev.clientX, ev.clientY);
+    if (!ed) return;
+    ev.preventDefault();
+    var R = deps.room, res;
+    function done() { renderRoom(); renderRack(); renderDetails(); mutated(); }
+    if (ed.wall) {
+      var idx = R.perimeterDoorAt(state, ed.wall, ed.pos, -1);
+      res = idx >= 0 ? R.removePerimeterDoor(state, idx) : R.addPerimeterDoor(state, ed.wall, ed.pos);
+      if (res.ok) done();
+      else toast(wallRefusal(res.reason));
+      return;
+    }
+    var w = R.findWall(state, ed.o, ed.x, ed.y);
+    res = R.setWallDoor(state, ed.o, ed.x, ed.y, !(w && w.door), ui.wallType || 'drywall');
+    if (res.ok && res.changed) done();
+    else if (!res.ok) toast(wallRefusal(res.reason));
   }
 
   function wireDivider(el, axis) {
@@ -2381,108 +2576,103 @@
     return html;
   }
 
-  // Draw four walls around the room edge, with a draggable architectural
-  // door symbol cut into one of them. Wall strips themselves remain
-  // decorative (pointer-events:none in CSS); the door SVG re-enables
-  // pointer events so it can be picked up and dragged onto another wall.
-  function renderWalls() {
-    var W = state.widthTiles, H = state.heightTiles, px = ui.cellPx;
-    var door = deps.room.effectiveDoor(state);
-    var wall = door.wall;
-    var pos = deps.room.clampDoorPos(state, wall, door.pos);
-    var totalW = W * px, totalH = H * px;
-    var r = px;                                     // door is 1 tile wide
+  // One architectural door symbol: an r x r SVG with its hinge on the wall
+  // and the leaf swung 90 degrees into the tile it opens onto, plus a dashed
+  // swing arc. `side` is the wall the door sits in, seen from that tile.
+  function doorSvgHtml(side, left, top, r, cls, attrs) {
     var slab = Math.max(2, Math.floor(r * 0.10));   // door-slab thickness
-
-    // F26: blocked (non-floor) tiles first, so the walls draw over them.
-    var html = blockedTilesHtml(W, H, px);
-    // Wall segments: every wall split into two pieces around the opening,
-    // unless the door is on a different wall (in which case the wall is
-    // drawn whole).
-    function horizSegments(side, totalLen, openStart, openEnd, otherStyle) {
-      var styleSide = side === 'n' ? 'top:0' : 'bottom:0';
-      if (openStart > 0) {
-        html += '<div class="hr-wall hr-wall-' + side + '" style="left:0;' + styleSide +
-                ';width:' + openStart + 'px"></div>';
-      }
-      if (openEnd < totalLen) {
-        html += '<div class="hr-wall hr-wall-' + side + '" style="left:' + openEnd + 'px;' +
-                styleSide + ';width:' + (totalLen - openEnd) + 'px"></div>';
-      }
-    }
-    function vertSegments(side, totalLen, openStart, openEnd) {
-      var styleSide = side === 'w' ? 'left:0' : 'right:0';
-      if (openStart > 0) {
-        html += '<div class="hr-wall hr-wall-' + side + '" style="' + styleSide +
-                ';top:0;height:' + openStart + 'px"></div>';
-      }
-      if (openEnd < totalLen) {
-        html += '<div class="hr-wall hr-wall-' + side + '" style="' + styleSide +
-                ';top:' + openEnd + 'px;height:' + (totalLen - openEnd) + 'px"></div>';
-      }
-    }
-
-    if (wall === 'n') {
-      horizSegments('n', totalW, pos * px, (pos + 1) * px);
-    } else {
-      html += '<div class="hr-wall hr-wall-n" style="left:0;top:0;width:' + totalW + 'px"></div>';
-    }
-    if (wall === 's') {
-      horizSegments('s', totalW, pos * px, (pos + 1) * px);
-    } else {
-      html += '<div class="hr-wall hr-wall-s" style="left:0;bottom:0;width:' + totalW + 'px"></div>';
-    }
-    if (wall === 'e') {
-      vertSegments('e', totalH, pos * px, (pos + 1) * px);
-    } else {
-      html += '<div class="hr-wall hr-wall-e" style="right:0;top:0;height:' + totalH + 'px"></div>';
-    }
-    if (wall === 'w') {
-      vertSegments('w', totalH, pos * px, (pos + 1) * px);
-    } else {
-      html += '<div class="hr-wall hr-wall-w" style="left:0;top:0;height:' + totalH + 'px"></div>';
-    }
-
-    // Door SVG: r × r box, positioned with one edge ON the wall and the
-    // opening pointing INTO the room. Per-wall path geometry below; the
-    // visual is always "door open 90° inward + dashed swing arc".
-    var svgX, svgY, arcPath, slabRect, hingeCx, hingeCy;
     var hingeR = Math.max(1.5, slab * 0.8);
-    if (wall === 's') {
-      svgX = pos * px; svgY = totalH - r;
-      // Hinge at (0, r); slab up the left edge; arc (r,r) → (0,0) CW.
+    var arcPath, slabRect, hingeCx, hingeCy;
+    if (side === 's') {
+      // Hinge at (0, r); slab up the left edge; arc (r,r) -> (0,0) CW.
       arcPath  = 'M ' + r + ' ' + r + ' A ' + r + ' ' + r + ' 0 0 1 0 0';
       slabRect = 'x="0" y="0" width="' + slab + '" height="' + r + '"';
       hingeCx = slab / 2; hingeCy = r;
-    } else if (wall === 'n') {
-      svgX = pos * px; svgY = 0;
-      // Hinge at (0, 0); slab down the left edge; arc (0, r) → (r, 0) CW.
+    } else if (side === 'n') {
+      // Hinge at (0, 0); slab down the left edge; arc (0, r) -> (r, 0) CW.
       arcPath  = 'M 0 ' + r + ' A ' + r + ' ' + r + ' 0 0 1 ' + r + ' 0';
       slabRect = 'x="0" y="0" width="' + slab + '" height="' + r + '"';
       hingeCx = slab / 2; hingeCy = 0;
-    } else if (wall === 'w') {
-      svgX = 0; svgY = pos * px;
-      // Hinge at (0, 0); slab along the top edge; arc (r, 0) → (0, r) CW.
+    } else if (side === 'w') {
+      // Hinge at (0, 0); slab along the top edge; arc (r, 0) -> (0, r) CW.
       arcPath  = 'M ' + r + ' 0 A ' + r + ' ' + r + ' 0 0 1 0 ' + r;
       slabRect = 'x="0" y="0" width="' + r + '" height="' + slab + '"';
       hingeCx = 0; hingeCy = slab / 2;
-    } else {                                            // wall === 'e'
-      svgX = totalW - r; svgY = pos * px;
-      // Hinge at (r, 0); slab along the top edge; arc (0, 0) → (r, r) CW.
+    } else {                                            // side === 'e'
+      // Hinge at (r, 0); slab along the top edge; arc (0, 0) -> (r, r) CW.
       arcPath  = 'M 0 0 A ' + r + ' ' + r + ' 0 0 1 ' + r + ' ' + r;
       slabRect = 'x="0" y="0" width="' + r + '" height="' + slab + '"';
       hingeCx = r; hingeCy = slab / 2;
     }
-    html +=
-      '<svg class="hr-door-svg" data-role="door" tabindex="0" role="button" ' +
-      'title="Drag to move door to another wall" ' +
-      'style="left:' + svgX + 'px;top:' + svgY + 'px;width:' + r + 'px;height:' + r + 'px" ' +
+    return '<svg class="hr-door-svg' + (cls ? ' ' + cls : '') + '" ' + (attrs || '') +
+      ' style="left:' + left + 'px;top:' + top + 'px;width:' + r + 'px;height:' + r + 'px" ' +
       'viewBox="0 0 ' + r + ' ' + r + '">' +
         '<path d="' + arcPath + '" fill="none" stroke="currentColor" ' +
         'stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7"/>' +
         '<rect ' + slabRect + ' fill="currentColor"/>' +
         '<circle cx="' + hingeCx + '" cy="' + hingeCy + '" r="' + hingeR + '" fill="currentColor"/>' +
       '</svg>';
+  }
+
+  // Draw the four outer walls, each split around every door in it and
+  // styled by its type (W2), then the interior walls (W1) and every door
+  // (W3). Wall strips are decorative (pointer-events:none in CSS); an outer
+  // door's SVG re-enables pointer events so it can be dragged to another
+  // spot. Interior doors are toggled with the Add Doors tool instead.
+  function renderWalls() {
+    var W = state.widthTiles, H = state.heightTiles, px = ui.cellPx;
+    var R = deps.room;
+    var totalW = W * px, totalH = H * px;
+    var doors = R.perimeterDoors(state);
+
+    // F26: blocked (non-floor) tiles first, so the walls draw over them.
+    var html = blockedTilesHtml(W, H, px);
+    ['n', 's', 'e', 'w'].forEach(function (side) {
+      var horiz = side === 'n' || side === 's';
+      var len = horiz ? W : H;
+      var cls = 'hr-wall hr-wall-' + side + ' hr-wt-' + R.perimeterType(state, side);
+      var gaps = doors.filter(function (d) { return d.wall === side; })
+                      .map(function (d) { return d.pos; })
+                      .sort(function (a, b) { return a - b; });
+      function seg(a, b) {                          // tiles [a, b) of this wall
+        if (b <= a) return;
+        var st = horiz
+          ? (side === 'n' ? 'top:0' : 'bottom:0') + ';left:' + (a * px) + 'px;width:' + ((b - a) * px) + 'px'
+          : (side === 'w' ? 'left:0' : 'right:0') + ';top:' + (a * px) + 'px;height:' + ((b - a) * px) + 'px';
+        html += '<div class="' + cls + '" style="' + st + '"></div>';
+      }
+      var start = 0;
+      gaps.forEach(function (g) { seg(start, g); start = g + 1; });
+      seg(start, len);
+    });
+
+    // W1: interior walls, centered on their tile edge and long enough to
+    // meet at the corners. A wall with a door leaves its edge open for the
+    // door symbol.
+    var th = 4, innerDoors = '';
+    (state.walls || []).forEach(function (w) {
+      if (!R.edgeValid(state, w.o, w.x, w.y)) return;
+      if (w.door) {
+        // Opens into the tile below ('h') or to the right ('v') of the edge.
+        innerDoors += doorSvgHtml(w.o === 'h' ? 'n' : 'w', w.x * px, w.y * px, px, 'hr-door-inner',
+                                  'data-role="iwall-door" aria-hidden="true"');
+        return;
+      }
+      var box = w.o === 'h'
+        ? 'left:' + (w.x * px - th / 2) + 'px;top:' + (w.y * px - th / 2) + 'px;width:' + (px + th) + 'px;height:' + th + 'px'
+        : 'left:' + (w.x * px - th / 2) + 'px;top:' + (w.y * px - th / 2) + 'px;width:' + th + 'px;height:' + (px + th) + 'px';
+      html += '<div class="hr-iwall hr-iwall-' + w.o + ' hr-wt-' + (w.type || 'drywall') + '" style="' + box + '"></div>';
+    });
+    html += innerDoors;
+
+    // Outer doors: r x r, one edge ON the wall, the opening INTO the room.
+    doors.forEach(function (d, i) {
+      var left = (d.wall === 'e') ? totalW - px : (d.wall === 'w') ? 0 : d.pos * px;
+      var top  = (d.wall === 's') ? totalH - px : (d.wall === 'n') ? 0 : d.pos * px;
+      html += doorSvgHtml(d.wall, left, top, px, '',
+        'data-role="door" data-door-idx="' + i + '" tabindex="0" role="button" ' +
+        'title="Drag to move this door along the walls"');
+    });
     els.roomWalls.innerHTML = html;
   }
 
@@ -3349,23 +3539,30 @@
   function costToken(s, budget) {
     var equip = Math.round(s.equipCost || 0);
     var cool  = Math.round(s.coolCost  || 0);
+    var walls = Math.round(s.wallCost  || 0);   // W1/W2: interior and non-drywall outer walls
     var total = Math.round(s.cost || 0);
+    var split = cool > 0 || walls > 0;
     var breakdown = '';
-    if (cool > 0) {
+    if (split) {
       breakdown = '<span class="hr-cost-equip" title="Equipment cost">$' +
-                    equip.toLocaleString() + '</span>' +
-                  ' + ' +
-                  '<span class="hr-cost-cool" title="Cooling cost">$' +
-                    cool.toLocaleString() + '</span>';
+                    equip.toLocaleString() + '</span>';
+      if (cool > 0) {
+        breakdown += ' + <span class="hr-cost-cool" title="Cooling cost">$' +
+                       cool.toLocaleString() + '</span>';
+      }
+      if (walls > 0) {
+        breakdown += ' + <span class="hr-cost-walls" title="Wall cost">$' +
+                       walls.toLocaleString() + '</span>';
+      }
     }
     if (budget != null) {
       var over = total > budget;
       var chipCls = 'hr-budget-chip ' + (over ? 'hr-budget-over' : 'hr-budget-under');
       var chip = '<span class="' + chipCls + '">$' + total.toLocaleString() +
                  ' / $' + budget.toLocaleString() + '</span>';
-      return cool > 0 ? (chip + ' (' + breakdown + ')') : chip;
+      return split ? (chip + ' (' + breakdown + ')') : chip;
     }
-    return cool > 0 ? breakdown : ('$' + total.toLocaleString());
+    return split ? breakdown : ('$' + total.toLocaleString());
   }
 
   // Headroom bars (UI3). Power, Cooling, and (when locked by the
@@ -3481,10 +3678,12 @@
     var armedModel = (ui.armed === 'add-rack') ? armedRackModel() : null;
     var msg = armedModel ? 'Click tiles to place the ' + armedModel.name + '. Esc when done.'
             : (ui.armed === 'add-rack') ? 'Click a tile to place a rack.'
-            : (ui.armed === 'block-tiles') ? 'Click or drag across tiles to block or unblock them. Esc when done.'
+            : (ui.armed === 'block-tiles') ? 'Click or drag across tiles to block or unblock them. Shift+drag fills a rectangle. Esc when done.'
+            : (ui.armed === 'draw-walls') ? 'Drag along the grid lines to draw a wall. Click a wall to take it down. Esc when done.'
+            : (ui.armed === 'add-doors') ? 'Click a wall to add a door, or a door to remove it. Esc when done.'
             : '';
     els.roomArmed.textContent = msg;
-    els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack' || ui.armed === 'block-tiles' ||
+    els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack' || isFloorTool(ui.armed) ||
                                                    ui.connTool === 'uplink');
     // Header Layers badge: 4-state cycle, "Layer - <mode>". The default
     // (and the transient + Rack arm) is the Racks layer.
@@ -3523,8 +3722,10 @@
     if (!connOn) ui.connTool = null;
     // F26: the floor pane's Block Tiles button and note follow the tool, so
     // + Rack, a layer switch or Esc that puts it down re-render that pane.
-    var blockBtn = els.rackElev && els.rackElev.querySelector('[data-floor-act="block-tool"]');
-    if (blockBtn && blockBtn.classList.contains('hr-on') !== (ui.armed === 'block-tiles')) renderRack();
+    [['block-tool', 'block-tiles'], ['wall-tool', 'draw-walls'], ['door-tool', 'add-doors']].forEach(function (pr) {
+      var tb = els.rackElev && els.rackElev.querySelector('[data-floor-act="' + pr[0] + '"]');
+      if (tb && tb.classList.contains('hr-on') !== (ui.armed === pr[1])) renderRack();
+    });
     renderConnections();
     renderRack();         // the rack-elevation (lower-right) pane shows the layer's instructions
     renderHeadroomBars(); // UI12: show/hide the Network bar with the layer
@@ -3875,6 +4076,69 @@
         '</span>' +
         '<span class="hr-field-note hr-note-dim">' + esc(blockNote) + '</span>' +
       '</div>';
+    // W1/W2: interior walls, drawn along the grid lines, and their type.
+    var WT = (NS.data && NS.data.WALL_TYPES) || {};
+    var WTI = (NS.data && NS.data.WALL_TYPE_IDS) || ['drywall'];
+    function typeOptions(cur) {
+      return WTI.map(function (id) {
+        var t = WT[id] || { name: id, costPerFt: 0 };
+        return '<option value="' + id + '"' + (id === cur ? ' selected' : '') + '>' + esc(t.name) +
+               ' ($' + t.costPerFt + '/ft)</option>';
+      }).join('');
+    }
+    var nWalls = (st.walls || []).length;
+    var wallOn = ui.armed === 'draw-walls', doorOn = ui.armed === 'add-doors';
+    var wallFeet = deps.room.interiorWallFeet(st);
+    var wallCostNow = deps.engine.wallCost ? deps.engine.wallCost(st) : 0;
+    var curType = WT[ui.wallType] || WT.drywall || {};
+    var wallNote = wallOn
+      ? 'Drag along the grid lines in the room to draw a wall; click a wall to take it down. Press Esc or Draw Walls again when done.'
+      : nWalls
+        ? nWalls + ' wall section' + (nWalls === 1 ? '' : 's') + ', ' + wallFeet.toLocaleString() + ' ft. Walls cost $' +
+          wallCostNow.toLocaleString() + ' in all.'
+        : 'None. Draw walls to split the room or give it a shape that is not a rectangle.';
+    var wallsHtml =
+      '<div class="hr-field hr-field-block hr-walls-field"><b>Interior Walls</b>' +
+        '<span class="hr-edit-actions hr-blocked-actions">' +
+          '<button type="button" data-floor-act="wall-tool" class="' + (wallOn ? 'hr-on' : '') +
+            '" aria-pressed="' + wallOn + '" title="Draw walls along the grid lines">Draw Walls</button>' +
+          '<select data-floor-walltype title="The type of wall Draw Walls and Add Doors build">' +
+            typeOptions(ui.wallType || 'drywall') + '</select>' +
+          '<button type="button" data-floor-act="clear-walls"' + (nWalls ? '' : ' disabled') +
+            ' title="Take down every interior wall">Clear Interior Walls</button>' +
+        '</span>' +
+        '<span class="hr-field-note hr-note-dim">' + esc(curType.name || 'Drywall') + ': ' + esc(curType.blurb || '') + '</span>' +
+        '<span class="hr-field-note hr-note-dim">' + esc(wallNote) + '</span>' +
+      '</div>';
+    // W2: the four outer walls' types.
+    var sideNames = { n: 'North', s: 'South', e: 'East', w: 'West' };
+    var outerHtml =
+      '<div class="hr-field hr-field-block hr-outer-walls-field"><b>Outer Walls</b>' +
+        '<span class="hr-outer-walls">' +
+          ['n', 's', 'e', 'w'].map(function (sd) {
+            return '<label>' + sideNames[sd] + ' <select data-floor-perim="' + sd + '">' +
+                   typeOptions(deps.room.perimeterType(st, sd)) + '</select></label>';
+          }).join('') +
+        '</span>' +
+        '<span class="hr-field-note hr-note-dim">The room\'s own drywall is already built and free. Any other outer wall is priced along its length.</span>' +
+      '</div>';
+    // W3: doors on the outline and in interior walls.
+    var pDoors = deps.room.perimeterDoors(st);
+    var nInner = (st.walls || []).filter(function (w) { return w.door; }).length;
+    var doorList = pDoors.map(function (d) { return sideNames[d.wall] + ' ' + (d.pos + 1); }).join(', ');
+    var doorNote = doorOn
+      ? 'Click the outline or an interior wall to add a door; click a door to remove it. Press Esc or Add Doors again when done.'
+      : pDoors.length + ' outer door' + (pDoors.length === 1 ? '' : 's') + ' (' + doorList + ')' +
+        (nInner ? ', ' + nInner + ' interior door' + (nInner === 1 ? '' : 's') : '') +
+        '. Drag an outer door to move it.';
+    var doorsHtml =
+      '<div class="hr-field hr-field-block hr-doors-field"><b>Doors</b>' +
+        '<span class="hr-edit-actions hr-blocked-actions">' +
+          '<button type="button" data-floor-act="door-tool" class="' + (doorOn ? 'hr-on' : '') +
+            '" aria-pressed="' + doorOn + '" title="Add or remove doors in the outer and interior walls">Add Doors</button>' +
+        '</span>' +
+        '<span class="hr-field-note hr-note-dim">' + esc(doorNote) + '</span>' +
+      '</div>';
     els.rackLabel.style.borderLeft = '';
     els.rackLabel.style.paddingLeft = '';
     els.rackLabel.textContent = 'Data Center Floor';
@@ -3886,6 +4150,9 @@
         '<label class="hr-field"><b>Height (tiles)</b><input type="number" min="2" max="80" data-edit-floor="heightTiles" value="' + st.heightTiles + '"></label>' +
         '<label class="hr-field"><b>Tile size (ft)</b><input type="number" min="1" max="6" step="0.5" data-edit-floor="tileFeet" value="' + st.tileFeet + '"></label>' +
         blockedHtml +
+        wallsHtml +
+        outerHtml +
+        doorsHtml +
         '<label class="hr-field' + lockCls('coolingBtu') + '"><b>Cooling (BTU/hr)</b><input type="number" min="0" step="1000" data-edit-floor="coolingBtu" value="' + st.coolingBtu + '"' + dis('coolingBtu') + '>' + lockTag('coolingBtu') + '</label>' +
         '<label class="hr-field' + lockCls('powerWatts') + '"><b>Power (kW)</b><input type="number" min="0" step="0.5" data-edit-floor="powerWatts" value="' + (st.powerWatts / 1000) + '"' + dis('powerWatts') + '>' + lockTag('powerWatts') + '</label>' +
         '<label class="hr-field"><b>Desired temp (°F)</b><input type="number" min="55" max="90" data-edit-floor="desiredTempF" value="' + ((st.desiredTempF != null) ? st.desiredTempF : 65) + '"></label>' +
@@ -3929,14 +4196,32 @@
     els.rackElev.querySelectorAll('[data-floor-act]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         if (ui.viewOnly) return;
-        if (btn.dataset.floorAct === 'block-tool') {
-          ui.armed = (ui.armed === 'block-tiles') ? null : 'block-tiles';
+        var tools = { 'block-tool': 'block-tiles', 'wall-tool': 'draw-walls', 'door-tool': 'add-doors' };
+        var tool = tools[btn.dataset.floorAct];
+        if (tool) {
+          ui.armed = (ui.armed === tool) ? null : tool;
           ui.connTool = null; ui.placeEntry = null;
           renderArmed(); renderPalette();         // renderArmed re-renders this pane (F26)
         } else if (btn.dataset.floorAct === 'clear-blocked') {
           var res = deps.room.clearBlocked(state);
           if (res.ok && res.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+        } else if (btn.dataset.floorAct === 'clear-walls') {
+          var cw = deps.room.clearWalls(state);
+          if (cw.ok && cw.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
         }
+      });
+    });
+    // W2: the type Draw Walls builds, and the outer walls' types.
+    var wtSel = els.rackElev.querySelector('[data-floor-walltype]');
+    if (wtSel) wtSel.addEventListener('change', function () {
+      ui.wallType = wtSel.value;
+      renderRack();
+    });
+    els.rackElev.querySelectorAll('[data-floor-perim]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        if (ui.viewOnly) return;
+        var res = deps.room.setPerimeterType(state, sel.dataset.floorPerim, sel.value);
+        if (res.ok && res.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
       });
     });
   }
@@ -5596,10 +5881,11 @@
     return ids;
   }
 
-  function startDoorDrag(ev) {
+  function startDoorDrag(ev, doorIdx) {
     ev.preventDefault();
     ui.drag = {
       kind: 'door',
+      doorIdx: doorIdx | 0,                         // W3: 0 = the first door, then room.extraDoors
       ghost: null,                                  // door uses live preview, no ghost label
       startX: ev.clientX, startY: ev.clientY,
       moved: false,
@@ -5705,7 +5991,7 @@
       // Compute snap target and live-preview the door at that spot.
       var snap = pointToDoorSnap(ev.clientX, ev.clientY);
       ui.drag.target = snap;
-      previewDoor(snap);
+      previewDoor(snap, ui.drag.doorIdx);
     } else if (ui.drag.kind === 'coolSource') {
       // Snap to tile; preview by repositioning the symbol in whichever
       // layer (floor / overhead) currently hosts it.
@@ -5755,12 +6041,21 @@
 
   // Re-render walls with a hypothetical door position (no state mutation).
   // Used during door drag for live feedback.
-  function previewDoor(snap) {
-    var saved = state.door;
-    state.door = { wall: snap.wall, pos: snap.pos };
-    renderWalls();
-    state.door = saved;
-    var svg = els.roomWalls.querySelector('[data-role="door"]');
+  function previewDoor(snap, idx) {
+    idx = idx | 0;
+    var ex = state.extraDoors || [];
+    if (idx > 0 && ex[idx - 1]) {
+      var savedX = ex[idx - 1];
+      ex[idx - 1] = { wall: snap.wall, pos: snap.pos };
+      renderWalls();
+      ex[idx - 1] = savedX;
+    } else {
+      var saved = state.door;
+      state.door = { wall: snap.wall, pos: snap.pos };
+      renderWalls();
+      state.door = saved;
+    }
+    var svg = els.roomWalls.querySelector('[data-role="door"][data-door-idx="' + idx + '"]');
     if (svg) svg.classList.add('hr-door-preview');
   }
 
@@ -5798,7 +6093,7 @@
       // R5: drop a rack of this frame model on the tile under the cursor.
       var rres = deps.room.addRack(state, [cell.x, cell.y], 'N', e.id);
       if (rres.ok) { select({ kind: 'rack', rackId: rres.rack.id }); renderRoom(); renderRack(); mutated(); }
-      else toast(rres.reason === 'occupied' ? 'A rack already sits here.' : 'Out of bounds.');
+      else toast(rackFitMessage(rres.reason));
       return;
     }
     if (e.category === 'isp') {
@@ -5941,10 +6236,11 @@
       }
     } else if (d.kind === 'door') {
       if (d.moved && d.target) {
-        var dres = deps.room.setDoor(state, d.target.wall, d.target.pos);
+        var dres = deps.room.movePerimeterDoor(state, d.doorIdx | 0, d.target.wall, d.target.pos);
         renderWalls();
-        if (dres.ok) mutated();
+        if (dres.ok) { renderRack(); mutated(); }
         else if (dres.reason === 'blocked') toast('A door has to open onto floor, not a blocked tile.');
+        else if (dres.reason === 'duplicate') toast('There is already a door there.');
       } else {
         renderWalls();                              // clear preview class
       }
@@ -5959,10 +6255,12 @@
             if (mg.ok && mg.moved) { renderRoom(); mutated(); }
             else if (mg.reason === 'occupied') toast('Those racks would collide with others.');
             else if (mg.reason === 'out-of-bounds') toast('That move runs off the floor.');
+            else if (mg.reason === 'wall') toast(rackFitMessage('wall'));
           } else {
             var mr = deps.room.moveRack(state, d.rackId, [cell.x, cell.y]);
             if (mr.ok) { renderRoom(); mutated(); }
             else if (mr.reason === 'occupied') toast('That tile is taken.');
+            else if (mr.reason === 'wall') toast(rackFitMessage('wall'));
           }
         }
       } else if (d.groupIds) {

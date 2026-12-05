@@ -280,6 +280,10 @@ Room state:
   ],
   customCatalog: [],                  // rides inside the share code
   blocked: [ [x, y], ... ],           // F26: non-floor tiles (L-shaped rooms); share code "bk"
+  walls: [ { o: 'h'|'v', x, y, type, door? } ],   // W1: interior walls on tile edges; "wl" runs + "wd" doors
+  wallTypes: null | { n, s, e, w },   // W2: outer wall types (null = all drywall); share code "wt"
+  door: null | { wall, pos },         // the first outer door (null = south, centered); "d"
+  extraDoors: [ { wall, pos } ],      // W3: the other outer doors; share code "xd"
   scenario: null | { id, locked: {...} }
 }
 ```
@@ -287,6 +291,17 @@ Room state:
 Blocked tiles (F26) are walls, not floor: every placement path checks
 `room.placeable`, the heat field treats them as walls, and `roomAreaSqFt`
 leaves them out. Don't add a placement path that only checks `inBounds`.
+
+Interior walls (W1) sit on tile edges: `'h'` at (x, y) is between tiles
+(x, y-1) and (x, y), `'v'` between (x-1, y) and (x, y). A rack can't
+straddle one (`footprintFits` and `checkMoveRacks` say `'wall'`), and
+`setBlocked` refuses every tile a door opens onto (`room.isDoorTile`). The
+wall types (W2) live in `data.WALL_TYPES`; the engine reads their `pass`,
+`leak` and `trap` in `wallCoefficients`, and the default room (drywall
+outside, no interior walls) must give exactly the field it gave before
+walls had types. Before deploying an engine change, load the previous
+`engine.js` into a second namespace and compare `computeHeatField` on every
+scenario: the fields should match exactly.
 
 Share-code payload (pre-compression):
 
@@ -338,17 +353,18 @@ Edge (not Chrome). Filter by URL substring because Edge spawns a
 - Bundle unrequested cleanups into a fix. Add them to TODO.md in a separate category of Fixes
 
 - **Showing the TODO backlog** - when the user asks to "show todos" (or
-  any equivalent), answer with three numbered tables, in this order, the
-  same form as every other app's backlog (user 2026-11-03 and 2026-12-03;
-  adopted here 2026-12-05):
-  1. **Completed**: the last three to five rows that landed (Done and
-     Fixes, picked by date or commit, not table order), columns #, Code,
-     Task, Landed (date plus commit).
-  2. **To do**: every **Remaining** row as one table ranked S → L,
+  any equivalent), answer in three parts, in this order, the same form as
+  every other app's backlog (user 2026-11-03, 2026-12-03 and 2026-12-05):
+  1. **Completed**: a brief summary at the top, NO table ("Summarize
+     completed (briefly) at the top no table", 2026-12-05): a sentence or
+     two naming the last few rows that landed (Done and Fixes, picked by
+     date or commit, not table order), with their codes and commits.
+  2. **To do**: a numbered table of every **Remaining** row, ranked S → L,
      best-pick-first, columns #, Code, Task, Prereqs (the queued task codes
      it waits on, or "none"), Size (S, M, L or XL, matching the row's Tier;
      a size that differs means TODO.md gets updated).
-  3. **Suggestions**: columns #, Suggestion, Prereqs, Size, Why.
+  3. **Suggestions**: a numbered table, columns #, Suggestion, Prereqs,
+     Size, Why.
 
   Deferred rows are not options: a one-line count at most. Never show the
   whole Done or Fixes table.

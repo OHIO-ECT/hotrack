@@ -11,6 +11,9 @@
  *     customCatalog: [...],
  *     scenario: null | { id, locked:{...} },
  *     blocked: [ [x, y], ... ]      // F26: non-floor tiles inside the rectangle
+ *     walls: [ {o:'h'|'v', x, y, type, door?} ],   // W1: interior walls on tile edges
+ *     wallTypes: null | {n, s, e, w},              // W2: outer wall types (null = drywall)
+ *     extraDoors: [ {wall, pos} ]                  // W3: outer doors past the first
  *   }
  */
 (function (NS) {
@@ -77,7 +80,11 @@
       dcUps: opts.dcUps || null,            // E17: room-level UPS {capKw, runtimeMin, cost, watts} | null
       // F26: tiles inside the rectangle that are NOT floor ([[x, y], ...]),
       // so an L-shaped or merged room can be modelled. See setBlocked.
-      blocked: opts.blocked ? opts.blocked.map(function (t) { return [t[0] | 0, t[1] | 0]; }) : []
+      blocked: opts.blocked ? opts.blocked.map(function (t) { return [t[0] | 0, t[1] | 0]; }) : [],
+      // W1/W2/W3: interior walls, outer wall types and the extra outer doors.
+      walls: opts.walls ? opts.walls.map(normWall) : [],
+      wallTypes: opts.wallTypes ? normWallTypes(opts.wallTypes) : null,
+      extraDoors: opts.extraDoors ? opts.extraDoors.map(function (d) { return { wall: d.wall, pos: d.pos | 0 }; }) : []
     };
   }
 
@@ -120,6 +127,8 @@
     // F26: a door has to open onto floor, not onto a blocked tile.
     var dt = doorTile(room, wall, clamped);
     if (isBlocked(room, dt[0], dt[1])) return { ok: false, reason: 'blocked' };
+    // W3: two doors can't share one spot.
+    if (perimeterDoorAt(room, wall, clamped, 0) >= 0) return { ok: false, reason: 'duplicate' };
     var def = defaultDoor(room);
     if (wall === def.wall && clamped === def.pos) {
       room.door = null;                    // collapse back to default
@@ -272,9 +281,7 @@
     if (on) {
       if (has) return { ok: true, changed: false };
       if (tileInUse(room, x, y)) return { ok: false, reason: 'occupied' };
-      var door = effectiveDoor(room);
-      var dt = doorTile(room, door.wall, clampDoorPos(room, door.wall, door.pos));
-      if (dt[0] === x && dt[1] === y) return { ok: false, reason: 'door' };
+      if (isDoorTile(room, x, y)) return { ok: false, reason: 'door' };   // W3: any door
       room.blocked.push([x, y]);
       room.blocked.sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
     } else {
@@ -291,6 +298,248 @@
     return { ok: true, changed: had };
   }
 
+  // ── walls and doors (W1, W2, W3) ──────────────────────────────────────
+  //
+  // Interior walls run along the edges between tiles, so a room can be cut
+  // into smaller rooms or given a shape that isn't a rectangle. A wall is
+  // { o, x, y, type, door }:
+  //   o 'h'  the edge between tile (x, y-1) and tile (x, y), 1 <= y <= H-1
+  //   o 'v'  the edge between tile (x-1, y) and tile (x, y), 1 <= x <= W-1
+  // `type` is a wall type id (data.WALL_TYPE_IDS); `door` true puts a door
+  // in that edge. `room.wallTypes` is null (all drywall) or {n, s, e, w} for
+  // the four outer walls. `room.door` stays the first outer door (null =
+  // south, centered) and `room.extraDoors` holds the rest, so codes made
+  // before W3 load unchanged.
+
+  var DEFAULT_WALL_TYPE = 'drywall';
+  function wallTypeIds() {
+    return (NS.data && NS.data.WALL_TYPE_IDS) || ['drywall', 'block', 'glass', 'cage'];
+  }
+  function normWallType(t) {
+    return wallTypeIds().indexOf(t) >= 0 ? t : DEFAULT_WALL_TYPE;
+  }
+  function normWall(w) {
+    var out = { o: w.o === 'v' ? 'v' : 'h', x: w.x | 0, y: w.y | 0, type: normWallType(w.type) };
+    if (w.door) out.door = true;
+    return out;
+  }
+  function normWallTypes(t) {
+    var out = { n: normWallType(t.n), s: normWallType(t.s), e: normWallType(t.e), w: normWallType(t.w) };
+    var plain = true;
+    for (var k in out) if (out[k] !== DEFAULT_WALL_TYPE) plain = false;
+    return plain ? null : out;
+  }
+
+  function edgeValid(room, o, x, y) {
+    if (o === 'h') return x >= 0 && x < room.widthTiles && y >= 1 && y <= room.heightTiles - 1;
+    if (o === 'v') return y >= 0 && y < room.heightTiles && x >= 1 && x <= room.widthTiles - 1;
+    return false;
+  }
+  // The two tiles an edge separates.
+  function edgeTiles(o, x, y) {
+    return o === 'h' ? [[x, y - 1], [x, y]] : [[x - 1, y], [x, y]];
+  }
+  // The edge between two side-by-side tiles, or null when they don't touch.
+  function edgeBetween(ax, ay, bx, by) {
+    if (ay === by && Math.abs(ax - bx) === 1) return { o: 'v', x: Math.max(ax, bx), y: ay };
+    if (ax === bx && Math.abs(ay - by) === 1) return { o: 'h', x: ax, y: Math.max(ay, by) };
+    return null;
+  }
+  function findWall(room, o, x, y) {
+    var ws = room.walls;
+    if (!ws) return null;
+    for (var i = 0; i < ws.length; i++) {
+      if (ws[i].o === o && ws[i].x === x && ws[i].y === y) return ws[i];
+    }
+    return null;
+  }
+  // The interior wall between two side-by-side tiles, or null.
+  function wallBetween(room, ax, ay, bx, by) {
+    var e = edgeBetween(ax, ay, bx, by);
+    return e ? findWall(room, e.o, e.x, e.y) : null;
+  }
+  // Rows first, then columns, so equal rooms encode to the same share code.
+  function sortWalls(room) {
+    room.walls.sort(function (a, b) {
+      return (a.o === b.o ? 0 : (a.o < b.o ? -1 : 1)) || (a.y - b.y) || (a.x - b.x);
+    });
+  }
+  // A rack whose front and back tiles sit either side of the edge.
+  function rackAcrossEdge(room, o, x, y) {
+    var t = edgeTiles(o, x, y);
+    for (var i = 0; i < room.racks.length; i++) {
+      var f = rackFootprintTiles(room.racks[i]);
+      var same = function (a, b) { return a[0] === b[0] && a[1] === b[1]; };
+      if ((same(f[0], t[0]) && same(f[1], t[1])) || (same(f[0], t[1]) && same(f[1], t[0]))) {
+        return room.racks[i];
+      }
+    }
+    return null;
+  }
+
+  // Build (on = true) or take down one interior wall. Building over an
+  // existing wall changes its type. Refuses an edge a rack straddles
+  // ('occupied') and one past the room's edge ('out-of-bounds').
+  function setWall(room, o, x, y, on, type) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    x = x | 0; y = y | 0;
+    if (!edgeValid(room, o, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (!room.walls) room.walls = [];
+    var w = findWall(room, o, x, y);
+    if (on) {
+      var t = normWallType(type);
+      if (w) {
+        if (w.type === t) return { ok: true, changed: false };
+        w.type = t;
+        return { ok: true, changed: true };
+      }
+      if (rackAcrossEdge(room, o, x, y)) return { ok: false, reason: 'occupied' };
+      room.walls.push({ o: o, x: x, y: y, type: t });
+      sortWalls(room);
+      return { ok: true, changed: true };
+    }
+    if (!w) return { ok: true, changed: false };
+    room.walls = room.walls.filter(function (v) { return v !== w; });
+    return { ok: true, changed: true };
+  }
+
+  function clearWalls(room) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var had = !!(room.walls && room.walls.length);
+    room.walls = [];
+    return { ok: true, changed: had };
+  }
+
+  // Interior wall length in feet, for the parts list and the docs.
+  function interiorWallFeet(room) {
+    return (room.walls ? room.walls.length : 0) * (room.tileFeet || DEFAULTS.tileFeet);
+  }
+
+  // W2: the type of one outer wall ('n', 's', 'e' or 'w').
+  function perimeterType(room, side) {
+    return (room.wallTypes && room.wallTypes[side]) || DEFAULT_WALL_TYPE;
+  }
+  function setPerimeterType(room, side, type) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    if (['n', 's', 'e', 'w'].indexOf(side) < 0) return { ok: false };
+    var cur = room.wallTypes || { n: DEFAULT_WALL_TYPE, s: DEFAULT_WALL_TYPE,
+                                  e: DEFAULT_WALL_TYPE, w: DEFAULT_WALL_TYPE };
+    var next = { n: cur.n, s: cur.s, e: cur.e, w: cur.w };
+    next[side] = normWallType(type);
+    var before = perimeterType(room, side);
+    room.wallTypes = normWallTypes(next);
+    return { ok: true, changed: before !== next[side] };
+  }
+
+  // W3: a door in an interior wall. Turning one on builds a wall of `type`
+  // (drywall when omitted) if the edge has none. Both tiles have to be floor.
+  function setWallDoor(room, o, x, y, on, type) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    x = x | 0; y = y | 0;
+    if (!edgeValid(room, o, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    var w = findWall(room, o, x, y);
+    if (on) {
+      var t = edgeTiles(o, x, y);
+      if (isBlocked(room, t[0][0], t[0][1]) || isBlocked(room, t[1][0], t[1][1])) {
+        return { ok: false, reason: 'blocked' };
+      }
+      if (!w) {
+        var made = setWall(room, o, x, y, true, type);
+        if (!made.ok) return made;
+        w = findWall(room, o, x, y);
+      }
+      if (w.door) return { ok: true, changed: false };
+      w.door = true;
+      return { ok: true, changed: true };
+    }
+    if (!w || !w.door) return { ok: true, changed: false };
+    delete w.door;
+    return { ok: true, changed: true };
+  }
+
+  // W3: every outer door, the first (room.door) at index 0.
+  function perimeterDoors(room) {
+    var first = effectiveDoor(room);
+    var out = [{ wall: first.wall, pos: clampDoorPos(room, first.wall, first.pos) }];
+    var ex = room.extraDoors || [];
+    for (var i = 0; i < ex.length; i++) {
+      out.push({ wall: ex[i].wall, pos: clampDoorPos(room, ex[i].wall, ex[i].pos) });
+    }
+    return out;
+  }
+  // Index of the outer door at wall/pos, skipping index `except`, or -1.
+  function perimeterDoorAt(room, wall, pos, except) {
+    var ds = perimeterDoors(room);
+    for (var i = 0; i < ds.length; i++) {
+      if (i !== except && ds[i].wall === wall && ds[i].pos === pos) return i;
+    }
+    return -1;
+  }
+  function addPerimeterDoor(room, wall, pos) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
+    var p = clampDoorPos(room, wall, pos);
+    var dt = doorTile(room, wall, p);
+    if (isBlocked(room, dt[0], dt[1])) return { ok: false, reason: 'blocked' };
+    if (perimeterDoorAt(room, wall, p, -1) >= 0) return { ok: false, reason: 'duplicate' };
+    if (!room.extraDoors) room.extraDoors = [];
+    room.extraDoors.push({ wall: wall, pos: p });
+    return { ok: true, index: room.extraDoors.length };
+  }
+  // Move outer door `idx` (0 = the first door). Same rules as setDoor.
+  function movePerimeterDoor(room, idx, wall, pos) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    idx = idx | 0;
+    if (idx === 0) return setDoor(room, wall, pos);
+    var ex = room.extraDoors || [];
+    if (idx < 1 || idx > ex.length) return { ok: false };
+    if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
+    var p = clampDoorPos(room, wall, pos);
+    var dt = doorTile(room, wall, p);
+    if (isBlocked(room, dt[0], dt[1])) return { ok: false, reason: 'blocked' };
+    if (perimeterDoorAt(room, wall, p, idx) >= 0) return { ok: false, reason: 'duplicate' };
+    ex[idx - 1] = { wall: wall, pos: p };
+    return { ok: true };
+  }
+  // Remove outer door `idx`. The room keeps at least one: removing the first
+  // promotes the next one, and the last door can't go ('last-door').
+  function removePerimeterDoor(room, idx) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    idx = idx | 0;
+    var ex = room.extraDoors || [];
+    if (idx < 0 || idx > ex.length) return { ok: false };
+    if (!ex.length) return { ok: false, reason: 'last-door' };
+    if (idx === 0) {
+      var next = ex.shift();
+      var def = defaultDoor(room);
+      room.door = (next.wall === def.wall && next.pos === def.pos) ? null : { wall: next.wall, pos: next.pos };
+    } else {
+      ex.splice(idx - 1, 1);
+    }
+    room.extraDoors = ex;
+    return { ok: true };
+  }
+
+  // Every tile a door opens onto: the inside tile of each outer door and
+  // both tiles of each interior door. None of them can be blocked.
+  function doorTiles(room) {
+    var out = [];
+    var ds = perimeterDoors(room);
+    for (var i = 0; i < ds.length; i++) out.push(doorTile(room, ds[i].wall, ds[i].pos));
+    var ws = room.walls || [];
+    for (var k = 0; k < ws.length; k++) {
+      if (!ws[k].door) continue;
+      var t = edgeTiles(ws[k].o, ws[k].x, ws[k].y);
+      out.push(t[0], t[1]);
+    }
+    return out;
+  }
+  function isDoorTile(room, x, y) {
+    var ts = doorTiles(room);
+    for (var i = 0; i < ts.length; i++) if (ts[i][0] === x && ts[i][1] === y) return true;
+    return false;
+  }
+
   function footprintFits(room, gridCell, orientation, exceptRackId) {
     var d = hotDir(orientation);
     var tiles = [[gridCell[0] | 0, gridCell[1] | 0],
@@ -300,6 +549,8 @@
       if (!placeable(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
       if (cellOccupied(room, t[0], t[1], exceptRackId)) return { ok: false, reason: 'occupied' };
     }
+    // W1: a rack can't straddle an interior wall.
+    if (wallBetween(room, tiles[0][0], tiles[0][1], tiles[1][0], tiles[1][1])) return { ok: false, reason: 'wall' };
     return { ok: true };
   }
 
@@ -392,6 +643,8 @@
           }
         }
       }
+      // W1: a rack can't straddle an interior wall.
+      if (wallBetween(room, tiles[0][0], tiles[0][1], tiles[1][0], tiles[1][1])) return { ok: false, reason: 'wall' };
       targets.push({ r: r, cell: [nx, ny] });
     }
     return { ok: true, moved: !(dx === 0 && dy === 0), targets: targets };
@@ -1110,9 +1363,24 @@
     if (room.blocked && room.blocked.length) {
       room.blocked = room.blocked.filter(function (t) { return inBounds(room, t[0], t[1]); });
     }
+    // W1: forget interior walls a shrink left on or past the outer walls.
+    if (room.walls && room.walls.length) {
+      room.walls = room.walls.filter(function (w) { return edgeValid(room, w.o, w.x, w.y); });
+    }
     // Re-clamp the door so a resize doesn't leave it past the wall end.
     if (room.door) {
       room.door.pos = clampDoorPos(room, room.door.wall, room.door.pos);
+    }
+    // W3: re-clamp the extra doors too, dropping any that land on another.
+    if (room.extraDoors && room.extraDoors.length) {
+      var first = effectiveDoor(room), seen = {};
+      seen[first.wall + clampDoorPos(room, first.wall, first.pos)] = true;
+      room.extraDoors = room.extraDoors.filter(function (d) {
+        d.pos = clampDoorPos(room, d.wall, d.pos);
+        if (seen[d.wall + d.pos]) return false;
+        seen[d.wall + d.pos] = true;
+        return true;
+      });
     }
     return { ok: true };
   }
@@ -1180,6 +1448,26 @@
     clearBlocked: clearBlocked,
     tileInUse: tileInUse,
     doorTile: doorTile,
+    // W1/W2/W3: interior walls, wall types, doors
+    DEFAULT_WALL_TYPE: DEFAULT_WALL_TYPE,
+    edgeValid: edgeValid,
+    edgeTiles: edgeTiles,
+    edgeBetween: edgeBetween,
+    findWall: findWall,
+    wallBetween: wallBetween,
+    setWall: setWall,
+    clearWalls: clearWalls,
+    interiorWallFeet: interiorWallFeet,
+    perimeterType: perimeterType,
+    setPerimeterType: setPerimeterType,
+    setWallDoor: setWallDoor,
+    perimeterDoors: perimeterDoors,
+    perimeterDoorAt: perimeterDoorAt,
+    addPerimeterDoor: addPerimeterDoor,
+    movePerimeterDoor: movePerimeterDoor,
+    removePerimeterDoor: removePerimeterDoor,
+    doorTiles: doorTiles,
+    isDoorTile: isDoorTile,
     footprintFits: footprintFits,
     cellOccupied: cellOccupied,
     nextId: nextId,

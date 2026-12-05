@@ -720,6 +720,8 @@
         '<li>Drag a server onto an empty slot in the rack-elevation pane.</li>',
         '<li>Watch the readout at the top: racks, $ cost, watts vs. cap, BTU vs. cooling.</li>',
         '<li>Grab the door symbol and drop it on any wall to move the entrance.</li>',
+        '<li>With nothing selected, the Data Center Floor pane can draw interior walls, ',
+        'change what the walls are made of, and add more doors.</li>',
       '</ol>',
       '<h3>Saving + sharing</h3>',
       '<p><b>Generate URL/Load State</b> packages your build into a code or a link, ',

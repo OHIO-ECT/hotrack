@@ -151,7 +151,8 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   <li><code>evaluateAcceptance(room, catalog)</code> (UI5) → <code>{ rows:[{key,label,ok,detail}], metCount, total, passed }</code> or <code>null</code> when <code>state.scenario.acceptance</code> is absent. Drives the faculty grade-rubric checklist.</li>
   <li><code>connInfo(room, catalog)</code> (N4) - flows rack traffic up the directed uplink tree; per-rack/uplink load vs. capacity.</li>
   <li><code>getSourceCells(rack, W, H, catalog)</code> → heat sources (one per rack, on its exhaust tile); <code>getCoolSourceCells(room, W, H, sets)</code> → directional cooling deposits (E16): a <em>supply</em> diffuser cools its cold-aisle tile (bypass-penalized on the hot aisle, credited mostly to the served exhaust), a <em>return</em> drains the hot tile. <code>buildAisleSets</code>/<code>zoneFor</code> classify each tile hot/cold/neutral; <code>returnDrainBtu(entry)</code> is a return's nameplate removal.</li>
-  <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, W, H }</code>. Reflecting (insulating) wall boundary + per-wall heat trap; a blocked tile (F26) counts as wall and holds no heat. See <a href="#heat-algorithm">algorithm</a>.</li>
+  <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, W, H }</code>. Reflecting (insulating) wall boundary + per-wall heat trap; a blocked tile (F26) counts as wall and holds no heat. Interior walls (W1) and the wall types (W2) set how each side of each tile meets its neighbour through <code>wallCoefficients(room, W, H, blk)</code>; the default room gives exactly the field it gave before walls had types. See <a href="#heat-algorithm">algorithm</a>.</li>
+  <li><code>wallCost(room)</code> (W1/W2) - the build price of the walls: every interior wall by its type's <code>costPerFt</code> times <code>tileFeet</code>, plus each outer wall that isn't drywall along its floor tiles. <code>summarizeRoom</code> adds it to <code>cost</code> and reports it as <code>wallCost</code>, apart from <code>equipCost</code> and <code>coolCost</code>. The types live in <code>data.WALL_TYPES</code> (<code>costPerFt</code>, <code>pass</code>, <code>leak</code>, <code>trap</code>) and <code>data.WALL_TYPE_IDS</code>.</li>
   <li><code>heatColor(t)</code> / <code>heatColorRGB(t)</code> - 9-stop HSL interpolation for the heat overlay (deep blue → cyan → green → yellow → orange → red).</li>
 </ul>
 
@@ -166,7 +167,10 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   <li><code>removeDevice(room, rackId, uStart)</code> - refuses locked slots.</li>
   <li><code>setDeviceLocked(room, rackId, uStart, on?)</code> - toggles when <code>on</code> is null.</li>
   <li><code>addCustomCatalog(room, entry)</code> / <code>removeCustomCatalog(room, id)</code>.</li>
-  <li><code>editRoom(room, patch)</code> - also drops racks whose cells fall outside the new bounds.</li>
+  <li><code>editRoom(room, patch)</code> - also drops racks whose cells fall outside the new bounds, and interior walls on or past the new outer walls; it clamps the extra doors and drops any that land on another door.</li>
+  <li>Interior walls (W1): <code>room.walls</code> is <code>[{ o, x, y, type, door? }]</code>. <code>o:'h'</code> is the edge between tile (x, y-1) and (x, y); <code>o:'v'</code> the edge between (x-1, y) and (x, y). <code>edgeValid</code>, <code>edgeTiles</code>, <code>edgeBetween</code>, <code>findWall</code>, <code>wallBetween</code>; <code>setWall(room, o, x, y, on, type?)</code> refuses an edge a rack straddles (<code>'occupied'</code>) and one on the outline (<code>'out-of-bounds'</code>), and building over a wall changes its type; <code>clearWalls</code>, <code>interiorWallFeet</code>. <code>footprintFits</code> and <code>checkMoveRacks</code> refuse a rack across a wall with <code>'wall'</code>.</li>
+  <li>Wall types (W2): <code>perimeterType(room, side)</code> and <code>setPerimeterType(room, side, type)</code>; <code>room.wallTypes</code> is <code>null</code> while all four are drywall.</li>
+  <li>Doors (W3): <code>room.door</code> stays the first outer door (<code>null</code> = south, centered) and <code>room.extraDoors</code> holds the rest. <code>perimeterDoors</code> lists them all, first door at index 0; <code>addPerimeterDoor</code>, <code>movePerimeterDoor(room, idx, wall, pos)</code>, <code>removePerimeterDoor(room, idx)</code> (removing the first promotes the next; the last can't go, <code>'last-door'</code>), <code>perimeterDoorAt</code>. Two doors can't share a spot (<code>'duplicate'</code>). <code>setWallDoor(room, o, x, y, on, type?)</code> puts a door in an interior wall, building one if the edge has none. <code>doorTiles</code> / <code>isDoorTile</code>: <code>setBlocked</code> refuses every tile a door opens onto.</li>
   <li><code>slotsFree(rack, uStart, uHeight, exceptInstanceId?)</code> - collision check.</li>
   <li><code>findRack(room, rackId)</code>, <code>findSlot(rack, deviceId)</code>, <code>labelFor(room, rack)</code>.</li>
   <li><code>nextId(prefix)</code>, <code>resetIds()</code> - module-local id factory (<code>r1</code>, <code>r2</code>, <code>d1</code>, <code>d2</code>, …). IDs are not stable across imports; the share code re-uses them but they aren't an external handle.</li>
@@ -262,6 +266,12 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
     "cs"?: [ { "k":"o|f", "g":[x,y], "cfm", "t", "co", "w", "rl"?:"r" } ],  // cool sources; rl:"r" = a return (E16), else a supply
     "du"?: { "kw", "rt", "co", "w" },          // E17: room-level UPS (omitted if none)
     "bk"?: [x0, y0, x1, y1, ...],              // F26: blocked (non-floor) tiles, flattened (omitted if none)
+    "wl"?: [ [o, x, y, len, type?] ],          // W1: interior wall runs; o 0 = 'h' (runs along x), 1 = 'v' (along y);
+                                               //     type "b" | "g" | "c" (block, glass, cage), omitted for drywall
+    "wd"?: [o, x, y, ...],                     // W3: the walls holding a door, flattened
+    "wt"?: "dddd",                             // W2: outer wall types in n, s, e, w order (d b g c); omitted if all drywall
+    "d"?:  { "w", "p" },                       // the first door (omitted at the default, south center)
+    "xd"?: [ [wall, pos] ],                    // W3: the other outer doors
     "gen"?: { "kw", "ts" },                    // E4: standby generator (omitted if none)
     "up"?: [...uplinks...], "ln"?: [...links...],
     "sc"?: { "id": "...", "locked": {...} }   // scenario metadata
@@ -292,6 +302,7 @@ for iter in 0..11:
 return { field: F, max: max(F), W, H }</code></pre>
 <p><code>getSourceCells</code> deposits the rack's total BTU on the cell on its hot-side neighbour (orientation N → row above; S → row below; etc.); if the neighbour is off-grid, the source falls back onto the rack's own cell. The 12-iteration loop is a 5-point Laplacian smoothing with a small loss factor and a source replenishment, giving a gradient that blooms outward from each source.</p>
 <p>Rendering: <code>display[i] = F[i] / max</code> clamped to <code>[0,1]</code>, interpolated through HSL stops (blue → green → yellow → red) by <code>engine.heatColor</code>. The overlay paints to a canvas with <code>globalAlpha = 0.55</code> and <code>pointer-events: none</code> so clicks pass through to racks.</p>
+<p>Walls (F26, W1, W2): the pseudocode above is the default room. Each side of each tile actually takes one of four modes from <code>wallCoefficients</code>: open floor reads the neighbour; a solid side (outer drywall or block, a blocked tile, a drywall or block interior wall) reads the tile's own value; a glass interior wall mixes <code>pass</code> of the neighbour with the rest of the tile's own value; and a glass or cage outer wall keeps <code>1 - leak</code> of the tile's own value, so heat escapes the room. A cage interior wall (<code>pass</code> 1) is open floor. The loss factor is <code>0.92 + 0.02 * trap</code>, where <code>trap</code> sums each side's type <code>trap</code> (1 for drywall, block and a blocked tile; 0.5 glass; 0 cage), which is the old per-wall count when every wall is drywall.</p>
 <p>Adaptive cost guard: rooms with <code>W*H &gt; 4000</code> drop iteration count to 6 and log a console note. The default 9 × 8 = 72-cell room is well under the threshold.</p>
 
 <h2 id="theme-architecture">Theme architecture</h2>

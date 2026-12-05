@@ -900,6 +900,7 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-disabled {
 }
 .hr-cost-equip { color: var(--hr-accent); font-weight: 600; }
 .hr-cost-cool  { color: #3aa6e3; font-weight: 600; }
+.hr-cost-walls { color: #a0785a; font-weight: 600; }   /* W1/W2: wall cost */
 /* E9: recurring electricity opex token (marigold), distinct from the
    capex equipment/cooling colors above. */
 .hr-power-cost { color: var(--hr-marigold, #aa8a00); font-weight: 600; }
@@ -1379,6 +1380,65 @@ html[data-theme="dark"] .hr-wall { background: #4a4640; }
 .hr-wall-e { width: 4px; }
 .hr-wall-w { width: 4px; }
 
+/* W1: interior walls, centered on the tile edge between two tiles. They
+   look like the outer walls unless their type (W2) says otherwise. */
+.hr-iwall {
+  position: absolute;
+  background: var(--hr-putnam, #756e65);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.35);
+}
+html[data-theme="dark"] .hr-iwall { background: #4a4640; }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .hr-iwall { background: #4a4640; }
+}
+/* W2: wall types, on outer (.hr-wall) and interior (.hr-iwall) walls alike.
+   Block shows its joints, glass is see-through blue, a cage is dashed mesh. */
+.hr-wall-n.hr-wt-block, .hr-wall-s.hr-wt-block, .hr-iwall-h.hr-wt-block {
+  background: repeating-linear-gradient(90deg, #4b453e 0 9px, #9a9286 9px 10px);
+}
+.hr-wall-e.hr-wt-block, .hr-wall-w.hr-wt-block, .hr-iwall-v.hr-wt-block {
+  background: repeating-linear-gradient(180deg, #4b453e 0 9px, #9a9286 9px 10px);
+}
+.hr-wt-glass {
+  background: rgba(110, 175, 220, 0.85) !important;
+  box-shadow: inset 0 0 0 1px rgba(30, 90, 140, 0.7);
+}
+.hr-wt-cage { box-shadow: none; }
+.hr-wall-n.hr-wt-cage, .hr-wall-s.hr-wt-cage, .hr-iwall-h.hr-wt-cage {
+  background: repeating-linear-gradient(90deg, #756e65 0 3px, transparent 3px 6px) !important;
+}
+.hr-wall-e.hr-wt-cage, .hr-wall-w.hr-wt-cage, .hr-iwall-v.hr-wt-cage {
+  background: repeating-linear-gradient(180deg, #756e65 0 3px, transparent 3px 6px) !important;
+}
+html[data-theme="dark"] .hr-wall-n.hr-wt-cage, html[data-theme="dark"] .hr-wall-s.hr-wt-cage,
+html[data-theme="dark"] .hr-iwall-h.hr-wt-cage {
+  background: repeating-linear-gradient(90deg, #a0988c 0 3px, transparent 3px 6px) !important;
+}
+html[data-theme="dark"] .hr-wall-e.hr-wt-cage, html[data-theme="dark"] .hr-wall-w.hr-wt-cage,
+html[data-theme="dark"] .hr-iwall-v.hr-wt-cage {
+  background: repeating-linear-gradient(180deg, #a0988c 0 3px, transparent 3px 6px) !important;
+}
+/* W1: the wall a Draw Walls drag will build, and the Shift+drag box of
+   Block Tiles. */
+.hr-iwall-preview {
+  position: absolute;
+  background: var(--hr-accent, #3aa6e3);
+  opacity: 0.7;
+  border-radius: 2px;
+}
+.hr-block-rect {
+  position: absolute;
+  border: 2px dashed var(--hr-putnam, #756e65);
+  background: rgba(117, 110, 101, 0.25);
+  box-sizing: border-box;
+}
+.hr-block-rect.hr-block-rect-clear { background: rgba(58, 166, 227, 0.15); border-color: var(--hr-accent, #3aa6e3); }
+/* W2: the four outer wall type pickers in the Data Center Floor pane. */
+.hr-outer-walls { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.hr-outer-walls label { display: inline-flex; align-items: center; gap: 4px; }
+/* The type pickers keep their natural width instead of filling the row. */
+.hr-walls-field .hr-edit-actions select, .hr-outer-walls select { flex: 0 0 auto; width: auto; }
+
 /* F26: blocked tiles - inside the room's rectangle but not floor (the
    missing corner of an L-shaped or merged room). Solid, hatched in the
    wall color so they read as building, and opaque enough to hide the heat
@@ -1418,6 +1478,8 @@ html[data-theme="dark"] .hr-blocked {
 .hr-door-svg:active { cursor: grabbing; }
 .hr-door-svg:hover, .hr-door-svg:focus { filter: drop-shadow(0 0 3px var(--hr-marigold, #aa8a00)); outline: none; }
 .hr-door-svg.hr-door-preview { opacity: 0.55; filter: drop-shadow(0 0 4px var(--hr-accent)); }
+/* W3: a door in an interior wall isn't dragged; Add Doors toggles it. */
+.hr-door-svg.hr-door-inner { pointer-events: none; cursor: default; }
 .hr-heat { z-index: 1; pointer-events: none; }
 .hr-room-grid {
   z-index: 2;

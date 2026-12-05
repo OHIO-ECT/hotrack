@@ -151,7 +151,8 @@
       watts += room.dcUps.watts || 0;
     }
     var equipCost = cost;             // racks/devices/uplinks, before cooling
-    cost  += coolCost;
+    var wallsCost = wallCost(room);   // W1/W2: interior walls + non-drywall outer walls
+    cost  += coolCost + wallsCost;
     watts += coolWatts;
     var isp = ispUsage(room, catalog);
     var cc  = coolingCapacity(room);
@@ -165,7 +166,7 @@
       resilience: powerResilience(room, catalog),   // E4: power-cut posture (generator / UPS-only / off)
       bwUpBps: bwUp, bwDownBps: bwDn,
       vmCapacity: vm, gpuCount: gpu, storageTB: storage,
-      cost: cost, equipCost: equipCost, coolCost: coolCost,
+      cost: cost, equipCost: equipCost, coolCost: coolCost, wallCost: wallsCost,
       coolWatts: coolWatts,
       deviceCount: devices,
       rackCount: room.racks.length,
@@ -883,6 +884,109 @@
     return open * tf * tf;
   }
 
+  // W1/W2: what the walls cost to build. Every interior wall is priced by its
+  // type; an outer wall is priced only when it isn't drywall (the room's own
+  // drywall is already there), and only along floor tiles, not blocked ones.
+  function wallTypeOf(id) {
+    var T = (data && data.WALL_TYPES) || null;
+    if (!T) return null;
+    return T[id] || T.drywall;
+  }
+  function wallCost(room) {
+    var T = (data && data.WALL_TYPES) || null;
+    if (!T) return 0;
+    var tf = room.tileFeet || 2, total = 0;
+    var ws = room.walls || [];
+    for (var i = 0; i < ws.length; i++) total += wallTypeOf(ws[i].type).costPerFt * tf;
+    var wt = room.wallTypes;
+    if (wt) {
+      var W = room.widthTiles | 0, H = room.heightTiles | 0;
+      var mask = blockedMask(room, W, H);
+      var sides = ['n', 's', 'e', 'w'];
+      for (var k = 0; k < sides.length; k++) {
+        var side = sides[k], t = wt[side];
+        if (!t || t === 'drywall') continue;
+        var span = (side === 'n' || side === 's') ? W : H, tiles = 0;
+        for (var j = 0; j < span; j++) {
+          var x = side === 'w' ? 0 : side === 'e' ? W - 1 : j;
+          var y = side === 'n' ? 0 : side === 's' ? H - 1 : j;
+          if (!mask || !mask[y * W + x]) tiles++;
+        }
+        total += wallTypeOf(t).costPerFt * tiles * tf;
+      }
+    }
+    return Math.round(total);
+  }
+
+  // W1/W2: how each side of each tile meets the heat field. Per tile, sides
+  // in the order N, S, W, E:
+  //   mode 0  open floor: the neighbor's value
+  //   mode 1  solid: reflects the tile's own value (outer drywall or block, a
+  //           blocked tile, a solid interior wall)
+  //   mode 2  partial interior wall: k * neighbor + (1 - k) * self (glass)
+  //   mode 3  leaky outer wall: k * self, the rest escapes the room
+  // and a per-tile trap sum (1 for each drywall side) for the wall trap. The
+  // default room (drywall outside, no interior walls) gives exactly the
+  // field the engine gave before walls had types.
+  function wallCoefficients(room, W, H, blk) {
+    var N = W * H;
+    var mode = new Uint8Array(N * 4), k = new Float64Array(N * 4), trap = new Float64Array(N);
+    var drywall = wallTypeOf('drywall') || { pass: 0, leak: 0, trap: 1 };
+    var wt = room.wallTypes || null;
+    var outer = {};
+    ['n', 's', 'w', 'e'].forEach(function (sd) {
+      outer[sd] = (wt && wt[sd] && wallTypeOf(wt[sd])) || drywall;
+    });
+    // Interior walls by edge: 'h' between (x, y-1) and (x, y); 'v' between (x-1, y) and (x, y).
+    var hW = null, vW = null;
+    var ws = room.walls || [];
+    for (var i = 0; i < ws.length; i++) {
+      var w = ws[i], x = w.x | 0, y = w.y | 0;
+      if (w.o === 'h' && x >= 0 && x < W && y >= 1 && y < H) {
+        if (!hW) hW = {};
+        hW[y * W + x] = wallTypeOf(w.type) || drywall;
+      } else if (w.o === 'v' && y >= 0 && y < H && x >= 1 && x < W) {
+        if (!vW) vW = {};
+        vW[y * W + x] = wallTypeOf(w.type) || drywall;
+      }
+    }
+    function setSide(b, T, isOuter) {
+      if (isOuter) {
+        if (T.leak > 0) { mode[b] = 3; k[b] = 1 - T.leak; } else mode[b] = 1;
+      } else if (T.pass >= 1) {
+        mode[b] = 0;
+      } else if (T.pass > 0) {
+        mode[b] = 2; k[b] = T.pass;
+      } else {
+        mode[b] = 1;
+      }
+      return T.trap;
+    }
+    for (var yy = 0; yy < H; yy++) {
+      for (var xx = 0; xx < W; xx++) {
+        var p = yy * W + xx, b4 = p * 4, t = 0;
+        // North
+        if (yy === 0) t += setSide(b4, outer.n, true);
+        else if (blk && blk[p - W]) { mode[b4] = 1; t += 1; }
+        else if (hW && hW[p]) t += setSide(b4, hW[p], false);
+        // South
+        if (yy === H - 1) t += setSide(b4 + 1, outer.s, true);
+        else if (blk && blk[p + W]) { mode[b4 + 1] = 1; t += 1; }
+        else if (hW && hW[p + W]) t += setSide(b4 + 1, hW[p + W], false);
+        // West
+        if (xx === 0) t += setSide(b4 + 2, outer.w, true);
+        else if (blk && blk[p - 1]) { mode[b4 + 2] = 1; t += 1; }
+        else if (vW && vW[p]) t += setSide(b4 + 2, vW[p], false);
+        // East
+        if (xx === W - 1) t += setSide(b4 + 3, outer.e, true);
+        else if (blk && blk[p + 1]) { mode[b4 + 3] = 1; t += 1; }
+        else if (vW && vW[p + 1]) t += setSide(b4 + 3, vW[p + 1], false);
+        trap[p] = t;
+      }
+    }
+    return { mode: mode, k: k, trap: trap };
+  }
+
   function baseCoolCost(room) {
     var desired = (room.desiredTempF != null) ? room.desiredTempF : 65;
     var dT = Math.max(0, COOL_AMBIENT_F - desired);
@@ -1300,6 +1404,10 @@
     //      corners" into a visible teaching signal. WALL_TRAP is the per-wall
     //      retention bonus (capped below 1 so the field still converges).
     var WALL_TRAP = 0.02;
+    // W1/W2: interior walls and wall types change what each side of a tile
+    // sees. See wallCoefficients.
+    var wc = wallCoefficients(room, W, H, blk);
+    var wMode = wc.mode, wK = wc.k, wTrap = wc.trap;
 
     // E21: ADVECTION - heat drifts toward the return vents (their suction
     // biases airflow), not just isotropic diffusion. Build a per-tile drift
@@ -1352,17 +1460,18 @@
           if (blk && blk[p]) { Fp[p] = 0; continue; }   // F26: a blocked tile holds no heat
           var c = F[p];
           // A blocked neighbor counts as wall (F26): reflecting + wall trap,
-          // exactly like the room's own perimeter.
-          var atW = (x === 0)     || !!(blk && blk[p - 1]);
-          var atE = (x === W - 1) || !!(blk && blk[p + 1]);
-          var atN = (y === 0)     || !!(blk && blk[p - W]);
-          var atS = (y === H - 1) || !!(blk && blk[p + W]);
-          var n = atN ? c : F[p - W];           // reflecting: missing neighbor = self
-          var s = atS ? c : F[p + W];
-          var w = atW ? c : F[p - 1];
-          var e = atE ? c : F[p + 1];
-          var walls = (atW ? 1 : 0) + (atE ? 1 : 0) + (atN ? 1 : 0) + (atS ? 1 : 0);
-          var cellLoss = loss + walls * WALL_TRAP;   // edge 0.94, corner 0.96 (vs 0.92 interior)
+          // exactly like the room's own perimeter. W1/W2: interior walls and
+          // the wall types set each side's mode (see wallCoefficients).
+          var b4 = p * 4, m;
+          m = wMode[b4];                        // reflecting: missing neighbor = self
+          var n = m === 0 ? F[p - W] : m === 1 ? c : m === 2 ? wK[b4] * F[p - W] + (1 - wK[b4]) * c : wK[b4] * c;
+          m = wMode[b4 + 1];
+          var s = m === 0 ? F[p + W] : m === 1 ? c : m === 2 ? wK[b4 + 1] * F[p + W] + (1 - wK[b4 + 1]) * c : wK[b4 + 1] * c;
+          m = wMode[b4 + 2];
+          var w = m === 0 ? F[p - 1] : m === 1 ? c : m === 2 ? wK[b4 + 2] * F[p - 1] + (1 - wK[b4 + 2]) * c : wK[b4 + 2] * c;
+          m = wMode[b4 + 3];
+          var e = m === 0 ? F[p + 1] : m === 1 ? c : m === 2 ? wK[b4 + 3] * F[p + 1] + (1 - wK[b4 + 3]) * c : wK[b4 + 3] * c;
+          var cellLoss = loss + wTrap[p] * WALL_TRAP;   // edge 0.94, corner 0.96 (vs 0.92 interior)
           // Drift-biased weights: a return to the EAST (gx>0) means heat flows
           // east, so p draws MORE from its WEST (upwind) neighbor and less from
           // the EAST (downwind) one. Symmetric so the five weights sum to 1.
@@ -1484,7 +1593,9 @@
     pue: pue,                          // E15: Power Usage Effectiveness (cooling overhead)
     evaluateAcceptance: evaluateAcceptance,   // UI5: faculty grade rubric (live pass/fail)
     roomAreaSqFt: roomAreaSqFt,
-    blockedMask: blockedMask,          // F26: per-tile mask of the blocked (non-floor) tiles
+    blockedMask: blockedMask,
+    wallCost: wallCost,                // W1/W2: build price of the walls
+    wallCoefficients: wallCoefficients,          // F26: per-tile mask of the blocked (non-floor) tiles
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,
     HEAT_REF: HEAT_REF,
