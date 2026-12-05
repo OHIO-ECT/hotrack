@@ -338,19 +338,25 @@ Edge (not Chrome). Filter by URL substring because Edge spawns a
 - Bundle unrequested cleanups into a fix. Add them to TODO.md in a separate category of Fixes
 
 - **Showing the TODO backlog** - when the user asks to "show todos" (or
-  any equivalent), show **Deferred**, then **Remaining**, and nothing else:
-  do NOT show **Fixes** or **Done** (user 2026-10-24: "When showing TODOs,
-  don't show Done, or Fixes. Show Deferred before Remaining"). Render
-  **Remaining** as **one unified table ranked S → L** (not split into
-  per-tier tables), columns ID, Feature, PreReq, Tier (PreReq sits between
-  Feature and Tier and lists the still-queued task IDs that must ship
-  first; `-` when none), best-pick-first across tiers (S rows first, then
-  M, then L). Fixes and Done still live in `TODO.md`; they're only left
-  out of the display.
+  any equivalent), answer with three numbered tables, in this order, the
+  same form as every other app's backlog (user 2026-11-03 and 2026-12-03;
+  adopted here 2026-12-05):
+  1. **Completed**: the last three to five rows that landed (Done and
+     Fixes, picked by date or commit, not table order), columns #, Code,
+     Task, Landed (date plus commit).
+  2. **To do**: every **Remaining** row as one table ranked S → L,
+     best-pick-first, columns #, Code, Task, Prereqs (the queued task codes
+     it waits on, or "none"), Size (S, M, L or XL, matching the row's Tier;
+     a size that differs means TODO.md gets updated).
+  3. **Suggestions**: columns #, Suggestion, Prereqs, Size, Why.
 
-  **Superseded rule (history, 2026-06-03):** "when asking for todo show all
-  todos" - Remaining, Deferred, Fixes, then a compact Done. Reversed
-  2026-10-24.
+  Deferred rows are not options: a one-line count at most. Never show the
+  whole Done or Fixes table.
+
+  **Superseded rules (history):** 2026-06-03 "when asking for todo show all
+  todos" (Remaining, Deferred, Fixes, then a compact Done); 2026-10-24
+  "Show Deferred before Remaining" and nothing else. Both replaced
+  2026-12-05.
 
 ## Reference docs
 
