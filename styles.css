@@ -1198,6 +1198,8 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-disabled {
    dimmed/inert in the lower pane; the cool-source edit form rendered
    there must stay live + full-opacity. */
 .hr-cool-mode .hr-rack-tile { pointer-events: none; }
+.hr-cool-mode .hr-inrow,
+.hr-conn-mode .hr-inrow { pointer-events: none; }
 .hr-cool-mode .hr-door-svg  { pointer-events: none; }
 .hr-cool-mode .hr-rack-elev .hr-rack-strip { pointer-events: none; opacity: 0.55; }
 
@@ -1532,6 +1534,24 @@ html[data-theme="dark"] .hr-blocked {
   50%      { box-shadow: 0 0 0 2px rgba(255,255,255,0.9), 0 0 18px 8px var(--hr-rack-sel); }
 }
 .hr-rack-err { border-color: var(--hr-rack-err); background: #6b1f1c; }
+/* E22: an in-row cooler stands in the row like a narrow rack, in a cool
+   blue so it reads as cooling gear, with the racks' cold and hot strips. */
+.hr-inrow {
+  position: absolute;
+  box-sizing: border-box;
+  background: #1f5f7a;
+  border: 2px solid #8cc8e0;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  user-select: none;
+  color: #fff;
+  overflow: visible;
+}
+.hr-inrow:active { cursor: grabbing; }
+.hr-inrow .hr-rack-label-overlay { font-size: 0.6rem; letter-spacing: 0; }
 /* Multi-rack rubber-band selection rectangle (drawn over the racks). */
 .hr-marquee {
   position: absolute;

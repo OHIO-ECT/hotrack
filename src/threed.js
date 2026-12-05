@@ -258,10 +258,11 @@
   // corners; the rasterizer interpolates between them, so a grid of these
   // reads as a smooth gradient instead of flat blocks. Corner order:
   // c0=(x,z) c1=(x+1,z) c2=(x+1,z+1) c3=(x,z+1).
-  function pushHeatQuad(P, N, C, x, z, y, c0, c1, c2, c3) {
+  function pushHeatQuad(P, N, C, x, z, y, c0, c1, c2, c3, sz) {
+    var d = sz || 1;                                   // CFG2: a 1 ft tile is half a unit
     function v(px, pz, c) { P.push(px, y, pz); N.push(0,1,0); C.push(c[0],c[1],c[2]); }
-    v(x,z,c0); v(x+1,z,c1); v(x+1,z+1,c2);
-    v(x,z,c0); v(x+1,z+1,c2); v(x,z+1,c3);
+    v(x,z,c0); v(x+d,z,c1); v(x+d,z+d,c2);
+    v(x,z,c0); v(x+d,z+d,c2); v(x,z+d,c3);
   }
 
   // A flat horizontal rectangle (normal up) at height y - used for floor
@@ -372,6 +373,67 @@
     switch (o) { case 'S': return [0,1]; case 'E': return [1,0]; case 'W': return [-1,0]; default: return [0,-1]; }
   }
 
+  // E22: an in-row cooler's box in world units (2 ft each): one tile wide
+  // (`ts` units: 1 on the 2 ft grid, 0.5 on the 1 ft grid) and 3 ft (1.5
+  // units) deep like a rack, from the front edge of its front row back
+  // toward its hot side. `c` is the real state's cooler, gridCell in tiles.
+  function inrowBox(c, ts) {
+    var h = hotDir(c.orientation), gx = c.gridCell[0], gz = c.gridCell[1], D = 1.5;
+    var x0, x1, z0, z1;
+    if (h[0] === 0) {
+      x0 = gx * ts; x1 = (gx + 1) * ts;
+      if (h[1] < 0) { z1 = (gz + 1) * ts; z0 = z1 - D; } else { z0 = gz * ts; z1 = z0 + D; }
+    } else {
+      z0 = gz * ts; z1 = (gz + 1) * ts;
+      if (h[0] < 0) { x1 = (gx + 1) * ts; x0 = x1 - D; } else { x0 = gx * ts; x1 = x0 + D; }
+    }
+    return { x0: x0, x1: x1, z0: z0, z1: z1 };
+  }
+  // The real state's in-row coolers (worldState keeps them in `_src`).
+  function inrowCoolers(st) {
+    return ((st._src || st).coolSources || []).filter(function (c) { return c.kind === 'inrow'; });
+  }
+
+  // CFG2: the scene is built in 2 ft units (one unit per 2 ft square, the
+  // unit every height and size here is tuned in). On the 1 ft grid this gives
+  // a copy of the state laid out in those units: the room is W/2 by H/2, and
+  // each rack, cooling tile, ISP box and door sits on its 2 ft square
+  // (half-unit positions where it sits on an odd foot). Walls keep their
+  // 1 ft edges, half a unit long (`_ts`), blocked tiles and the heat field
+  // are read from the real state (`_src`), and the doors are converted here
+  // (`_doors`) since room.perimeterDoors snaps a position to a whole tile.
+  // On the 2 ft grid it returns the state itself, so nothing changes.
+  function worldState(st) {
+    if (!st || st.tileFeet !== 1 || !NS.room) return st;
+    var RM = NS.room, ts = 0.5;
+    function copy(o) { var c = {}; for (var key in o) if (Object.prototype.hasOwnProperty.call(o, key)) c[key] = o[key]; return c; }
+    var w = copy(st);
+    w._src = st; w._ts = ts; w.tileFeet = 2;
+    w.widthTiles = st.widthTiles * ts; w.heightTiles = st.heightTiles * ts;
+    w.racks = (st.racks || []).map(function (r) {
+      var h = hotDir(r.orientation), c = copy(r);   // gridCell is the front row: step back to the square's corner
+      c.gridCell = [(r.gridCell[0] - (h[0] < 0 ? 1 : 0)) * ts, (r.gridCell[1] - (h[1] < 0 ? 1 : 0)) * ts];
+      return c;
+    });
+    function onSquare(o) { var c = copy(o); c.gridCell = [o.gridCell[0] * ts, o.gridCell[1] * ts]; return c; }
+    w.coolSources = (st.coolSources || []).map(onSquare);
+    w.uplinks = (st.uplinks || []).map(onSquare);
+    w._doors = RM.perimeterDoors(st).map(function (d) { return { wall: d.wall, pos: d.pos * ts, flip: d.flip }; });
+    w.door = w._doors[0] || null; w.extraDoors = w._doors.slice(1);
+    // A door's other edges are part of its opening, not wall.
+    w.walls = (st.walls || []).filter(function (wl) {
+      return RM.edgeValid(st, wl.o, wl.x, wl.y) && (wl.door || !RM.wallDoorOwner(st, wl.o, wl.x, wl.y));
+    }).map(function (wl) { var c = copy(wl); c.x = wl.x * ts; c.y = wl.y * ts; return c; });
+    return w;
+  }
+  // CFG2: the blocked-tile mask of the real state, its size, and the world
+  // size of one of its tiles.
+  function blockedGrid(st) {
+    var src = st._src || st, W = src.widthTiles, H = src.heightTiles;
+    return { W: W, H: H, ts: st._ts || 1,
+             blk: (NS.engine && NS.engine.blockedMask) ? NS.engine.blockedMask(src, W, H) : null };
+  }
+
   // Ceiling sits above the tallest rack so the room encloses the racks and
   // overhead diffusers hang from a real ceiling height (not buried in the
   // racks). 48U rack = 2.4 tall -> ceiling ~3.0.
@@ -405,15 +467,16 @@
     var fP = [], fN = [], fC = [];
     pushBox(fP,fN,fC, 0,-0.06,0, W,0,H, [0.10, 0.12, 0.13]);
     var GL = [0.22, 0.26, 0.29], gt = 0.012, gyy = 0.003;
-    for (var gx2 = 0; gx2 <= W; gx2++) pushFlatRect(fP,fN,fC, gx2-gt, 0, gx2+gt, H, gyy, GL);
-    for (var gz2 = 0; gz2 <= H; gz2++) pushFlatRect(fP,fN,fC, 0, gz2-gt, W, gz2+gt, gyy, GL);
+    var bg = blockedGrid(st), TS = bg.ts;            // CFG2: a line on every tile (1 ft or 2 ft)
+    for (var gx2 = 0; gx2 <= bg.W; gx2++) pushFlatRect(fP,fN,fC, gx2*TS-gt, 0, gx2*TS+gt, H, gyy, GL);
+    for (var gz2 = 0; gz2 <= bg.H; gz2++) pushFlatRect(fP,fN,fC, 0, gz2*TS-gt, W, gz2*TS+gt, gyy, GL);
 
     // Walls: the four outer walls split around every door (W3) and built in
     // their type (W2), plus the interior walls (W1). Each piece joins the
     // side group it faces, so the 3D9 camera fade treats it like that outer
     // wall; glass panes go in one translucent mesh drawn after the scene.
     var RM = NS.room;
-    var doors = RM.perimeterDoors ? RM.perimeterDoors(st)
+    var doors = st._doors ? st._doors : RM.perimeterDoors ? RM.perimeterDoors(st)
               : [(RM.effectiveDoor ? RM.effectiveDoor(st) : (st.door || { wall:'s', pos:Math.floor(W/2) }))];
     var wcol = [0.42,0.40,0.36], bcol = [0.30,0.28,0.26], mcol = [0.36,0.38,0.40], ccol = [0.50,0.50,0.47];
     var grp = { n: { p: [], n: [], c: [] }, s: { p: [], n: [], c: [] },
@@ -424,17 +487,19 @@
     // the perimeter wall that faces the same way (floor to its south = like
     // the north wall), so it fades with that wall when the camera is behind it.
     var inner = { n: [], s: [], e: [], w: [] };
-    var blk = (NS.engine && NS.engine.blockedMask) ? NS.engine.blockedMask(st, W, H) : null;
+    // CFG2: tile indexes are the real state's; positions scale by TS.
+    var blk = bg.blk, BW = bg.W, BH = bg.H;
     if (blk) {
-      var floorAt = function (x, z) { return x >= 0 && z >= 0 && x < W && z < H && !blk[z * W + x]; };
-      for (var bz = 0; bz < H; bz++) {
-        for (var bx0 = 0; bx0 < W; bx0++) {
-          if (!blk[bz * W + bx0]) continue;
-          pushFlatRect(fP,fN,fC, bx0, bz, bx0 + 1, bz + 1, 0.006, [0.05, 0.05, 0.06]);
-          if (floorAt(bx0, bz + 1)) inner.n.push([bx0, bz + 1 - WALL_T, bx0 + 1, bz + 1]);
-          if (floorAt(bx0, bz - 1)) inner.s.push([bx0, bz, bx0 + 1, bz + WALL_T]);
-          if (floorAt(bx0 + 1, bz)) inner.w.push([bx0 + 1 - WALL_T, bz, bx0 + 1, bz + 1]);
-          if (floorAt(bx0 - 1, bz)) inner.e.push([bx0, bz, bx0 + WALL_T, bz + 1]);
+      var floorAt = function (x, z) { return x >= 0 && z >= 0 && x < BW && z < BH && !blk[z * BW + x]; };
+      for (var bz = 0; bz < BH; bz++) {
+        for (var bx0 = 0; bx0 < BW; bx0++) {
+          if (!blk[bz * BW + bx0]) continue;
+          var tx0 = bx0 * TS, tz0 = bz * TS, tx1 = tx0 + TS, tz1 = tz0 + TS;
+          pushFlatRect(fP,fN,fC, tx0, tz0, tx1, tz1, 0.006, [0.05, 0.05, 0.06]);
+          if (floorAt(bx0, bz + 1)) inner.n.push([tx0, tz1 - WALL_T, tx1, tz1]);
+          if (floorAt(bx0, bz - 1)) inner.s.push([tx0, tz0, tx1, tz0 + WALL_T]);
+          if (floorAt(bx0 + 1, bz)) inner.w.push([tx1 - WALL_T, tz0, tx1, tz1]);
+          if (floorAt(bx0 - 1, bz)) inner.e.push([tx0, tz0, tx0 + WALL_T, tz1]);
         }
       }
     }
@@ -472,18 +537,20 @@
     // Outer walls, one run per stretch between doors.
     ['n', 's', 'e', 'w'].forEach(function (side) {
       var t = RM.perimeterType ? RM.perimeterType(st, side) : 'drywall';
-      var alongX = side === 'n' || side === 's', len = alongX ? W : H, gaps = {}, a0 = 0;
-      doors.forEach(function (d) { if (d.wall === side) gaps[d.pos] = true; });
-      for (var i = 0; i <= len; i++) {
-        if (i < len && !gaps[i]) continue;
-        if (i > a0) {
-          if (side === 'n')      pushWallPiece('n', t, a0, 0, i, WALL_T, true);
-          else if (side === 's') pushWallPiece('s', t, a0, H - WALL_T, i, H, true);
-          else if (side === 'w') pushWallPiece('w', t, 0, a0, WALL_T, i, false);
-          else                   pushWallPiece('e', t, W - WALL_T, a0, W, i, false);
-        }
-        a0 = i + 1;
+      var alongX = side === 'n' || side === 's', len = alongX ? W : H, a0 = 0;
+      // CFG2: cut at each door's opening (one unit, 2 ft); on the 1 ft grid a
+      // door can start on a half unit, so walk the sorted openings.
+      var cuts = doors.filter(function (d) { return d.wall === side; })
+                      .map(function (d) { return d.pos; }).sort(function (a, b) { return a - b; });
+      function piece(a, i) {
+        if (i <= a) return;
+        if (side === 'n')      pushWallPiece('n', t, a, 0, i, WALL_T, true);
+        else if (side === 's') pushWallPiece('s', t, a, H - WALL_T, i, H, true);
+        else if (side === 'w') pushWallPiece('w', t, 0, a, WALL_T, i, false);
+        else                   pushWallPiece('e', t, W - WALL_T, a, W, i, false);
       }
+      cuts.forEach(function (g) { piece(a0, g); a0 = Math.max(a0, g + 1); });
+      piece(a0, len);
     });
     // F26: the walls along blocked tiles, drywall, in their facing group.
     ['n', 's', 'e', 'w'].forEach(function (side) {
@@ -520,14 +587,16 @@
     // to the east ('v') of the edge, as in the 2D view.
     var half = WALL_T / 2;
     (st.walls || []).forEach(function (w) {
-      if (RM.edgeValid && !RM.edgeValid(st, w.o, w.x, w.y)) return;
+      // CFG2: worldState already dropped the invalid edges (its half-unit
+      // positions would fail edgeValid's whole-tile test).
+      if (!st._ts && RM.edgeValid && !RM.edgeValid(st, w.o, w.x, w.y)) return;
       var t = w.type || 'drywall';
       if (w.o === 'h') {
         if (w.door) { pushDoor('n', w.x, w.y, w.doorFlip); return; }
-        pushWallPiece(w.y < H / 2 ? 'n' : 's', t, w.x - half, w.y - half, w.x + 1 + half, w.y + half, true);
+        pushWallPiece(w.y < H / 2 ? 'n' : 's', t, w.x - half, w.y - half, w.x + TS + half, w.y + half, true);
       } else {
         if (w.door) { pushDoor('w', w.y, w.x, w.doorFlip); return; }
-        pushWallPiece(w.x < W / 2 ? 'w' : 'e', t, w.x - half, w.y - half, w.x + half, w.y + 1 + half, false);
+        pushWallPiece(w.x < W / 2 ? 'w' : 'e', t, w.x - half, w.y - half, w.x + half, w.y + TS + half, false);
       }
     });
     var walls = {
@@ -615,6 +684,39 @@
       pushRearCables(P,N,C, rackDevs, rackPdu, o, x0, z0, x1, z1);   // UI14: rear power runs
     }
 
+    // E22: in-row coolers: a dark cabinet as tall as a 42U rack with a blue
+    // perforated front (cold air out into the cold aisle), a small display
+    // near its top, and an orange grille on its back (hot air in).
+    var inr = inrowCoolers(st), its = st._ts || 1;
+    for (var ii = 0; ii < inr.length; ii++) {
+      var ib = inrowBox(inr[ii], its), ig = 0.04;
+      ib = { x0: ib.x0 + ig, x1: ib.x1 - ig, z0: ib.z0 + ig, z1: ib.z1 - ig };
+      var ih = 43 * UNIT_H, ihv = hotDir(inr[ii].orientation);
+      pushFlatRect(P,N,C, ib.x0-0.07, ib.z0-0.07, ib.x1+0.07, ib.z1+0.07, 0.0018, [0.05,0.06,0.06]);
+      pushBox(P,N,C, ib.x0,0,ib.z0, ib.x1,ih,ib.z1, [0.16,0.18,0.20]);
+      var front = ihv[1] < 0 ? '+z' : ihv[1] > 0 ? '-z' : ihv[0] > 0 ? '-x' : '+x';
+      var back  = ihv[1] < 0 ? '-z' : ihv[1] > 0 ? '+z' : ihv[0] > 0 ? '+x' : '-x';
+      // A panel just proud of one face, inset `ins` from its sides.
+      var slab = function (b, face, col, ya, yb, ins, dp) {
+        if (face === '+z')      pushBox(P,N,C, b.x0+ins,ya,b.z1,    b.x1-ins,yb,b.z1+dp, col);
+        else if (face === '-z') pushBox(P,N,C, b.x0+ins,ya,b.z0-dp, b.x1-ins,yb,b.z0,    col);
+        else if (face === '+x') pushBox(P,N,C, b.x1,ya,b.z0+ins,    b.x1+dp,yb,b.z1-ins, col);
+        else                    pushBox(P,N,C, b.x0-dp,ya,b.z0+ins, b.x0,yb,b.z1-ins,    col);
+      };
+      var py0 = 0.10, py1 = ih - 0.28, ins2 = 0.04;
+      slab(ib, front, [0.20,0.52,0.70], py0, py1, ins2, 0.010);                 // cold front
+      for (var sl = 0; sl < 16; sl++) {
+        var sy = py0 + 0.05 + sl * (py1 - py0 - 0.10) / 15;
+        slab(ib, front, [0.62,0.88,0.98], sy, sy + 0.018, ins2 + 0.02, 0.016);    // perforation rows
+      }
+      slab(ib, front, [0.80,0.90,0.94], ih - 0.22, ih - 0.12, ins2 + 0.03, 0.016); // display
+      slab(ib, back, [0.70,0.40,0.18], py0, py1, ins2, 0.010);                   // hot-aisle grille
+      for (var sb2 = 0; sb2 < 16; sb2++) {
+        var by = py0 + 0.05 + sb2 * (py1 - py0 - 0.10) / 15;
+        slab(ib, back, [0.95,0.66,0.38], by, by + 0.018, ins2 + 0.02, 0.016);
+      }
+    }
+
     // Overhead structure: thin cable-tray / ceiling-grid beams running the
     // length of the room near ceiling height - reads as data-hall structure
     // without occluding the orbit-from-above view (no solid ceiling plane).
@@ -638,7 +740,8 @@
   function buildHeat(st, heat) {
     var P = [], N = [], C = [];
     if (heat && heat.max > 0 && NS.engine && NS.engine.heatColorRGB) {
-      var W = st.widthTiles, H = st.heightTiles, FB = [0.10, 0.12, 0.13];
+      // CFG2: the field is per real tile; each quad is TS units a side.
+      var W = heat.W, H = heat.H, TS = st._ts || 1, FB = [0.10, 0.12, 0.13];
       // B2: normalize against a fixed absolute reference (not the field's own
       // max) so the plume scales with the rack's real heat.
       var ref = NS.engine.HEAT_REF || 3000;
@@ -665,7 +768,7 @@
         for (var x = 0; x < W; x++) {
           var i0 = z*CW+x, i1 = z*CW+(x+1), i2 = (z+1)*CW+(x+1), i3 = (z+1)*CW+x;
           if (!(chot[i0] || chot[i1] || chot[i2] || chot[i3])) continue;   // fully-cold cell -> bare floor
-          pushHeatQuad(P,N,C, x, z, 0.012, cc[i0], cc[i1], cc[i2], cc[i3]);   // above the grid
+          pushHeatQuad(P,N,C, x * TS, z * TS, 0.012, cc[i0], cc[i1], cc[i2], cc[i3], TS);   // above the grid
         }
       }
     }
@@ -684,6 +787,7 @@
   function buildCooling(st) {
     var P = [], N = [], C = [], ceilH = roomCeilH(st), cs = st.coolSources || [];
     for (var ci = 0; ci < cs.length; ci++) {
+      if (cs[ci].kind === 'inrow') continue;        // E22: drawn with the racks
       var cgx = cs[ci].gridCell[0], cgy = cs[ci].gridCell[1];
       // E16: supply diffusers are cyan (cold push); hot-aisle returns are
       // warm/orange (drain). Same geometry, role-keyed color so they read
@@ -765,7 +869,7 @@
     for (var ui = 0; ui < ups.length; ui++) drawDemarc(uplinkAnchor(ups[ui]));
     var links = st.links || [];
     if (links.length) {
-      var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st, st) : { links: [] };
+      var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st._src || st, st._src || st) : { links: [] };
       var over = {};
       for (var k = 0; k < ci2.links.length; k++) over[ci2.links[k].from + '>' + ci2.links[k].to] = ci2.links[k].over;
       var maxTop = 0;
@@ -827,7 +931,7 @@
       if (u2) { var an = uplinkAnchor(u2); return { x: an.x, z: an.z, y: an.y }; }
       return null;
     }
-    var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st, st) : { links: [] };
+    var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st._src || st, st._src || st) : { links: [] };
     var info = {};
     for (var k = 0; k < ci2.links.length; k++) { var L = ci2.links[k]; info[L.from+'>'+L.to] = { cap:L.cap, load:L.load, over:L.over }; }
     var maxTop = 0;
@@ -943,7 +1047,8 @@
     if (k === 'heat') {
       showHeat = on;
       if (on && !heatMesh) {
-        if (!heatField) heatField = (NS.engine && NS.engine.computeHeatField) ? NS.engine.computeHeatField(curState, curState) : null;
+        var hsrc = curState._src || curState;       // CFG2: the field comes from the real state
+        if (!heatField) heatField = (NS.engine && NS.engine.computeHeatField) ? NS.engine.computeHeatField(hsrc, hsrc) : null;
         heatMesh = makeMesh(buildHeat(curState, heatField));
       }
     } else if (k === 'cooling') {
@@ -1121,6 +1226,7 @@
             uv: gl.getAttribLocation(prog, 'aUV') };
     faceTex = {}; artMeshes = [];   // 3D12: fresh per session (GL context is new)
 
+    st = worldState(st);                 // CFG2: 2 ft units on either grid
     curState = st;
     showHeat = showCooling = showConn = false;
     heatField = null;   // computed lazily when the heat layer is first shown
@@ -1179,15 +1285,15 @@
   // nearest floor tile when the center tile is blocked.
   function walkStart(st) {
     var W = st.widthTiles, H = st.heightTiles;
-    var blk = (NS.engine && NS.engine.blockedMask) ? NS.engine.blockedMask(st, W, H) : null;
-    var cx = Math.min(W - 1, Math.floor(W / 2)), cz = Math.min(H - 1, Math.floor(H / 2));
-    if (!blk || !blk[cz * W + cx]) return [W / 2, EYE_H, H / 2];
+    var bg = blockedGrid(st), blk = bg.blk, BW = bg.W, BH = bg.H, TS = bg.ts;   // CFG2: real tiles
+    var cx = Math.min(BW - 1, Math.floor(BW / 2)), cz = Math.min(BH - 1, Math.floor(BH / 2));
+    if (!blk || !blk[cz * BW + cx]) return [W / 2, EYE_H, H / 2];
     var best = null, bestD = Infinity;
-    for (var z = 0; z < H; z++) {
-      for (var x = 0; x < W; x++) {
-        if (blk[z * W + x]) continue;
+    for (var z = 0; z < BH; z++) {
+      for (var x = 0; x < BW; x++) {
+        if (blk[z * BW + x]) continue;
         var d = (x - cx) * (x - cx) + (z - cz) * (z - cz);
-        if (d < bestD) { bestD = d; best = [x + 0.5, EYE_H, z + 0.5]; }
+        if (d < bestD) { bestD = d; best = [(x + 0.5) * TS, EYE_H, (z + 0.5) * TS]; }
       }
     }
     return best || [W / 2, EYE_H, H / 2];
@@ -1333,20 +1439,21 @@
         z0: gy + (hd[1] < 0 ? -0.5 : 0), z1: gy + 1 + (hd[1] > 0 ? 0.5 : 0)
       });
     }
+    // E22: nor through an in-row cooler.
+    inrowCoolers(st).forEach(function (c) { out.push(inrowBox(c, st._ts || 1)); });
     // W1: interior walls are solid, except the edges that hold a door.
-    var hw = WALL_T / 2;
+    var hw = WALL_T / 2, wl = st._ts || 1;          // CFG2: a 1 ft edge is half a unit
     (st.walls || []).forEach(function (w) {
       if (w.door) return;
-      if (w.o === 'h') out.push({ x0: w.x, x1: w.x + 1, z0: w.y - hw, z1: w.y + hw });
-      else             out.push({ x0: w.x - hw, x1: w.x + hw, z0: w.y, z1: w.y + 1 });
+      if (w.o === 'h') out.push({ x0: w.x, x1: w.x + wl, z0: w.y - hw, z1: w.y + hw });
+      else             out.push({ x0: w.x - hw, x1: w.x + hw, z0: w.y, z1: w.y + wl });
     });
     // F26: blocked tiles are solid too, so walk mode stays on the floor.
-    var W = st.widthTiles, H = st.heightTiles;
-    var blk = (NS.engine && NS.engine.blockedMask) ? NS.engine.blockedMask(st, W, H) : null;
+    var bg = blockedGrid(st), blk = bg.blk, BW = bg.W, BH = bg.H, TS = bg.ts;
     if (blk) {
-      for (var z = 0; z < H; z++) {
-        for (var x = 0; x < W; x++) {
-          if (blk[z * W + x]) out.push({ x0: x, x1: x + 1, z0: z, z1: z + 1 });
+      for (var z = 0; z < BH; z++) {
+        for (var x = 0; x < BW; x++) {
+          if (blk[z * BW + x]) out.push({ x0: x * TS, x1: (x + 1) * TS, z0: z * TS, z1: (z + 1) * TS });
         }
       }
     }

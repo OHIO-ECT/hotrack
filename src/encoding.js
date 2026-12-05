@@ -134,7 +134,9 @@
     var out = { v: 1 };
     if (state.widthTiles  !== D.widthTiles)  out.W  = state.widthTiles;
     if (state.heightTiles !== D.heightTiles) out.H  = state.heightTiles;
-    if (state.tileFeet    !== D.tileFeet)    out.tf = state.tileFeet;
+    // CFG2: the 1 ft grid rides as gf 1; the 2 ft grid is the default and
+    // stays out. (No `tf`: see rehydrate.)
+    if (state.tileFeet === 1) out.gf = 1;
     if (state.coolingBtu  !== D.coolingBtu)  out.cb = state.coolingBtu;
     if (state.powerWatts  !== D.powerWatts)  out.pw = state.powerWatts;
     if (state.desiredTempF != null && state.desiredTempF !== D.desiredTempF) out.dt = state.desiredTempF;
@@ -166,11 +168,12 @@
       out.cc = state.customCatalog;
     }
     if (state.coolSources && state.coolSources.length) {
-      // Compact form: {k:'o'|'f', g:[x,y], cfm, t:supplyTempF}. E16: hot-aisle
-      // returns ride as rl:'r'; supply is the default and stays elided.
+      // Compact form: {k:'o'|'f'|'i', g:[x,y], cfm, t:supplyTempF}. E16: hot-aisle
+      // returns ride as rl:'r'; supply is the default and stays elided. E22:
+      // an in-row cooler is k:'i' with its facing in `or`.
       out.cs = state.coolSources.map(function (c) {
         var o = {
-          k: c.kind === 'floor' ? 'f' : 'o',
+          k: c.kind === 'floor' ? 'f' : (c.kind === 'inrow' ? 'i' : 'o'),
           g: [c.gridCell[0] | 0, c.gridCell[1] | 0],
           cfm: c.cfm | 0,
           t: c.supplyTempF | 0,
@@ -178,6 +181,7 @@
           w: c.watts | 0
         };
         if (c.role === 'return') o.rl = 'r';
+        if (c.kind === 'inrow') o.or = c.orientation || 'N';
         return o;
       });
     }
@@ -385,7 +389,10 @@
       v: 1,
       widthTiles:  (s.W  != null) ? s.W  : D.widthTiles,
       heightTiles: (s.H  != null) ? s.H  : D.heightTiles,
-      tileFeet:    (s.tf != null) ? s.tf : D.tileFeet,
+      // CFG2: gf 1 = the 1 ft grid. A code's old `tf` (the Tile size field
+      // before CFG2, which only changed the area and wall labels) is
+      // dropped: that room was laid out on the 2 ft grid.
+      tileFeet:    (s.gf === 1) ? 1 : D.tileFeet,
       coolingBtu:  (s.cb != null) ? s.cb : D.coolingBtu,
       powerWatts:  (s.pw != null) ? s.pw : D.powerWatts,
       desiredTempF: (s.dt != null) ? s.dt : D.desiredTempF,
@@ -406,11 +413,11 @@
         return d[2] ? { wall: d[0], pos: d[1] | 0, flip: true } : { wall: d[0], pos: d[1] | 0 };
       }) : [],
       coolSources: s.cs ? s.cs.map(function (c) {
-        var kind = c.k === 'f' ? 'floor' : 'overhead';
-        var role = (c.rl === 'r') ? 'return' : 'supply';
+        var kind = c.k === 'f' ? 'floor' : (c.k === 'i' ? 'inrow' : 'overhead');
+        var role = (c.rl === 'r' && kind !== 'inrow') ? 'return' : 'supply';
         var defs = (role === 'return' ? room.RETURN_DEFAULTS : room.COOL_DEFAULTS) || {};
         var d = defs[kind] || {};
-        return {
+        var rec = {
           id: room.nextId('cs'),
           kind: kind,
           role: role,
@@ -421,6 +428,8 @@
           cost:  (c.co != null) ? (c.co | 0) : (d.cost  || 0),
           watts: (c.w  != null) ? (c.w  | 0) : (d.watts || 0)
         };
+        if (kind === 'inrow') rec.orientation = (c.or === 'E' || c.or === 'S' || c.or === 'W') ? c.or : 'N';
+        return rec;
       }) : [],
       uplinks: [],
       links: []
@@ -513,7 +522,8 @@
         return false;
       }
       var re = rehydrate(d.payload);
-      if (re.widthTiles !== state.widthTiles || re.racks.length !== state.racks.length) {
+      if (re.widthTiles !== state.widthTiles || re.racks.length !== state.racks.length ||
+          (re.tileFeet === 1) !== (state.tileFeet === 1)) {          // CFG2: the grid
         console.warn('[hotrack] selfCheck shape mismatch');
         return false;
       }
@@ -527,6 +537,12 @@
       for (var ci = 0; ci < srcCs.length; ci++) {
         if ((reCs[ci].role || 'supply') !== (srcCs[ci].role || 'supply')) {
           console.warn('[hotrack] selfCheck coolSource role mismatch');
+          return false;
+        }
+        // E22: an in-row cooler comes back as one, facing the same way.
+        if (reCs[ci].kind !== srcCs[ci].kind ||
+            (srcCs[ci].kind === 'inrow' && reCs[ci].orientation !== srcCs[ci].orientation)) {
+          console.warn('[hotrack] selfCheck coolSource kind mismatch');
           return false;
         }
       }

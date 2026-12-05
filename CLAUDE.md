@@ -76,15 +76,20 @@ Excel/Google Sheets and that's it - nothing to hand-sync.
   `layers` lists which palette layers the device appears on (`rack`,
   `overhead`, `floor`, `connections`); empty/absent defaults to `rack`.
   `cfm` + `supply_temp_f` are the cooling-diffuser specs (category
-  `cooling`, on the `floor`/`overhead` layers); uplinks (category
+  `cooling`, on the `floor`/`overhead` layers; a `cooling` row on the
+  `rack` layer is an in-row cooler, E22); uplinks (category
   `uplink`, `connections` layer) carry their rate in
   `bw_up_bps`/`bw_down_bps`. `parseCsv` is header-keyed, so column ORDER
   is not load-bearing - `rowToEntry` reads by header name, not index.
 - Two tiers: `default` (~20 generic teaching entries + cooling/uplink)
-  and `extended` (~30 vendor-specific entries - Dell, HPE, Cisco, Arista,
+  and `extended` (~45 vendor-specific entries: Dell, HPE, Cisco, Arista,
   Juniper, NetApp, Pure, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo,
-  QNAP). The default tier fills `BUILTIN_CATALOG`, extended fills
-  `EXTENDED_CATALOG` (both start empty in `data.js`).
+  QNAP, Tripp Lite, Vertiv). Rows with no rack-unit job of their own
+  (blanking panels, shelves, battery packs) are category `other`: they take
+  space and cost but draw nothing. `cfm` belongs to cooling rows only, and
+  `model` holds a real model name or nothing (F34). The default tier fills
+  `BUILTIN_CATALOG`, extended fills `EXTENDED_CATALOG` (both start empty in
+  `data.js`).
 
 **Boot flow** (`app.js`): `data.loadCsvCatalog()` fetches the CSV, parses
 it, and fills `BUILTIN_CATALOG` + `EXTENDED_CATALOG` in place **before**
@@ -275,7 +280,7 @@ Room state:
 ```js
 {
   v: 1,
-  widthTiles, heightTiles, tileFeet,
+  widthTiles, heightTiles, tileFeet,  // CFG2: tileFeet 2 (default) or 1; share code "gf": 1
   coolingBtu, powerWatts,
   racks: [
     {
@@ -292,6 +297,8 @@ Room state:
   wallTypes: null | { n, s, e, w },   // W2: outer wall types (null = all drywall); share code "wt"
   door: null | { wall, pos, flip? },  // the first outer door (null = south, centered); "d", flip "f" (W4)
   extraDoors: [ { wall, pos, flip? } ],  // W3: the other outer doors; "xd" ([wall, pos, 1] when flipped)
+  coolSources: [ { id, kind: 'overhead'|'floor'|'inrow', role, gridCell, cfm, supplyTempF, cost, watts,
+                   orientation? } ],      // E8/E16; E22: 'inrow' stands in the row facing `orientation`; "cs"
   scenario: null | { id, locked: {...} }
 }
 ```
@@ -314,6 +321,41 @@ outside, no interior walls) must give exactly the field it gave before
 walls had types. Before deploying an engine change, load the previous
 `engine.js` into a second namespace and compare `computeHeatField` on every
 scenario: the fields should match exactly.
+
+**Floor grid (CFG2).** `room.tileFeet` is 2 or 1, and `room.gridScale`
+(the engine's `gridK`) is k, tiles per 2 ft. Positions stay in tiles and
+sizes stay in feet: a rack covers k x 2k tiles from `gridCell` (its front
+row), a cooling tile or ISP box k x k, an outer door k tiles from `pos`,
+an interior door k edges from the wall that carries `door`
+(`wallDoorOwner` finds it from any of them); walls and blocked tiles stay
+one edge and one tile. `convertGrid` switches a room (2 to 1 doubles; 1 to
+2 refuses `{reason:'odd', what}` and changes nothing); `editRoom({tileFeet})`
+calls it. The engine scales its per-tile constants by k and reports heat
+per 2 ft square, so `HOTSPOT_BTU` and `HEAT_REF` hold on both grids, and
+`ROOM_HOTSPOT` reads `peak`, the hottest 2 ft square. The 3D view builds
+from `worldState(st)` in threed.js, a copy in 2 ft units. **On the 2 ft grid
+every path must give exactly what it gave before CFG2**: compare the
+engine against the pre-CFG2 one (fields, findings, cooling cells, aisles,
+sources) the way the walls rule above says. Details in the maintainer
+docs' Floor grid section.
+
+**In-row coolers (E22).** A cool source with `kind: 'inrow'` stands in a
+rack row: one tile wide (1 ft on the 1 ft grid, a whole tile on the 2 ft
+grid), 2k tiles deep from its front row, with an `orientation` naming its
+hot side like a rack's. Racks and in-row coolers share the floor through
+`cellOccupied`, so neither lands on the other. The engine splits its supply
+over the intake tiles of the racks whose fronts sit within `INROW_REACH`
+(3 runs of 2 ft) of its front and its return over the exhaust tiles of the
+racks whose backs sit within reach of its back, nearer racks taking more;
+`coolingCapacity` counts its air as both supply and return. It is drawn
+with the racks in 2D (`.hr-inrow`) and 3D, and placed, dragged, rotated,
+copied and deleted on the Racks layer. The seven SCHN 011 layouts place
+each Vertiv CRD30 as one (regenerated with the scratch `gen-schn.html`),
+and since SC7 each of their racks holds the DC-BOM budget's kit: UPS,
+battery pack, PDU, vertical and horizontal cable managers and a shelf.
+Since SC5 each rack also holds the user's load (a ToR, five 1 kW servers
+and a 3 kW AI server), about 8.6 kW against the kit's 4.8 kW, so every
+layout opens with power findings on purpose.
 
 Share-code payload (pre-compression):
 

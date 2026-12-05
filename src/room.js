@@ -4,7 +4,7 @@
  * State shape:
  *   {
  *     v: 1,
- *     widthTiles, heightTiles, tileFeet,
+ *     widthTiles, heightTiles, tileFeet,   // CFG2: tileFeet 2 (default) or 1, the grid
  *     coolingBtu, powerWatts,
  *     racks: [ { id, modelCid, label, gridCell:[x,y], orientation, rackUnits, maxWatts,
  *                slots: [ {u, deviceId, cid} | null ] } ],   // R5: modelCid = frame model
@@ -48,6 +48,26 @@
   };
   var DEFAULT_RACK_CID = 'rack-std-48u';
 
+  // CFG2: the floor grid is 2 ft tiles (the default) or 1 ft tiles.
+  // Footprints are measured in feet, so gridScale() is how many tiles a 2 ft
+  // run covers: 1 on the 2 ft grid, 2 on the 1 ft grid. A rack is 2 ft by
+  // 4 ft (k by 2k tiles); a cool source, an ISP uplink and a door are 2 ft
+  // (k tiles a side); walls and blocked tiles are per tile at either size.
+  // On the 2 ft grid every rule below is what it was before CFG2.
+  var GRID_FEET = [2, 1];
+  function normTileFeet(tf) { return (+tf === 1) ? 1 : 2; }
+  function gridScale(room) { return (room && room.tileFeet === 1) ? 2 : 1; }
+  // The k x k tiles of a 2 ft object anchored at its top-left tile.
+  function blockTiles(gridCell, k) {
+    var out = [], x0 = gridCell[0] | 0, y0 = gridCell[1] | 0;
+    for (var b = 0; b < k; b++) for (var a = 0; a < k; a++) out.push([x0 + a, y0 + b]);
+    return out;
+  }
+  function tileInBlock(gridCell, k, x, y) {
+    var x0 = gridCell[0] | 0, y0 = gridCell[1] | 0;
+    return x >= x0 && x < x0 + k && y >= y0 && y < y0 + k;
+  }
+
   // ── id factory (per-document monotonic; not stable across imports) ───
 
   var idCounters = Object.create(null);
@@ -65,7 +85,7 @@
       v: 1,
       widthTiles: opts.widthTiles  || DEFAULTS.widthTiles,
       heightTiles: opts.heightTiles || DEFAULTS.heightTiles,
-      tileFeet:    opts.tileFeet    || DEFAULTS.tileFeet,
+      tileFeet:    normTileFeet(opts.tileFeet || DEFAULTS.tileFeet),
       coolingBtu:  (opts.coolingBtu != null) ? opts.coolingBtu : DEFAULTS.coolingBtu,
       powerWatts:  (opts.powerWatts != null) ? opts.powerWatts : DEFAULTS.powerWatts,
       desiredTempF: (opts.desiredTempF != null) ? opts.desiredTempF : DEFAULTS.desiredTempF,
@@ -97,7 +117,8 @@
   // Default door = south wall, centered. Returned as a fresh object so
   // callers can mutate without disturbing other rooms.
   function defaultDoor(room) {
-    return { wall: 's', pos: Math.max(0, Math.floor(room.widthTiles / 2)) };
+    var k = gridScale(room);                 // CFG2: the same spot on either grid
+    return { wall: 's', pos: Math.max(0, k * Math.floor(room.widthTiles / k / 2)) };
   }
 
   function effectiveDoor(room) {
@@ -113,14 +134,16 @@
     return d;
   }
 
-  // Clamp a door position to a valid offset along its wall.
+  // Clamp a door position to a valid offset along its wall. CFG2: a door is
+  // 2 ft wide, so it covers k tiles from `pos`.
   function clampDoorPos(room, wall, pos) {
     var span = (wall === 'n' || wall === 's') ? room.widthTiles : room.heightTiles;
-    if (span < 1) return 0;
-    return Math.max(0, Math.min(span - 1, pos | 0));
+    var k = gridScale(room);
+    if (span < k) return 0;
+    return Math.max(0, Math.min(span - k, pos | 0));
   }
 
-  // The floor tile a door on `wall` at `pos` opens onto.
+  // The floor tile a door on `wall` at `pos` opens onto (its first tile).
   function doorTile(room, wall, pos) {
     switch (wall) {
       case 'n': return [pos, 0];
@@ -128,6 +151,17 @@
       case 'w': return [0, pos];
       default:  return [room.widthTiles - 1, pos];
     }
+  }
+  // CFG2: every floor tile an outer door opens onto (k of them).
+  function doorTilesAt(room, wall, pos) {
+    var out = [], k = gridScale(room), along = (wall === 'n' || wall === 's');
+    for (var i = 0; i < k; i++) out.push(doorTile(room, wall, pos + i));
+    return out;
+  }
+  function doorOnBlocked(room, wall, pos) {
+    var ts = doorTilesAt(room, wall, pos);
+    for (var i = 0; i < ts.length; i++) if (isBlocked(room, ts[i][0], ts[i][1])) return true;
+    return false;
   }
 
   // `flip` (W4) sets the hinge; left undefined, the door keeps the one it has.
@@ -137,8 +171,7 @@
     if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
     var clamped = clampDoorPos(room, wall, pos);
     // F26: a door has to open onto floor, not onto a blocked tile.
-    var dt = doorTile(room, wall, clamped);
-    if (isBlocked(room, dt[0], dt[1])) return { ok: false, reason: 'blocked' };
+    if (doorOnBlocked(room, wall, clamped)) return { ok: false, reason: 'blocked' };
     // W3: two doors can't share one spot.
     if (perimeterDoorAt(room, wall, clamped, 0) >= 0) return { ok: false, reason: 'duplicate' };
     var def = defaultDoor(room);
@@ -219,22 +252,78 @@
       default:  return [ 0, -1];
     }
   }
-  function rackFootprintTiles(rack) {
-    var x = rack.gridCell[0] | 0, y = rack.gridCell[1] | 0;
-    var d = hotDir(rack.orientation);
-    return [[x, y], [x + d[0], y + d[1]]];
+  // CFG2: a rack's width runs east for a north or south facing rack and
+  // south for an east or west one.
+  function widthDir(orientation) {
+    return (orientation === 'E' || orientation === 'W') ? [0, 1] : [1, 0];
+  }
+  // CFG2: every tile a rack covers: k across its width by 2k deep, from its
+  // front row at gridCell back toward its hot side. On the 2 ft grid that is
+  // gridCell and the tile behind it.
+  function footprintAt(gridCell, orientation, k) {
+    var h = hotDir(orientation), w = widthDir(orientation), out = [];
+    var x0 = gridCell[0] | 0, y0 = gridCell[1] | 0;
+    for (var b = 0; b < 2 * k; b++) {
+      for (var a = 0; a < k; a++) out.push([x0 + a * w[0] + b * h[0], y0 + a * w[1] + b * h[1]]);
+    }
+    return out;
+  }
+  function rackFootprintTiles(rack, room) {
+    return footprintAt(rack.gridCell, rack.orientation, gridScale(room));
+  }
+  // E22: an in-row cooler (a cool source of kind 'inrow') stands in a rack
+  // row. It is one tile wide (1 ft on the 1 ft grid; a whole 2 ft tile on
+  // the 2 ft grid) and 2k tiles deep like a rack, from its front row at
+  // gridCell back toward its hot side.
+  function inrowFootprintAt(gridCell, orientation, k) {
+    var h = hotDir(orientation), out = [];
+    var x0 = gridCell[0] | 0, y0 = gridCell[1] | 0;
+    for (var b = 0; b < 2 * k; b++) out.push([x0 + b * h[0], y0 + b * h[1]]);
+    return out;
+  }
+  function isInrow(c) { return !!c && c.kind === 'inrow'; }
+  // Every tile a cool source covers: an in-row cooler's footprint, or the
+  // k x k block of a floor tile or ceiling diffuser.
+  function coolFootprintTiles(c, room) {
+    var k = gridScale(room);
+    return isInrow(c) ? inrowFootprintAt(c.gridCell, c.orientation, k) : blockTiles(c.gridCell, k);
+  }
+  // The in-row cooler standing on (x, y), or null.
+  function inrowAt(room, x, y, exceptId) {
+    var cs = room.coolSources || [];
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (!isInrow(c) || (exceptId && c.id === exceptId)) continue;
+      var t = coolFootprintTiles(c, room);
+      for (var j = 0; j < t.length; j++) if (t[j][0] === x && t[j][1] === y) return c;
+    }
+    return null;
+  }
+  // CFG2: an interior wall between any two side-by-side tiles of a footprint.
+  function wallInside(room, tiles) {
+    if (!room.walls || !room.walls.length) return false;
+    var has = {};
+    for (var i = 0; i < tiles.length; i++) has[tiles[i][0] + ',' + tiles[i][1]] = true;
+    for (var j = 0; j < tiles.length; j++) {
+      var x = tiles[j][0], y = tiles[j][1];
+      if (has[(x + 1) + ',' + y] && wallBetween(room, x, y, x + 1, y)) return true;
+      if (has[x + ',' + (y + 1)] && wallBetween(room, x, y, x, y + 1)) return true;
+    }
+    return false;
   }
 
+  // A rack or an in-row cooler (E22) stands on (x, y). `exceptRackId` skips
+  // the rack or cooler with that id (the one being moved).
   function cellOccupied(room, x, y, exceptRackId) {
     for (var i = 0; i < room.racks.length; i++) {
       var r = room.racks[i];
       if (exceptRackId && r.id === exceptRackId) continue;
-      var tiles = rackFootprintTiles(r);
+      var tiles = rackFootprintTiles(r, room);
       for (var k = 0; k < tiles.length; k++) {
         if (tiles[k][0] === x && tiles[k][1] === y) return true;
       }
     }
-    return false;
+    return !!inrowAt(room, x, y, exceptRackId);
   }
 
   // Inside the room's rectangle. Geometry only: a blocked tile is still in
@@ -371,21 +460,51 @@
     var e = edgeBetween(ax, ay, bx, by);
     return e ? findWall(room, e.o, e.x, e.y) : null;
   }
+  // CFG2: the edges an interior door at (o, x, y) covers. A door is 2 ft
+  // wide, so on the 1 ft grid it takes its own edge and the next one along
+  // the wall (east for 'h', south for 'v'); the door sits on the first.
+  function doorEdgesAt(room, o, x, y) {
+    var out = [], k = gridScale(room);
+    for (var i = 0; i < k; i++) out.push({ o: o, x: x + (o === 'h' ? i : 0), y: y + (o === 'v' ? i : 0) });
+    return out;
+  }
+  function wallDoorEdges(room, w) { return doorEdgesAt(room, w.o, w.x, w.y); }
+  // The wall holding the door that covers edge (o, x, y), or null.
+  function wallDoorOwner(room, o, x, y) {
+    var k = gridScale(room);
+    for (var i = 0; i < k; i++) {
+      var w = findWall(room, o, x - (o === 'h' ? i : 0), y - (o === 'v' ? i : 0));
+      if (w && w.door) return w;
+    }
+    return null;
+  }
   // Rows first, then columns, so equal rooms encode to the same share code.
   function sortWalls(room) {
     room.walls.sort(function (a, b) {
       return (a.o === b.o ? 0 : (a.o < b.o ? -1 : 1)) || (a.y - b.y) || (a.x - b.x);
     });
   }
-  // A rack whose front and back tiles sit either side of the edge.
+  // A rack with tiles on both sides of the edge (CFG2: any two of its tiles).
   function rackAcrossEdge(room, o, x, y) {
     var t = edgeTiles(o, x, y);
     for (var i = 0; i < room.racks.length; i++) {
-      var f = rackFootprintTiles(room.racks[i]);
-      var same = function (a, b) { return a[0] === b[0] && a[1] === b[1]; };
-      if ((same(f[0], t[0]) && same(f[1], t[1])) || (same(f[0], t[1]) && same(f[1], t[0]))) {
-        return room.racks[i];
+      var f = rackFootprintTiles(room.racks[i], room), a = false, b = false;
+      for (var j = 0; j < f.length; j++) {
+        if (f[j][0] === t[0][0] && f[j][1] === t[0][1]) a = true;
+        if (f[j][0] === t[1][0] && f[j][1] === t[1][1]) b = true;
       }
+      if (a && b) return room.racks[i];
+    }
+    // E22: nor through an in-row cooler.
+    var cs = room.coolSources || [];
+    for (var c = 0; c < cs.length; c++) {
+      if (!isInrow(cs[c])) continue;
+      var g = coolFootprintTiles(cs[c], room), ga = false, gb = false;
+      for (var m = 0; m < g.length; m++) {
+        if (g[m][0] === t[0][0] && g[m][1] === t[0][1]) ga = true;
+        if (g[m][0] === t[1][0] && g[m][1] === t[1][1]) gb = true;
+      }
+      if (ga && gb) return cs[c];
     }
     return null;
   }
@@ -412,6 +531,9 @@
       return { ok: true, changed: true };
     }
     if (!w) return { ok: true, changed: false };
+    // CFG2: taking down an edge a 1 ft grid door covers takes the door out.
+    var owner = wallDoorOwner(room, o, x, y);
+    if (owner && owner !== w) { delete owner.door; delete owner.doorFlip; }
     room.walls = room.walls.filter(function (v) { return v !== w; });
     return { ok: true, changed: true };
   }
@@ -446,26 +568,35 @@
 
   // W3: a door in an interior wall. Turning one on builds a wall of `type`
   // (drywall when omitted) if the edge has none. Both tiles have to be floor.
+  // CFG2: on the 1 ft grid the door covers its edge and the next one along
+  // the wall; both need to be valid, floor on each side and free of another
+  // door, and the wall is built along both when missing.
   function setWallDoor(room, o, x, y, on, type) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     x = x | 0; y = y | 0;
     if (!edgeValid(room, o, x, y)) return { ok: false, reason: 'out-of-bounds' };
-    var w = findWall(room, o, x, y);
     if (on) {
-      var t = edgeTiles(o, x, y);
-      if (isBlocked(room, t[0][0], t[0][1]) || isBlocked(room, t[1][0], t[1][1])) {
-        return { ok: false, reason: 'blocked' };
+      var cur = wallDoorOwner(room, o, x, y);
+      if (cur && cur.x === x && cur.y === y) return { ok: true, changed: false };
+      var es = doorEdgesAt(room, o, x, y), e, t;
+      for (e = 0; e < es.length; e++) {
+        if (!edgeValid(room, es[e].o, es[e].x, es[e].y)) return { ok: false, reason: 'out-of-bounds' };
+        t = edgeTiles(es[e].o, es[e].x, es[e].y);
+        if (isBlocked(room, t[0][0], t[0][1]) || isBlocked(room, t[1][0], t[1][1])) {
+          return { ok: false, reason: 'blocked' };
+        }
+        if (wallDoorOwner(room, es[e].o, es[e].x, es[e].y)) return { ok: false, reason: 'duplicate' };
       }
-      if (!w) {
-        var made = setWall(room, o, x, y, true, type);
+      for (e = 0; e < es.length; e++) {
+        if (findWall(room, es[e].o, es[e].x, es[e].y)) continue;
+        var made = setWall(room, es[e].o, es[e].x, es[e].y, true, type);
         if (!made.ok) return made;
-        w = findWall(room, o, x, y);
       }
-      if (w.door) return { ok: true, changed: false };
-      w.door = true;
+      findWall(room, o, x, y).door = true;
       return { ok: true, changed: true };
     }
-    if (!w || !w.door) return { ok: true, changed: false };
+    var w = wallDoorOwner(room, o, x, y);
+    if (!w) return { ok: true, changed: false };
     delete w.door;
     delete w.doorFlip;
     return { ok: true, changed: true };
@@ -477,8 +608,8 @@
   // east of the edge.
   function flipWallDoor(room, o, x, y) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
-    var w = findWall(room, o, x | 0, y | 0);
-    if (!w || !w.door) return { ok: false, reason: 'no-door' };
+    var w = wallDoorOwner(room, o, x | 0, y | 0);     // CFG2: any edge the door covers
+    if (!w) return { ok: false, reason: 'no-door' };
     if (w.doorFlip) delete w.doorFlip;
     else w.doorFlip = true;
     return { ok: true, flip: !!w.doorFlip };
@@ -495,10 +626,12 @@
     return out;
   }
   // Index of the outer door at wall/pos, skipping index `except`, or -1.
+  // CFG2: on the 1 ft grid a door is two tiles wide, so this finds any door
+  // that would overlap one placed at `pos`.
   function perimeterDoorAt(room, wall, pos, except) {
-    var ds = perimeterDoors(room);
+    var ds = perimeterDoors(room), k = gridScale(room);
     for (var i = 0; i < ds.length; i++) {
-      if (i !== except && ds[i].wall === wall && ds[i].pos === pos) return i;
+      if (i !== except && ds[i].wall === wall && Math.abs(ds[i].pos - pos) < k) return i;
     }
     return -1;
   }
@@ -506,8 +639,7 @@
     if (viewOnly) return { ok: false, reason: 'view-only' };
     if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
     var p = clampDoorPos(room, wall, pos);
-    var dt = doorTile(room, wall, p);
-    if (isBlocked(room, dt[0], dt[1])) return { ok: false, reason: 'blocked' };
+    if (doorOnBlocked(room, wall, p)) return { ok: false, reason: 'blocked' };
     if (perimeterDoorAt(room, wall, p, -1) >= 0) return { ok: false, reason: 'duplicate' };
     if (!room.extraDoors) room.extraDoors = [];
     room.extraDoors.push({ wall: wall, pos: p });
@@ -522,8 +654,7 @@
     if (idx < 1 || idx > ex.length) return { ok: false };
     if (['n', 's', 'e', 'w'].indexOf(wall) < 0) return { ok: false };
     var p = clampDoorPos(room, wall, pos);
-    var dt = doorTile(room, wall, p);
-    if (isBlocked(room, dt[0], dt[1])) return { ok: false, reason: 'blocked' };
+    if (doorOnBlocked(room, wall, p)) return { ok: false, reason: 'blocked' };
     if (perimeterDoorAt(room, wall, p, idx) >= 0) return { ok: false, reason: 'duplicate' };
     ex[idx - 1] = doorRecord(wall, p, ex[idx - 1].flip);
     return { ok: true };
@@ -567,12 +698,15 @@
   function doorTiles(room) {
     var out = [];
     var ds = perimeterDoors(room);
-    for (var i = 0; i < ds.length; i++) out.push(doorTile(room, ds[i].wall, ds[i].pos));
+    for (var i = 0; i < ds.length; i++) out = out.concat(doorTilesAt(room, ds[i].wall, ds[i].pos));
     var ws = room.walls || [];
     for (var k = 0; k < ws.length; k++) {
       if (!ws[k].door) continue;
-      var t = edgeTiles(ws[k].o, ws[k].x, ws[k].y);
-      out.push(t[0], t[1]);
+      var es = wallDoorEdges(room, ws[k]);        // CFG2: k edges on the 1 ft grid
+      for (var e = 0; e < es.length; e++) {
+        var t = edgeTiles(es[e].o, es[e].x, es[e].y);
+        out.push(t[0], t[1]);
+      }
     }
     return out;
   }
@@ -583,16 +717,14 @@
   }
 
   function footprintFits(room, gridCell, orientation, exceptRackId) {
-    var d = hotDir(orientation);
-    var tiles = [[gridCell[0] | 0, gridCell[1] | 0],
-                 [(gridCell[0] | 0) + d[0], (gridCell[1] | 0) + d[1]]];
+    var tiles = footprintAt(gridCell, orientation, gridScale(room));
     for (var i = 0; i < tiles.length; i++) {
       var t = tiles[i];
       if (!placeable(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
       if (cellOccupied(room, t[0], t[1], exceptRackId)) return { ok: false, reason: 'occupied' };
     }
     // W1: a rack can't straddle an interior wall.
-    if (wallBetween(room, tiles[0][0], tiles[0][1], tiles[1][0], tiles[1][1])) return { ok: false, reason: 'wall' };
+    if (wallInside(room, tiles)) return { ok: false, reason: 'wall' };
     return { ok: true };
   }
 
@@ -666,27 +798,27 @@
     if (!ids || !ids.length) return { ok: false, reason: 'empty' };
     var moving = {};
     for (var a = 0; a < ids.length; a++) moving[ids[a]] = true;
-    var targets = [];
+    var targets = [], gk = gridScale(room);
     for (var i = 0; i < ids.length; i++) {
       var r = findRack(room, ids[i]);
       if (!r) return { ok: false, reason: 'missing' };
       var nx = (r.gridCell[0] | 0) + dx, ny = (r.gridCell[1] | 0) + dy;
-      var d = hotDir(r.orientation);
-      var tiles = [[nx, ny], [nx + d[0], ny + d[1]]];
+      var tiles = footprintAt([nx, ny], r.orientation, gk);
       for (var k = 0; k < tiles.length; k++) {
         var t = tiles[k];
         if (!placeable(room, t[0], t[1])) return { ok: false, reason: 'out-of-bounds' };
         for (var m = 0; m < room.racks.length; m++) {
           var o = room.racks[m];
           if (moving[o.id]) continue;                 // ignore racks that are moving with us
-          var ot = rackFootprintTiles(o);
+          var ot = rackFootprintTiles(o, room);
           for (var n = 0; n < ot.length; n++) {
             if (ot[n][0] === t[0] && ot[n][1] === t[1]) return { ok: false, reason: 'occupied' };
           }
         }
+        if (inrowAt(room, t[0], t[1])) return { ok: false, reason: 'occupied' };   // E22
       }
       // W1: a rack can't straddle an interior wall.
-      if (wallBetween(room, tiles[0][0], tiles[0][1], tiles[1][0], tiles[1][1])) return { ok: false, reason: 'wall' };
+      if (wallInside(room, tiles)) return { ok: false, reason: 'wall' };
       targets.push({ r: r, cell: [nx, ny] });
     }
     return { ok: true, moved: !(dx === 0 && dy === 0), targets: targets };
@@ -735,9 +867,10 @@
     if (!r) return { ok: false };
     var key = (which === 'in') ? 'portIn' : 'portOut';
     if (offset == null) { r[key] = null; return { ok: true }; }
+    var k = gridScale(room);                    // CFG2: the rack is k by 2k tiles
     var snap = function (v) {
       var s = Math.round(v * 4) / 4;            // quarter-tile grid
-      return Math.max(-0.75, Math.min(1.75, s));
+      return Math.max(-(2 * k - 1) + 0.25, Math.min(2 * k - 0.25, s));
     };
     r[key] = [snap(offset[0]), snap(offset[1])];
     return { ok: true };
@@ -1039,9 +1172,12 @@
   // `kind` (floor/overhead) axis is orthogonal. Return defaults sit near the
   // room return temp (75 °F) on purpose: a return adds little cold BTU on its
   // own; its value is removing the hot plume (see engine getCoolSourceCells).
+  // E22: `inrow` is the in-row cooler, a supply that draws its own return
+  // from the hot aisle behind it (it has no separate return kind).
   var COOL_DEFAULTS = {
     overhead: { cfm: 600, supplyTempF: 65, cost: 3000, watts: 300 },
-    floor:    { cfm: 300, supplyTempF: 65, cost: 1500, watts: 150 }
+    floor:    { cfm: 300, supplyTempF: 65, cost: 1500, watts: 150 },
+    inrow:    { cfm: 2800, supplyTempF: 58, cost: 12000, watts: 600 }
   };
   var RETURN_DEFAULTS = {
     overhead: { cfm: 800, supplyTempF: 75, cost: 1400, watts: 150 },
@@ -1050,10 +1186,10 @@
 
   function createCoolSource(opts) {
     opts = opts || {};
-    var kind = (opts.kind === 'floor') ? 'floor' : 'overhead';
-    var role = (opts.role === 'return') ? 'return' : 'supply';
+    var kind = (opts.kind === 'floor' || opts.kind === 'inrow') ? opts.kind : 'overhead';
+    var role = (opts.role === 'return' && kind !== 'inrow') ? 'return' : 'supply';
     var d = (role === 'return' ? RETURN_DEFAULTS : COOL_DEFAULTS)[kind];
-    return {
+    var cs = {
       id:    opts.id || nextId('cs'),
       kind:  kind,
       role:  role,
@@ -1063,7 +1199,12 @@
       cost:        (opts.cost  != null) ? (opts.cost  | 0) : d.cost,
       watts:       (opts.watts != null) ? (opts.watts | 0) : d.watts
     };
+    // E22: an in-row cooler faces like a rack: its hot side (where it draws
+    // the hot aisle in) is `orientation`, its front blows into the cold aisle.
+    if (kind === 'inrow') cs.orientation = normOrientation(opts.orientation);
+    return cs;
   }
+  function normOrientation(o) { return (o === 'E' || o === 'S' || o === 'W') ? o : 'N'; }
 
   function findCoolSource(room, csId) {
     if (!room.coolSources) return null;
@@ -1080,11 +1221,19 @@
   // and a return may also coexist on the same tile/kind (a cold-aisle
   // supply next to a hot-aisle return in a tight room) - only a same-kind
   // AND same-role duplicate is rejected.
-  function coolCellOccupied(room, x, y, kind, role) {
+  // CFG2: a cool source covers k x k tiles from its gridCell (one tile on the
+  // 2 ft grid); this asks whether any of them is (x, y).
+  function coolCellOccupied(room, x, y, kind, role, exceptId) {
     if (!room.coolSources) return false;
+    var k = gridScale(room);
     for (var i = 0; i < room.coolSources.length; i++) {
       var c = room.coolSources[i];
-      if (c.gridCell[0] !== x || c.gridCell[1] !== y) continue;
+      if (exceptId && c.id === exceptId) continue;
+      if (isInrow(c)) {                                     // E22: its whole footprint
+        var ft = coolFootprintTiles(c, room), on = false;
+        for (var f = 0; f < ft.length; f++) if (ft[f][0] === x && ft[f][1] === y) on = true;
+        if (!on) continue;
+      } else if (!tileInBlock(c.gridCell, k, x, y)) continue;
       if (kind && c.kind !== kind) continue;
       if (role && (c.role || 'supply') !== role) continue;
       return true;
@@ -1092,16 +1241,54 @@
     return false;
   }
 
+  // CFG2: whether a k x k object fits at gridCell: every tile floor, and
+  // none taken by `taken(x, y)`.
+  function blockFits(room, gridCell, taken) {
+    var ts = blockTiles(gridCell, gridScale(room));
+    for (var i = 0; i < ts.length; i++) {
+      if (!placeable(room, ts[i][0], ts[i][1])) return { ok: false, reason: 'out-of-bounds' };
+    }
+    for (var j = 0; j < ts.length; j++) {
+      if (taken(ts[j][0], ts[j][1])) return { ok: false, reason: 'occupied' };
+    }
+    return { ok: true };
+  }
+
+  // E22: whether an in-row cooler fits at gridCell facing `orientation`:
+  // every tile floor, none under a rack or another in-row cooler (exceptId
+  // skips the one being moved), and no interior wall through it.
+  function inrowFits(room, gridCell, orientation, exceptId) {
+    var tiles = inrowFootprintAt(gridCell, orientation, gridScale(room));
+    for (var i = 0; i < tiles.length; i++) {
+      if (!placeable(room, tiles[i][0], tiles[i][1])) return { ok: false, reason: 'out-of-bounds' };
+      if (cellOccupied(room, tiles[i][0], tiles[i][1], exceptId)) return { ok: false, reason: 'occupied' };
+    }
+    if (wallInside(room, tiles)) return { ok: false, reason: 'wall' };
+    return { ok: true };
+  }
+
   function addCoolSource(room, kind, gridCell, opts) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!placeable(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (kind === 'inrow') {
+      // E22: it stands on the floor in the row, so it needs the tiles a rack
+      // would: clear of racks and other in-row coolers.
+      var ofit = inrowFits(room, [x, y], normOrientation(opts && opts.orientation), null);
+      if (!ofit.ok) return ofit;
+      var ic = createCoolSource({ kind: 'inrow', gridCell: [x, y], orientation: opts && opts.orientation,
+        cfm: opts && opts.cfm, supplyTempF: opts && opts.supplyTempF,
+        cost: opts && opts.cost, watts: opts && opts.watts });
+      if (!room.coolSources) room.coolSources = [];
+      room.coolSources.push(ic);
+      return { ok: true, source: ic };
+    }
     // No rack-tile rejection: cool sources live on physically separate
     // layers (under-floor / ceiling) and may sit on the same tile as
-    // a rack. Same-kind same-role same-tile is still rejected to prevent
-    // silent duplicate placements.
+    // a rack. Same-kind same-role overlap is still rejected to prevent
+    // silent duplicate placements (CFG2: anywhere in the k x k block).
     var role = (opts && opts.role === 'return') ? 'return' : 'supply';
-    if (coolCellOccupied(room, x, y, kind, role)) return { ok: false, reason: 'occupied' };
+    var fit = blockFits(room, [x, y], function (tx, ty) { return coolCellOccupied(room, tx, ty, kind, role); });
+    if (!fit.ok) return fit;
     var cs = createCoolSource({
       kind: kind,
       role: role,
@@ -1133,17 +1320,18 @@
     var c = findCoolSource(room, csId);
     if (!c) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!placeable(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
+    if (isInrow(c)) {                                     // E22: moves like a rack
+      var ofit = inrowFits(room, [x, y], c.orientation, csId);
+      if (!ofit.ok) return ofit;
+      c.gridCell = [x, y];
+      return { ok: true };
+    }
     // Sources may sit on rack tiles (separate layer); reject only a
     // same-kind same-role collision on the destination.
-    for (var i = 0; i < room.coolSources.length; i++) {
-      var other = room.coolSources[i];
-      if (other.id !== csId && other.kind === c.kind &&
-          (other.role || 'supply') === (c.role || 'supply') &&
-          other.gridCell[0] === x && other.gridCell[1] === y) {
-        return { ok: false, reason: 'occupied' };
-      }
-    }
+    var fit = blockFits(room, [x, y], function (tx, ty) {
+      return coolCellOccupied(room, tx, ty, c.kind, c.role || 'supply', csId);
+    });
+    if (!fit.ok) return fit;
     c.gridCell = [x, y];
     return { ok: true };
   }
@@ -1155,8 +1343,23 @@
     if (patch.supplyTempF != null) c.supplyTempF = patch.supplyTempF | 0;
     if (patch.cost != null)        c.cost = Math.max(0, patch.cost | 0);
     if (patch.watts != null)       c.watts = Math.max(0, patch.watts | 0);
-    if (patch.kind === 'overhead' || patch.kind === 'floor') c.kind = patch.kind;
+    // E22: an in-row cooler stays one (it has no overhead or floor form).
+    if ((patch.kind === 'overhead' || patch.kind === 'floor') && !isInrow(c)) c.kind = patch.kind;
     return { ok: true };
+  }
+
+  // E22: turn an in-row cooler a quarter turn, skipping facings whose
+  // footprint would collide or leave the floor (rotateRack's rule).
+  function rotateCoolSource(room, csId) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var c = findCoolSource(room, csId);
+    if (!c || !isInrow(c)) return { ok: false };
+    var seq = ['N', 'E', 'S', 'W'], i = seq.indexOf(c.orientation);
+    for (var step = 1; step < seq.length; step++) {
+      var cand = seq[(i + step) % seq.length];
+      if (inrowFits(room, c.gridCell, cand, csId).ok) { c.orientation = cand; return { ok: true, orientation: cand }; }
+    }
+    return { ok: false, reason: 'no-fit' };
   }
 
   // ── connections layer (N2) ────────────────────────────────────────────
@@ -1194,10 +1397,13 @@
     return null;
   }
 
-  function uplinkCellOccupied(room, x, y) {
+  // CFG2: an ISP uplink covers k x k tiles, like a cool source.
+  function uplinkCellOccupied(room, x, y, exceptId) {
     if (!room.uplinks) return false;
+    var k = gridScale(room);
     for (var i = 0; i < room.uplinks.length; i++) {
-      if (room.uplinks[i].gridCell[0] === x && room.uplinks[i].gridCell[1] === y) return true;
+      if (exceptId && room.uplinks[i].id === exceptId) continue;
+      if (tileInBlock(room.uplinks[i].gridCell, k, x, y)) return true;
     }
     return false;
   }
@@ -1205,8 +1411,8 @@
   function addUplink(room, gridCell, opts) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!placeable(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
-    if (uplinkCellOccupied(room, x, y)) return { ok: false, reason: 'occupied' };
+    var fit = blockFits(room, [x, y], function (tx, ty) { return uplinkCellOccupied(room, tx, ty); });
+    if (!fit.ok) return fit;
     var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, cost: opts && opts.cost, watts: opts && opts.watts, costMo: opts && opts.costMo });
     if (!room.uplinks) room.uplinks = [];
     room.uplinks.push(u);
@@ -1231,11 +1437,8 @@
     var u = findUplink(room, id);
     if (!u) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    if (!placeable(room, x, y)) return { ok: false, reason: 'out-of-bounds' };
-    for (var i = 0; i < room.uplinks.length; i++) {
-      var o = room.uplinks[i];
-      if (o.id !== id && o.gridCell[0] === x && o.gridCell[1] === y) return { ok: false, reason: 'occupied' };
-    }
+    var fit = blockFits(room, [x, y], function (tx, ty) { return uplinkCellOccupied(room, tx, ty, id); });
+    if (!fit.ok) return fit;
     u.gridCell = [x, y];
     return { ok: true };
   }
@@ -1348,13 +1551,170 @@
     return { ok: false };
   }
 
+  // ── CFG2: switching grids ─────────────────────────────────────────────
+  //
+  // convertGrid(room, tileFeet) moves the room to the 2 ft or 1 ft grid and
+  // keeps everything on the same floor. To 1 ft doubles the room's size and
+  // every coordinate: a blocked tile becomes four, a wall edge two, and a
+  // door's spot doubles (it stays 2 ft wide). Back to 2 ft halves them and
+  // refuses ('odd', with `what`) when something sits off the 2 ft grid: a
+  // room an odd number of feet across, an object on an odd foot, a blocked
+  // tile or wall that covers only part of a 2 ft square. A refused switch
+  // changes nothing.
+  // A rack's gridCell is its front row. When its hot side faces north (or
+  // west) the front row is the south (or east) foot of its old 2 ft tile,
+  // so going to 1 ft adds one there.
+  function rackShift(orientation) {
+    var h = hotDir(orientation);
+    return [h[0] < 0 ? 1 : 0, h[1] < 0 ? 1 : 0];
+  }
+  // A rack's (or, with `inrow`, an in-row cooler's) gridCell on the 2 ft
+  // grid from its 1 ft one: its depth steps back by rackShift, and an
+  // in-row cooler's 1 ft width rounds down to the 2 ft tile it sits in.
+  function halfCell(g, orientation, inrow) {
+    var sh = rackShift(orientation), hv = hotDir(orientation);
+    var x = (g[0] - sh[0]) / 2, y = (g[1] - sh[1]) / 2;
+    if (inrow) { if (hv[0] === 0) x = Math.floor(g[0] / 2); else y = Math.floor(g[1] / 2); }
+    return [x, y];
+  }
+  function convertGrid(room, tileFeet) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var to = normTileFeet(tileFeet), from = room.tileFeet === 1 ? 1 : 2;
+    if (to === from) return { ok: true, changed: false };
+    var up = (to === 1);                              // 2 ft -> 1 ft
+    function odd(what) { return { ok: false, reason: 'odd', what: what }; }
+    function half(v) { return v / 2; }
+    function even(v) { return (v % 2) === 0; }
+    var i, j, c, sh;
+    if (!up) {
+      if (!even(room.widthTiles) || !even(room.heightTiles)) return odd('room');
+      for (i = 0; i < room.racks.length; i++) {
+        c = room.racks[i].gridCell; sh = rackShift(room.racks[i].orientation);
+        if (!even(c[0] - sh[0]) || !even(c[1] - sh[1])) return odd('rack');
+      }
+      var cs0 = room.coolSources || [];
+      for (i = 0; i < cs0.length; i++) {
+        if (isInrow(cs0[i])) continue;                // E22: checked below
+        if (!even(cs0[i].gridCell[0]) || !even(cs0[i].gridCell[1])) return odd('cooling');
+      }
+      // E22: an in-row cooler's depth has to line up with the 2 ft grid like
+      // a rack's. Across the row it widens from 1 ft to its whole 2 ft tile,
+      // which must not run into a rack or another cooler.
+      var taken = {};
+      for (i = 0; i < room.racks.length; i++) {
+        footprintAt(halfCell(room.racks[i].gridCell, room.racks[i].orientation, false), room.racks[i].orientation, 1)
+          .forEach(function (t) { taken[t[0] + ',' + t[1]] = true; });
+      }
+      for (i = 0; i < cs0.length; i++) {
+        if (!isInrow(cs0[i])) continue;
+        c = cs0[i].gridCell; sh = rackShift(cs0[i].orientation);
+        var hv = hotDir(cs0[i].orientation);
+        if (hv[0] !== 0 ? !even(c[0] - sh[0]) : !even(c[1] - sh[1])) return odd('inrow');
+        var ft0 = inrowFootprintAt(halfCell(c, cs0[i].orientation, true), cs0[i].orientation, 1);
+        for (j = 0; j < ft0.length; j++) {
+          var key = ft0[j][0] + ',' + ft0[j][1];
+          if (taken[key]) return odd('inrow-room');
+          taken[key] = true;
+        }
+      }
+      var up0 = room.uplinks || [];
+      for (i = 0; i < up0.length; i++) if (!even(up0[i].gridCell[0]) || !even(up0[i].gridCell[1])) return odd('uplink');
+      var bset = {}, bl0 = room.blocked || [];
+      for (i = 0; i < bl0.length; i++) bset[bl0[i][0] + ',' + bl0[i][1]] = true;
+      for (i = 0; i < bl0.length; i++) {
+        var bx = bl0[i][0] - (bl0[i][0] % 2), by = bl0[i][1] - (bl0[i][1] % 2);
+        if (!bset[bx + ',' + by] || !bset[(bx + 1) + ',' + by] || !bset[bx + ',' + (by + 1)] || !bset[(bx + 1) + ',' + (by + 1)]) {
+          return odd('blocked');
+        }
+      }
+      var ws0 = room.walls || [];
+      for (i = 0; i < ws0.length; i++) {
+        var w0 = ws0[i];
+        if (w0.o === 'h' ? !even(w0.y) : !even(w0.x)) return odd('wall');
+        if (w0.door && (w0.o === 'h' ? !even(w0.x) : !even(w0.y))) return odd('door');
+        var mate = findWall(room, w0.o, w0.x + (w0.o === 'h' ? (even(w0.x) ? 1 : -1) : 0),
+                                        w0.y + (w0.o === 'v' ? (even(w0.y) ? 1 : -1) : 0));
+        if (!mate || mate.type !== w0.type) return odd('wall');
+      }
+      var ds0 = perimeterDoors(room);
+      for (i = 0; i < ds0.length; i++) if (!even(ds0[i].pos)) return odd('door');
+    }
+    // Every check passed: convert.
+    var f = up ? function (v) { return v * 2; } : half;
+    var first = room.door ? doorRecord(room.door.wall, f(room.door.pos), room.door.flip) : null;
+    for (i = 0; i < room.racks.length; i++) {
+      var r = room.racks[i], g0 = r.gridCell;
+      sh = rackShift(r.orientation);
+      var g1 = up ? [g0[0] * 2 + sh[0], g0[1] * 2 + sh[1]] : [half(g0[0] - sh[0]), half(g0[1] - sh[1])];
+      ['portIn', 'portOut'].forEach(function (key) {
+        var o = r[key];
+        if (!o) return;
+        // The port's spot on the floor, in the new grid's tiles, less the new gridCell.
+        r[key] = up ? [(g0[0] + o[0]) * 2 - g1[0], (g0[1] + o[1]) * 2 - g1[1]]
+                    : [half(g0[0] + o[0]) - g1[0], half(g0[1] + o[1]) - g1[1]];
+      });
+      r.gridCell = g1;
+    }
+    (room.coolSources || []).forEach(function (cs) {
+      if (isInrow(cs)) {                              // E22: placed like a rack's front row
+        var s2 = rackShift(cs.orientation);
+        cs.gridCell = up ? [cs.gridCell[0] * 2 + s2[0], cs.gridCell[1] * 2 + s2[1]]
+                         : halfCell(cs.gridCell, cs.orientation, true);
+        return;
+      }
+      cs.gridCell = [f(cs.gridCell[0]), f(cs.gridCell[1])];
+    });
+    (room.uplinks || []).forEach(function (u) { u.gridCell = [f(u.gridCell[0]), f(u.gridCell[1])]; });
+    var bl = [];
+    (room.blocked || []).forEach(function (b) {
+      if (up) {
+        bl.push([b[0] * 2, b[1] * 2], [b[0] * 2 + 1, b[1] * 2], [b[0] * 2, b[1] * 2 + 1], [b[0] * 2 + 1, b[1] * 2 + 1]);
+      } else if (even(b[0]) && even(b[1])) {
+        bl.push([half(b[0]), half(b[1])]);
+      }
+    });
+    bl.sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
+    room.blocked = bl;
+    var wl = [];
+    (room.walls || []).forEach(function (w) {
+      if (up) {
+        var a = { o: w.o, x: w.x * 2, y: w.y * 2, type: w.type };
+        var b = { o: w.o, x: w.x * 2 + (w.o === 'h' ? 1 : 0), y: w.y * 2 + (w.o === 'v' ? 1 : 0), type: w.type };
+        if (w.door) { a.door = true; if (w.doorFlip) a.doorFlip = true; }
+        wl.push(a, b);
+      } else if (w.o === 'h' ? even(w.x) : even(w.y)) {    // the first edge of each pair
+        var n = { o: w.o, x: half(w.x), y: half(w.y), type: w.type };
+        if (w.door) { n.door = true; if (w.doorFlip) n.doorFlip = true; }
+        wl.push(n);
+      }
+    });
+    room.walls = wl;
+    room.extraDoors = (room.extraDoors || []).map(function (d) { return doorRecord(d.wall, f(d.pos), d.flip); });
+    room.widthTiles = f(room.widthTiles);
+    room.heightTiles = f(room.heightTiles);
+    room.tileFeet = to;
+    sortWalls(room);
+    // The first door: kept as a record, then collapsed to null at the new
+    // grid's default spot (unflipped), the same rule setDoor keeps.
+    if (first) {
+      var def = defaultDoor(room);
+      room.door = (first.wall === def.wall && first.pos === def.pos && !first.flip) ? null : first;
+    }
+    return { ok: true, changed: true };
+  }
+
   // ── room-level edits ──────────────────────────────────────────────────
 
   function editRoom(room, patch) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
+    // CFG2: a new tile size switches the grid first (and nothing else changes
+    // when that is refused).
+    if (patch.tileFeet != null && normTileFeet(patch.tileFeet) !== (room.tileFeet === 1 ? 1 : 2)) {
+      var cv = convertGrid(room, patch.tileFeet);
+      if (!cv.ok) return cv;
+    }
     if (patch.widthTiles  != null) room.widthTiles  = Math.max(2, patch.widthTiles | 0);
     if (patch.heightTiles != null) room.heightTiles = Math.max(2, patch.heightTiles | 0);
-    if (patch.tileFeet    != null) room.tileFeet    = +patch.tileFeet || 2;
     if (patch.coolingBtu  != null) room.coolingBtu  = Math.max(0, patch.coolingBtu | 0);
     if (patch.powerWatts  != null) room.powerWatts  = Math.max(0, patch.powerWatts | 0);
     if (patch.desiredTempF != null) room.desiredTempF = patch.desiredTempF | 0;
@@ -1375,22 +1735,24 @@
         : null;
     }
 
-    // Drop any rack whose cell is now outside the room.
-    room.racks = room.racks.filter(function (r) {
-      return inBounds(room, r.gridCell[0], r.gridCell[1]);
-    });
-    // Drop any cool source whose tile is now outside the room.
+    // Drop any rack, cool source or uplink that a shrink left even partly
+    // outside the room (CFG2: every tile it covers, so nothing hangs past
+    // a wall; a rack used to stay while its gridCell was inside).
+    function allIn(tiles) {
+      for (var t = 0; t < tiles.length; t++) if (!inBounds(room, tiles[t][0], tiles[t][1])) return false;
+      return true;
+    }
+    var gk = gridScale(room);
+    room.racks = room.racks.filter(function (r) { return allIn(rackFootprintTiles(r, room)); });
     if (room.coolSources && room.coolSources.length) {
-      room.coolSources = room.coolSources.filter(function (c) {
-        return inBounds(room, c.gridCell[0], c.gridCell[1]);
-      });
+      room.coolSources = room.coolSources.filter(function (c) { return allIn(coolFootprintTiles(c, room)); });
     }
     // Drop uplinks now out of bounds, plus any links touching dropped
     // uplinks or dropped racks.
     if (room.uplinks && room.uplinks.length) {
       var keptUp = [], droppedUp = [];
       room.uplinks.forEach(function (u) {
-        if (inBounds(room, u.gridCell[0], u.gridCell[1])) keptUp.push(u);
+        if (allIn(blockTiles(u.gridCell, gk))) keptUp.push(u);
         else droppedUp.push(u.id);
       });
       room.uplinks = keptUp;
@@ -1468,6 +1830,11 @@
     editCoolSource: editCoolSource,
     findCoolSource: findCoolSource,
     coolCellOccupied: coolCellOccupied,
+    coolFootprintTiles: coolFootprintTiles,   // E22
+    inrowFootprintAt: inrowFootprintAt,
+    inrowFits: inrowFits,
+    inrowAt: inrowAt,
+    rotateCoolSource: rotateCoolSource,
     COOL_DEFAULTS: COOL_DEFAULTS,
     RETURN_DEFAULTS: RETURN_DEFAULTS,
     DC_UPS_DEFAULTS: DC_UPS_DEFAULTS,
@@ -1514,6 +1881,19 @@
     isDoorTile: isDoorTile,
     footprintFits: footprintFits,
     cellOccupied: cellOccupied,
+    // CFG2: the 2 ft or 1 ft grid
+    GRID_FEET: GRID_FEET,
+    normTileFeet: normTileFeet,
+    gridScale: gridScale,
+    blockTiles: blockTiles,
+    widthDir: widthDir,
+    footprintAt: footprintAt,
+    rackFootprintTiles: rackFootprintTiles,
+    doorTilesAt: doorTilesAt,
+    doorEdgesAt: doorEdgesAt,
+    wallDoorOwner: wallDoorOwner,
+    uplinkCellOccupied: uplinkCellOccupied,
+    convertGrid: convertGrid,
     nextId: nextId,
     resetIds: resetIds
   };

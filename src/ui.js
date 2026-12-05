@@ -386,7 +386,7 @@
       if (act === 'add-rack') {
         // R5: + Rack always places the standard rack, so it also puts down a
         // rack model armed from the palette (switching to the standard one).
-        var hadModel = !!armedRackModel();
+        var hadModel = !!armedPlaceModel();
         if (hadModel) ui.placeEntry = null;
         ui.armed = (ui.armed === 'add-rack' && !hadModel) ? null : 'add-rack';
         ui.connTool = null; renderArmed();
@@ -439,7 +439,7 @@
       // The stamp stays armed so several can be dropped in a row.
       var armedUp = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
       if (armedUp && armedUp.category === 'isp') {
-        var upcell = pointToCell(ev.clientX, ev.clientY);
+        var upcell = pointToBlock(ev.clientX, ev.clientY);
         if (upcell) {
           var upres = deps.room.addUplink(state, [upcell.x, upcell.y],
             { maxBps: armedUp.bwUpBps, cost: armedUp.cost, watts: armedUp.watts });
@@ -454,6 +454,14 @@
         var doorEl = ev.target.closest('[data-role="door"]');
         if (doorEl) {
           startDoorDrag(ev, (doorEl.getAttribute('data-door-idx') | 0));
+          return;
+        }
+        // E22: an in-row cooler stands in the row, so it is picked and
+        // dragged on the Racks layer like a rack.
+        var inEl = ev.target.closest('.hr-inrow');
+        if (inEl) {
+          select({ kind: 'coolSource', csId: inEl.dataset.coolId });
+          startCoolSourceDrag(inEl.dataset.coolId, ev);
           return;
         }
         var rackEl = ev.target.closest('.hr-rack-tile');
@@ -483,7 +491,9 @@
       }
       if (ui.armed === 'add-rack') {
         var cell = pointToCell(ev.clientX, ev.clientY);
-        if (cell) {
+        if (cell && armedInrowEntry()) {
+          placeInrowAt(armedInrowEntry(), cell);      // E22: stays armed for the next one
+        } else if (cell) {
           // R5: a rack model armed from the palette places that frame and
           // stays armed for the next tile; + Rack places one standard rack.
           var model = armedRackModel();
@@ -500,7 +510,7 @@
           }
         }
       } else if (ui.armed === 'add-diffuser' || ui.armed === 'add-floor') {
-        var ccell = pointToCell(ev.clientX, ev.clientY);
+        var ccell = pointToBlock(ev.clientX, ev.clientY);
         var kind = (ui.armed === 'add-floor') ? 'floor' : 'overhead';
         var cv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
         if (!ccell) {
@@ -569,7 +579,7 @@
         }
         // Empty connections tile: offer Paste Here when an uplink is copied.
         if (uplinkClipboard) {
-          var upcell = pointToCell(ev.clientX, ev.clientY);
+          var upcell = pointToBlock(ev.clientX, ev.clientY);
           if (upcell) {
             ev.preventDefault();
             showSimplePasteMenu(ev.clientX, ev.clientY, function () { pasteUplinkAt(upcell); });
@@ -582,7 +592,7 @@
         if (!t) {
           // Empty cooling tile: offer Paste Here when a cooling source is copied.
           if (coolClipboard) {
-            var ccell = pointToCell(ev.clientX, ev.clientY);
+            var ccell = pointToBlock(ev.clientX, ev.clientY);
             if (ccell) {
               ev.preventDefault();
               showSimplePasteMenu(ev.clientX, ev.clientY, function () { pasteCoolAt(ccell); });
@@ -1006,10 +1016,14 @@
       if (!wasMoved && button === 2 && currentLayer() === 'rack') {
         var underEl = document.elementFromPoint(clientX, clientY);
         var rackEl = underEl && underEl.closest('.hr-rack-tile');
+        var inrowEl = underEl && underEl.closest('.hr-inrow');      // E22
         // W4: an outer door's symbol takes the right-click first.
         var outerDoor = underEl && underEl.closest('[data-role="door"]');
         if (outerDoor && !ui.viewOnly) {
           showFloorContextMenu(clientX, clientY, null, { idx: outerDoor.getAttribute('data-door-idx') | 0 });
+        } else if (inrowEl) {
+          select({ kind: 'coolSource', csId: inrowEl.dataset.coolId });
+          if (!ui.viewOnly) showCoolSourceContextMenu(clientX, clientY, inrowEl.dataset.coolId);
         } else if (rackEl) {
           showRackContextMenu(clientX, clientY, rackEl.dataset.rackId);
         } else if (!ui.viewOnly) {
@@ -1227,8 +1241,9 @@
   function findEmptyAdjacentCell(cell) {
     var dx = [1, 0, -1, 0, 1, 1, -1, -1];
     var dy = [0, 1, 0, -1, 1, -1, 1, -1];
+    var k = gk();                                    // CFG2: a rack is k tiles wide
     for (var i = 0; i < dx.length; i++) {
-      var x = cell[0] + dx[i], y = cell[1] + dy[i];
+      var x = cell[0] + dx[i] * k, y = cell[1] + dy[i] * k;
       if (deps.room.footprintFits(state, [x, y], pasteOrientation()).ok) return { x: x, y: y };
     }
     return null;
@@ -1572,7 +1587,8 @@
       var cs = deps.room.findCoolSource(state, ui.selection.csId);
       if (!cs) return false;
       coolClipboard = { kind: cs.kind, role: cs.role || 'supply', cfm: cs.cfm,
-                        supplyTempF: cs.supplyTempF, cost: cs.cost, watts: cs.watts };
+                        supplyTempF: cs.supplyTempF, cost: cs.cost, watts: cs.watts,
+                        orientation: cs.orientation };
       lastClipboardKind = 'coolSource';
       toast('Cooling source copied.');
       return true;
@@ -1613,7 +1629,7 @@
   function addCoolFromClipboard(x, y) {
     return deps.room.addCoolSource(state, coolClipboard.kind, [x, y], {
       role: coolClipboard.role, cfm: coolClipboard.cfm, supplyTempF: coolClipboard.supplyTempF,
-      cost: coolClipboard.cost, watts: coolClipboard.watts });
+      cost: coolClipboard.cost, watts: coolClipboard.watts, orientation: coolClipboard.orientation });
   }
   function placeCoolResult(res) {
     if (!res.ok) return false;
@@ -1684,8 +1700,8 @@
 
   // In-bounds 4-neighbors of a [x,y] tile (paste-near preference).
   function neighborTiles(cell) {
-    var x = cell[0] | 0, y = cell[1] | 0, out = [];
-    var cand = [[x + 1, y], [x, y + 1], [x - 1, y], [x, y - 1]];
+    var x = cell[0] | 0, y = cell[1] | 0, out = [], k = gk();   // CFG2: k x k items
+    var cand = [[x + k, y], [x, y + k], [x - k, y], [x, y - k]];
     for (var i = 0; i < cand.length; i++) {
       var nx = cand[i][0], ny = cand[i][1];
       if (nx >= 0 && ny >= 0 && nx < state.widthTiles && ny < state.heightTiles) out.push([nx, ny]);
@@ -1708,7 +1724,10 @@
         anchor = deps.room.findRack(state, ui.selection.rackId);
       }
       if (!anchor && state.racks.length) anchor = state.racks[0];
-      cell = anchor ? findEmptyAdjacentCell(anchor.gridCell) : findFirstEmptyCell(pasteOrientation());
+      cell = anchor ? findEmptyAdjacentCell(anchor.gridCell) : null;
+      // F33: a rack boxed in by its row (racks and in-row coolers on every
+      // side) still pastes, on the first free spot.
+      if (!cell) cell = findFirstEmptyCell(pasteOrientation());
     }
     if (!cell) { toast('No empty tile to paste into.'); return true; }
     pasteRackAt(cell);                              // pasteRackAt calls mutated() (F11)
@@ -1774,6 +1793,26 @@
   // F26/W1/W3: the tools armed from the Data Center Floor pane. Each takes
   // every left-click on the room until Esc or its button puts it down.
   function isFloorTool(a) { return a === 'block-tiles' || a === 'draw-walls' || a === 'add-doors'; }
+
+  // CFG2: why the room can't go back to 2 ft tiles (something sits on an odd
+  // foot), from room.convertGrid's refusal.
+  function gridRefusal(res) {
+    var why = {
+      room:    'the room is an odd number of feet across',
+      rack:    'a rack sits on an odd foot',
+      cooling: 'a cooling tile sits on an odd foot',
+      uplink:  'an ISP box sits on an odd foot',
+      blocked: 'some blocked tiles cover only part of a 2 ft square',
+      wall:    'a wall runs on an odd foot or covers half a 2 ft edge',
+      door:    'a door sits on an odd foot',
+      inrow:   'an in-row cooler sits on an odd foot front to back'
+    }[res && res.what];
+    if (res && res.reason === 'view-only') return 'View-only: the build cannot be changed.';
+    if (res && res.what === 'inrow-room')                              // E22
+      return "Can't switch to 2 ft tiles: an in-row cooler would widen to a whole 2 ft tile and run into a rack or another cooler. Move it first.";
+    return why ? "Can't switch to 2 ft tiles: " + why + '. Move it to an even foot first.'
+               : "Can't switch the tile size.";
+  }
 
   // Why a rack can't go where it was dropped.
   function rackFitMessage(reason) {
@@ -1891,14 +1930,16 @@
   function interiorDoorAt(clientX, clientY) {
     var R = deps.room, ed = nearestEdge(clientX, clientY);
     if (ed && !ed.wall) {
-      var on = R.findWall(state, ed.o, ed.x, ed.y);
-      if (on && on.door) return on;
+      var on = R.wallDoorOwner(state, ed.o, ed.x, ed.y);   // CFG2: any edge the door covers
+      if (on) return on;
     }
-    var t = pointToTileUnits(clientX, clientY), cx = Math.floor(t.fx), cy = Math.floor(t.fy);
-    var h = R.findWall(state, 'h', cx, cy), v = R.findWall(state, 'v', cx, cy);
-    h = (h && h.door) ? h : null;
-    v = (v && v.door) ? v : null;
-    if (h && v) return (t.fy - cy) <= (t.fx - cx) ? h : v;
+    // Else the door whose k x k swing square holds the pointer.
+    var t = pointToTileUnits(clientX, clientY), k = gk(), h = null, v = null;
+    (state.walls || []).forEach(function (w) {
+      if (!w.door || t.fx < w.x || t.fx >= w.x + k || t.fy < w.y || t.fy >= w.y + k) return;
+      if (w.o === 'h') h = h || w; else v = v || w;
+    });
+    if (h && v) return (t.fy - h.y) <= (t.fx - v.x) ? h : v;
     return h || v;
   }
 
@@ -2112,6 +2153,42 @@
     return deps.room.rackModelEntry(ui.placeEntry, state.customCatalog);
   }
 
+  // E22: an in-row cooler entry is cooling gear tagged for the Racks layer:
+  // it stands in the row like a rack instead of sitting on the floor or
+  // ceiling. Armed from the palette it places with + Rack's click.
+  function isInrowEntry(e) { return !!e && e.category === 'cooling' && entryLayers(e).indexOf('rack') >= 0; }
+  function armedInrowEntry() {
+    if (ui.armed !== 'add-rack' || !ui.placeEntry) return null;
+    var e = deps.data.getEntry(ui.placeEntry, state.customCatalog);
+    return isInrowEntry(e) ? e : null;
+  }
+  // The rack model or in-row cooler armed from the palette, or null.
+  function armedPlaceModel() { return armedRackModel() || armedInrowEntry(); }
+  // Drop an in-row cooler of catalog entry `e` with its front row on `cell`,
+  // hot side north (R turns it).
+  function placeInrowAt(e, cell) {
+    var res = deps.room.addCoolSource(state, 'inrow', [cell.x, cell.y],
+      { orientation: 'N', cfm: e.cfm, supplyTempF: e.supplyTempF, cost: e.cost, watts: e.watts });
+    if (res.ok) { select({ kind: 'coolSource', csId: res.source.id }); mutated(); }
+    else toast(inrowFitMessage(res.reason));
+    return res.ok;
+  }
+  function inrowFitMessage(reason) {
+    if (reason === 'occupied') return 'A rack or cooler already sits here.';
+    if (reason === 'wall')     return "A cooler can't straddle a wall.";
+    return 'Out of bounds.';
+  }
+  // "C1", "C2", ... in the order the in-row coolers were placed.
+  function inrowLabel(c) {
+    var n = 0, cs = state.coolSources || [];
+    for (var i = 0; i < cs.length; i++) {
+      if (cs[i].kind !== 'inrow') continue;
+      n++;
+      if (cs[i] === c) break;
+    }
+    return 'C' + n;
+  }
+
   // R5: <option>s for the rack details pane's Model dropdown: every rack
   // frame the palette would list (the extended ones only with Extended
   // Catalog on), plus the rack's own model so it always shows.
@@ -2140,12 +2217,12 @@
     ui.placeEntry = (ui.placeEntry === cid) ? null : cid;   // click again to disarm
     if (ui.placeEntry && e.category === 'isp') ui.connTool = 'uplink';
     // R5: a rack model arms rack placement; disarming it puts the tool down.
-    if (e.category === 'rack') ui.armed = ui.placeEntry ? 'add-rack' : null;
+    if (e.category === 'rack' || isInrowEntry(e)) ui.armed = ui.placeEntry ? 'add-rack' : null;
     renderArmed();
     renderPalette();
     if (ui.placeEntry) {
       var where = (e.category === 'isp') ? 'Click the room to place '
-                : (e.category === 'rack') ? 'Click tiles to place the '
+                : (e.category === 'rack' || isInrowEntry(e)) ? 'Click tiles to place the '
                 : 'Click a tile to place ';
       toast(where + e.name + '.');
     }
@@ -2477,6 +2554,7 @@
         // as what it is - the raised-floor air supply.
         if (layer === 'floor')    return 'Raised Floor (Cooling)';
         if (layer === 'overhead') return 'Ceiling (Cooling)';
+        if (layer === 'rack')     return 'In-Row Cooling';      // E22
         return 'Cooling';
       case 'isp':    return 'ISP';
       default:       return 'Other';
@@ -2493,6 +2571,8 @@
       return 'Raised-floor delivery: cold air rises from the underfloor plenum into the cold aisle. Warm "return" tiles instead drain the hot aisle.';
     if (layer === 'overhead')
       return 'Overhead delivery: cold air drops from ceiling diffusers into the cold aisle. Warm "return" units instead drain the hot aisle.';
+    if (layer === 'rack')
+      return 'In-row coolers stand in the row like narrow racks: cold air out the front into the cold aisle, hot air drawn in from the hot aisle behind. Face each one the same way as its row.';
     return '';
   }
 
@@ -2566,7 +2646,8 @@
     var availH = Math.max(60, rect.height - 4);
     var fit = Math.max(1, Math.floor(Math.min(availW / W, availH / H)));
     var px = Math.round(fit * ui.zoom);
-    if (px < MIN_CELL_PX) px = MIN_CELL_PX;
+    var minPx = Math.max(6, Math.round(MIN_CELL_PX / gk()));   // CFG2: per foot, not per tile
+    if (px < minPx) px = minPx;
     if (px > MAX_CELL_PX) px = MAX_CELL_PX;
     return px;
   }
@@ -2703,6 +2784,7 @@
     var R = deps.room;
     var totalW = W * px, totalH = H * px;
     var doors = R.perimeterDoors(state);
+    var k = gk(), dpx = k * px;                    // CFG2: a door is 2 ft, k tiles
 
     // F26: blocked (non-floor) tiles first, so the walls draw over them.
     var html = blockedTilesHtml(W, H, px);
@@ -2721,7 +2803,7 @@
         html += '<div class="' + cls + '" style="' + st + '"></div>';
       }
       var start = 0;
-      gaps.forEach(function (g) { seg(start, g); start = g + 1; });
+      gaps.forEach(function (g) { seg(start, g); start = g + k; });
       seg(start, len);
     });
 
@@ -2733,10 +2815,11 @@
       if (!R.edgeValid(state, w.o, w.x, w.y)) return;
       if (w.door) {
         // Opens into the tile below ('h') or to the right ('v') of the edge.
-        innerDoors += doorSvgHtml(w.o === 'h' ? 'n' : 'w', w.x * px, w.y * px, px, 'hr-door-inner',
+        innerDoors += doorSvgHtml(w.o === 'h' ? 'n' : 'w', w.x * px, w.y * px, dpx, 'hr-door-inner',
                                   'data-role="iwall-door" aria-hidden="true"', w.doorFlip);
         return;
       }
+      if (k > 1 && R.wallDoorOwner(state, w.o, w.x, w.y)) return;   // CFG2: the door's other edge
       var box = w.o === 'h'
         ? 'left:' + (w.x * px - th / 2) + 'px;top:' + (w.y * px - th / 2) + 'px;width:' + (px + th) + 'px;height:' + th + 'px'
         : 'left:' + (w.x * px - th / 2) + 'px;top:' + (w.y * px - th / 2) + 'px;width:' + th + 'px;height:' + (px + th) + 'px';
@@ -2746,9 +2829,9 @@
 
     // Outer doors: r x r, one edge ON the wall, the opening INTO the room.
     doors.forEach(function (d, i) {
-      var left = (d.wall === 'e') ? totalW - px : (d.wall === 'w') ? 0 : d.pos * px;
-      var top  = (d.wall === 's') ? totalH - px : (d.wall === 'n') ? 0 : d.pos * px;
-      html += doorSvgHtml(d.wall, left, top, px, '',
+      var left = (d.wall === 'e') ? totalW - dpx : (d.wall === 'w') ? 0 : d.pos * px;
+      var top  = (d.wall === 's') ? totalH - dpx : (d.wall === 'n') ? 0 : d.pos * px;
+      html += doorSvgHtml(d.wall, left, top, dpx, '',
         'data-role="door" data-door-idx="' + i + '" tabindex="0" role="button" ' +
         'title="Drag to move this door along the walls; right-click to flip its hinge"', d.flip);
     });
@@ -2848,13 +2931,17 @@
   // The pixel footprint of a rack in the overhead view. The 0.5-tile body
   // extends in the hot (orientation) direction, so the cold face stays flush
   // with gridCell. Shared by renderRacks + the marquee hit-test.
-  function rackPixelRect(r, px) {
-    var x = r.gridCell[0] * px, y = r.gridCell[1] * px, w = px, h = px;
+  // CFG2: k tiles wide and 1.5k deep (2 ft by 3 ft on either grid), the
+  // cold face flush with gridCell's front edge.
+  // `wTiles` is the width in tiles (k for a rack, 1 for an in-row cooler).
+  function rackPixelRect(r, px, wTiles) {
+    var k = gk(), d = 1.5 * k, wt = (wTiles == null) ? k : wTiles;
+    var x = r.gridCell[0] * px, y = r.gridCell[1] * px, w = wt * px, h = wt * px;
     switch (r.orientation) {
-      case 'N': y = (r.gridCell[1] - 0.5) * px; h = 1.5 * px; break;
-      case 'S': h = 1.5 * px; break;
-      case 'E': w = 1.5 * px; break;
-      case 'W': x = (r.gridCell[0] - 0.5) * px; w = 1.5 * px; break;
+      case 'N': y = (r.gridCell[1] + 1 - d) * px; h = d * px; break;
+      case 'S': h = d * px; break;
+      case 'E': w = d * px; break;
+      case 'W': x = (r.gridCell[0] + 1 - d) * px; w = d * px; break;
     }
     return { x: x, y: y, w: w, h: h };
   }
@@ -2886,6 +2973,26 @@
                 '<span class="hr-rack-label-overlay">' + esc(label) + '</span>' +
                 '<span class="hr-cold hr-cold-' + coldSide + '"></span>' +
                 '<span class="hr-hot hr-hot-' + r.orientation + '"></span>' +
+              '</div>';
+    }
+    // E22: in-row coolers stand in the rows with the racks: a narrow cabinet
+    // one tile wide and as deep as a rack, with the cold strip on its front
+    // and the hot strip on its back.
+    var ics = state.coolSources || [];
+    for (var ii = 0; ii < ics.length; ii++) {
+      var ic = ics[ii];
+      if (ic.kind !== 'inrow') continue;
+      var ipr = rackPixelRect(ic, px, 1), ilab = inrowLabel(ic);
+      var isel = (ui.selection.kind === 'coolSource' && ui.selection.csId === ic.id);
+      var itip = 'In-row cooler ' + ilab + ' · ' + ic.cfm + ' CFM @ ' + ic.supplyTempF + '°F · ' +
+                 Math.round(deps.engine.coolSourceBtu(ic)).toLocaleString() + ' BTU/hr · $' +
+                 (ic.cost || 0).toLocaleString() + ' · ' + (ic.watts || 0) + ' W';
+      html += '<div class="hr-inrow' + (isel ? ' hr-rack-sel' : '') + '" data-cool-id="' + esc(ic.id) + '"' +
+              ' title="' + esc(itip) + '"' +
+              ' style="left:' + ipr.x + 'px;top:' + ipr.y + 'px;width:' + ipr.w + 'px;height:' + ipr.h + 'px">' +
+                '<span class="hr-rack-label-overlay">' + esc(ilab) + '</span>' +
+                '<span class="hr-cold hr-cold-' + oppositeOf(ic.orientation) + '"></span>' +
+                '<span class="hr-hot hr-hot-' + ic.orientation + '"></span>' +
               '</div>';
     }
     els.roomRacks.innerHTML = html;
@@ -2927,9 +3034,11 @@
     // 2 ft Ø, inscribed in the same one-tile box. Leave a 1 px hairline
     // gap so the symbol doesn't paint over the grid lines.
     var inset = 1;
-    var size = Math.max(4, px - inset * 2);
+    var size = Math.max(4, gk() * px - inset * 2);   // CFG2: 2 ft on either grid
+    var hasInrow = false;
     for (var i = 0; i < state.coolSources.length; i++) {
       var c = state.coolSources[i];
+      if (c.kind === 'inrow') { hasInrow = true; continue; }   // E22: drawn with the racks
       var x = c.gridCell[0] * px + inset;
       var y = c.gridCell[1] * px + inset;
       var isReturn = (c.role === 'return');
@@ -2974,6 +3083,9 @@
     }
     els.roomCoolFloor.innerHTML = floorHtml;
     els.roomCoolOver.innerHTML  = overHtml;
+    // E22: in-row coolers are drawn by renderRacks; redraw them after an
+    // edit (and once more after the last one goes).
+    if (hasInrow || (els.roomRacks && els.roomRacks.querySelector('.hr-inrow'))) renderRacks();
   }
 
   // Drag a placed cool source to a new tile. Snap-to-grid; reject onto
@@ -3049,7 +3161,8 @@
     menu.innerHTML =
       '<button data-ctx="cool-copy">Copy</button>' +
       '<button data-ctx="cool-paste"' + (coolClipboard ? '' : ' disabled') + '>Paste</button>' +
-      '<button data-ctx="cool-flip">' + (c.kind === 'floor' ? 'Convert to overhead' : 'Convert to floor') + '</button>' +
+      (c.kind === 'inrow' ? '<button data-ctx="cool-rotate">Rotate</button>'
+        : '<button data-ctx="cool-flip">' + (c.kind === 'floor' ? 'Convert to overhead' : 'Convert to floor') + '</button>') +
       '<button data-ctx="cool-delete" class="hr-ctx-danger">Delete</button>';
     document.body.appendChild(menu);
     var vw = window.innerWidth, vh = window.innerHeight;
@@ -3065,7 +3178,10 @@
         pasteCoolAuto(c);                           // drop a copy on a free tile near this one
       } else if (act === 'cool-delete') {
         deps.room.removeCoolSource(state, csId);
+        select({ kind: 'none' });
         renderCoolSources(); mutated();
+      } else if (act === 'cool-rotate') {
+        rotateSelectedCooler(csId);
       } else if (act === 'cool-flip') {
         deps.room.editCoolSource(state, csId, { kind: c.kind === 'floor' ? 'overhead' : 'floor' });
         renderCoolSources(); mutated();
@@ -3078,18 +3194,17 @@
 
   // ── N4: connections layer (directed IN/OUT ports + ISP) ─────────────
 
-  function portRadius() { return Math.max(4, Math.round(ui.cellPx * 0.16)); }
+  function portRadius() { return Math.max(4, Math.round(ui.cellPx * gk() * 0.16)); }
 
-  // The cell behind a rack (its hot/back side), where the OUT (uplink)
-  // port sits - one full tile from the IN port so the two never overlap.
-  function rackBackCell(r) {
-    var x = r.gridCell[0], y = r.gridCell[1];
-    switch (r.orientation) {
-      case 'S': return { x: x,     y: y + 1 };
-      case 'E': return { x: x + 1, y: y };
-      case 'W': return { x: x - 1, y: y };
-      default:  return { x: x,     y: y - 1 };   // 'N'
-    }
+  // CFG2: the centers of a rack's front and back 2 ft squares, in tiles from
+  // the room's corner. On the 2 ft grid they are gridCell's center and the
+  // center of the cell behind it (its hot/back side).
+  function rackSquareCenters(r) {
+    var k = gk(), m = (k - 1) / 2;
+    var h = r.orientation === 'S' ? [0, 1] : r.orientation === 'E' ? [1, 0] : r.orientation === 'W' ? [-1, 0] : [0, -1];
+    var w = (r.orientation === 'E' || r.orientation === 'W') ? [0, 1] : [1, 0];
+    var fx = r.gridCell[0] + 0.5 + m * w[0] + m * h[0], fy = r.gridCell[1] + 0.5 + m * w[1] + m * h[1];
+    return { front: { x: fx, y: fy }, back: { x: fx + k * h[0], y: fy + k * h[1] }, hot: h, k: k };
   }
 
   // Pixel position of a connection port. Defaults: OUT (purple) near the
@@ -3102,20 +3217,18 @@
     if (r) {
       var stored = (which === 'in') ? r.portIn : r.portOut;
       if (stored) return { x: (r.gridCell[0] + stored[0]) * px, y: (r.gridCell[1] + stored[1]) * px };
+      var sq = rackSquareCenters(r);
       if (which === 'out') {
         // Sit the OUT port midway between the centered rack label and the
-        // cold-side edge: 0.125 tile off the anchor center toward the cold
-        // side (opposite the hot/back cell). Clears the label without
-        // overlapping the cold line.
-        var b0 = rackBackCell(r);
-        var cdx = (r.gridCell[0] - b0.x) * 0.125, cdy = (r.gridCell[1] - b0.y) * 0.125;
-        return { x: (r.gridCell[0] + 0.5 + cdx) * px, y: (r.gridCell[1] + 0.5 + cdy) * px };
+        // cold-side edge: 0.125 of a 2 ft square off the front square's
+        // center toward the cold side. Clears the label without overlapping
+        // the cold line.
+        return { x: (sq.front.x - sq.hot[0] * 0.125 * sq.k) * px, y: (sq.front.y - sq.hot[1] * 0.125 * sq.k) * px };
       }
-      var bc = rackBackCell(r);
-      return { x: (bc.x + 0.5) * px, y: (bc.y + 0.5) * px };
+      return { x: sq.back.x * px, y: sq.back.y * px };
     }
     var u = deps.room.findUplink(state, id);
-    if (u) return { x: (u.gridCell[0] + 0.5) * px, y: (u.gridCell[1] + 0.5) * px };
+    if (u) return { x: (u.gridCell[0] + gk() / 2) * px, y: (u.gridCell[1] + gk() / 2) * px };
     return null;
   }
 
@@ -3206,10 +3319,10 @@
 
     // ISP glyphs (single upload port marked with a ring).
     var ups = state.uplinks || [];
-    var sz = Math.max(10, px - 4);
+    var gkk = gk(), sz = Math.max(10, gkk * px - 4);   // CFG2: a 2 ft box on either grid
     for (var k = 0; k < ups.length; k++) {
       var up = ups[k];
-      var cx = (up.gridCell[0] + 0.5) * px, cy = (up.gridCell[1] + 0.5) * px, half = sz / 2;
+      var cx = (up.gridCell[0] + gkk / 2) * px, cy = (up.gridCell[1] + gkk / 2) * px, half = sz / 2;
       var over2 = upOver[up.id] && upOver[up.id].over;
       var upSel = (ui.selection.kind === 'uplink' && ui.selection.upId === up.id) ? ' hr-uplink-sel' : '';
       var upTgt = (dp && dp.targetId === up.id) ? ' hr-uplink-linkend' : '';
@@ -3260,8 +3373,9 @@
     if (!els.roomDemarc) return;
     var ups = state.uplinks || [];
     var px = ui.cellPx;
-    var inset = Math.max(2, Math.floor(px * 0.18));
-    var g = Math.max(8, px - inset * 2);
+    var bpx = gk() * px;                             // CFG2: a 2 ft box on either grid
+    var inset = Math.max(2, Math.floor(bpx * 0.18));
+    var g = Math.max(8, bpx - inset * 2);
     var html = '';
     for (var i = 0; i < ups.length; i++) {
       var u = ups[i];
@@ -3293,7 +3407,7 @@
     var linkEl = ev.target.closest('.hr-link');
     // Place-uplink tool: click empty floor (not a port/glyph/rack) to drop one.
     if (ui.connTool === 'uplink' && !upEl && !rackEl && !portEl) {
-      var cell = pointToCell(ev.clientX, ev.clientY);
+      var cell = pointToBlock(ev.clientX, ev.clientY);
       if (cell) {
         var uv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
         var uopts = (uv && uv.category === 'isp')
@@ -3754,7 +3868,7 @@
   function renderArmed() {
     // Only the Racks layer's "+ Rack" prompt stays in the top toolbar;
     // every non-Rack layer's instructions move to the details pane.
-    var armedModel = (ui.armed === 'add-rack') ? armedRackModel() : null;
+    var armedModel = (ui.armed === 'add-rack') ? armedPlaceModel() : null;
     var msg = armedModel ? 'Click tiles to place the ' + armedModel.name + '. Esc when done.'
             : (ui.armed === 'add-rack') ? 'Click a tile to place a rack.'
             : (ui.armed === 'block-tiles') ? 'Click or drag across tiles to block or unblock them. Shift+drag fills a rectangle. Esc when done.'
@@ -3854,6 +3968,23 @@
     var y = Math.floor((clientY - rect.top) / px);
     if (x < 0 || y < 0 || x >= state.widthTiles || y >= state.heightTiles) return null;
     return { x: x, y: y };
+  }
+
+  // CFG2: tiles per 2 ft run, 1 on the 2 ft grid and 2 on the 1 ft grid.
+  // Racks, cooling tiles, ISP boxes and doors keep their size in feet, so on
+  // the 1 ft grid they span k tiles.
+  function gk() { return deps.room.gridScale(state); }
+  // The top-left tile of a k x k block (a cooling tile or ISP box) centered
+  // under the pointer and kept inside the room; pointToCell on the 2 ft grid.
+  function pointToBlock(clientX, clientY) {
+    var k = gk();
+    if (k === 1) return pointToCell(clientX, clientY);
+    if (!pointToCell(clientX, clientY)) return null;
+    var rect = els.room.getBoundingClientRect(), px = ui.cellPx || 36;
+    var x = Math.floor((clientX - rect.left) / px - (k - 1) / 2);
+    var y = Math.floor((clientY - rect.top) / px - (k - 1) / 2);
+    return { x: Math.max(0, Math.min(state.widthTiles - k, x)),
+             y: Math.max(0, Math.min(state.heightTiles - k, y)) };
   }
 
   function oppositeOf(o) {
@@ -4055,17 +4186,23 @@
   function renderCoolEditPane() {
     var c = deps.room.findCoolSource(state, ui.selection.csId);
     if (!c) { ui.selection = { kind: 'none' }; renderRack(); return; }
-    var isRet = (c.role === 'return');
+    var isRet = (c.role === 'return'), isIn = (c.kind === 'inrow');
     els.rackLabel.style.borderLeft = '';
     els.rackLabel.style.paddingLeft = '';
-    els.rackLabel.textContent = isRet
+    els.rackLabel.textContent = isIn ? ('In-Row Cooler ' + inrowLabel(c))
+      : isRet
       ? (c.kind === 'floor' ? 'Floor Return' : 'Return Grille')
       : (c.kind === 'floor' ? 'Floor Diffuser' : 'Overhead Diffuser');
     els.rackReadout.textContent = '';
     els.rackReadout.className = 'hr-readout';
     // E16: returns drain the hot aisle (proxy-ΔT removal); supplies chill the
     // cold aisle (CFM × ΔT). Show the matching capacity + placement hint.
-    var capNote = isRet
+    var capNote = isIn
+      ? ('Cooling: ' + Math.round(deps.engine.coolSourceBtu(c)).toLocaleString() +
+         ' BTU/hr. It blows cold air out its front into the cold aisle and pulls hot air back in ' +
+         'from the hot aisle behind, so it cools the racks beside it. Face it the same way as its row ' +
+         '(R turns it).')
+      : isRet
       ? ('Drains up to ' + Math.round(deps.engine.returnDrainBtu(c)).toLocaleString() +
          ' BTU/hr - place on the HOT (exhaust) aisle.')
       : ('Cooling: ' + Math.round(deps.engine.coolSourceBtu(c)).toLocaleString() +
@@ -4075,10 +4212,13 @@
            : '.'));
     els.rackElev.innerHTML =
       '<div class="hr-edit-pane">' +
-        '<label class="hr-field"><b>Kind</b><select data-edit-cs="kind">' +
+        (isIn
+          ? '<div class="hr-field"><b>Hot side</b><span>' + esc(c.orientation) + '</span>' +
+            '<button type="button" data-edit-cs-rot="1">Rotate</button></div>'
+          : '<label class="hr-field"><b>Kind</b><select data-edit-cs="kind">' +
           '<option value="overhead"' + (c.kind === 'overhead' ? ' selected' : '') + '>' + (isRet ? 'Overhead return' : 'Overhead diffuser') + '</option>' +
           '<option value="floor"' + (c.kind === 'floor' ? ' selected' : '') + '>' + (isRet ? 'Floor return' : 'Floor diffuser') + '</option>' +
-        '</select></label>' +
+        '</select></label>') +
         '<label class="hr-field"><b>CFM</b><input type="number" min="0" step="50" data-edit-cs="cfm" value="' + c.cfm + '"></label>' +
         '<label class="hr-field"><b>' + (isRet ? 'Return °F' : 'Supply °F') + '</b><input type="number" min="32" max="100" data-edit-cs="supplyTempF" value="' + c.supplyTempF + '"></label>' +
         '<label class="hr-field"><b>Cost $</b><input type="number" min="0" step="100" data-edit-cs="cost" value="' + (c.cost || 0) + '"></label>' +
@@ -4096,6 +4236,8 @@
         renderCoolSources(); renderDetails(); renderRack(); mutated();
       });
     });
+    var crot = els.rackElev.querySelector('[data-edit-cs-rot]');
+    if (crot) crot.addEventListener('click', function () { rotateSelectedCooler(ui.selection.csId); });
     var cdel = els.rackElev.querySelector('[data-edit-cs-del]');
     if (cdel) cdel.addEventListener('click', function () {
       deps.room.removeCoolSource(state, ui.selection.csId);
@@ -4225,9 +4367,14 @@
     els.rackReadout.className = 'hr-readout';
     els.rackElev.innerHTML =
       '<div class="hr-edit-pane">' +
-        '<label class="hr-field"><b>Width (tiles)</b><input type="number" min="2" max="80" data-edit-floor="widthTiles" value="' + st.widthTiles + '"></label>' +
-        '<label class="hr-field"><b>Height (tiles)</b><input type="number" min="2" max="80" data-edit-floor="heightTiles" value="' + st.heightTiles + '"></label>' +
-        '<label class="hr-field"><b>Tile size (ft)</b><input type="number" min="1" max="6" step="0.5" data-edit-floor="tileFeet" value="' + st.tileFeet + '"></label>' +
+        '<label class="hr-field"><b>Width (tiles)</b><input type="number" min="2" max="' + (80 * gk()) + '" data-edit-floor="widthTiles" value="' + st.widthTiles + '"></label>' +
+        '<label class="hr-field"><b>Height (tiles)</b><input type="number" min="2" max="' + (80 * gk()) + '" data-edit-floor="heightTiles" value="' + st.heightTiles + '"></label>' +
+        '<label class="hr-field"><b>Tile size</b><select data-edit-floor="tileFeet" title="' +
+          'The floor grid. 1 ft tiles place racks and cooling to the foot; 2 ft tiles are the classic raised-floor grid. ' +
+          'Switching converts the room in place.">' +
+          '<option value="2"' + (st.tileFeet === 1 ? '' : ' selected') + '>2 ft</option>' +
+          '<option value="1"' + (st.tileFeet === 1 ? ' selected' : '') + '>1 ft</option>' +
+        '</select></label>' +
         blockedHtml +
         wallsHtml +
         outerHtml +
@@ -4266,7 +4413,12 @@
         } else {
           patch[k] = v;
         }
-        deps.room.editRoom(state, patch);
+        var er = deps.room.editRoom(state, patch);
+        if (er && er.ok === false) {                // CFG2: a grid switch it can't make
+          toast(gridRefusal(er));
+          renderRack();                             // put the field back
+          return;
+        }
         renderRoom(); renderRack(); renderDetails(); mutated();
       });
     });
@@ -5402,9 +5554,11 @@
       var cds = deps.room.findCoolSource(state, ui.selection.csId);
       if (cds) {
         var cbtu = deps.engine.coolSourceBtu(cds);
-        html += '<h3 class="hr-h">' + (cds.kind === 'floor' ? 'Floor Diffuser' : 'Overhead Diffuser') + '</h3>';
+        var cdIn = (cds.kind === 'inrow');
+        html += '<h3 class="hr-h">' + (cdIn ? 'In-Row Cooler ' + esc(inrowLabel(cds))
+          : cds.kind === 'floor' ? 'Floor Diffuser' : 'Overhead Diffuser') + '</h3>';
         var cp = [
-          ['Tile', '(' + cds.gridCell[0] + ', ' + cds.gridCell[1] + ')'],
+          [cdIn ? 'Front' : 'Tile', '(' + cds.gridCell[0] + ', ' + cds.gridCell[1] + ')' + (cdIn ? ', hot side ' + cds.orientation : '')],
           ['CFM', cds.cfm],
           ['Supply', cds.supplyTempF + '°F'],
           ['Cooling', Math.round(cbtu) + ' BTU/hr'],
@@ -5747,7 +5901,17 @@
   }
   function isViewOnly() { return ui.viewOnly; }
 
+  // E22: turn an in-row cooler a quarter turn (R, Rotate, its menu).
+  function rotateSelectedCooler(csId) {
+    var c = deps.room.findCoolSource(state, csId);
+    if (!c || c.kind !== 'inrow') return;
+    var res = deps.room.rotateCoolSource(state, csId);
+    if (res.ok) { renderCoolSources(); renderDetails(); renderRack(); mutated(); }
+    else toast('No room to turn this cooler here.');
+  }
+
   function rotateSelectedRack() {
+    if (ui.selection.kind === 'coolSource') { rotateSelectedCooler(ui.selection.csId); return; }
     if (ui.selection.kind === 'racks') { rotateSelectedRacks(); return; }
     if (ui.selection.kind === 'none') return;
     var id = ui.selection.rackId;
@@ -5783,6 +5947,12 @@
 
   function removeSelected() {
     if (ui.selection.kind === 'racks') { removeSelectedRacks(); return; }
+    if (ui.selection.kind === 'coolSource') {       // a selected cooling unit (E22, F32)
+      deps.room.removeCoolSource(state, ui.selection.csId);
+      select({ kind: 'none' });
+      renderCoolSources(); mutated();
+      return;
+    }
     if (ui.selection.kind === 'device') {
       var res = deps.room.removeDevice(state, ui.selection.rackId, ui.selection.uStart);
       if (!res.ok && res.reason === 'locked') { toast('Device is locked - unlock first.'); return; }
@@ -5988,10 +6158,11 @@
     var dN = y, dS = totalH - y, dW = x, dE = totalW - x;
     var minD = Math.min(dN, dS, dW, dE);
     var wall, pos;
-    if (minD === dN)       { wall = 'n'; pos = Math.floor(x / px); }
-    else if (minD === dS)  { wall = 's'; pos = Math.floor(x / px); }
-    else if (minD === dW)  { wall = 'w'; pos = Math.floor(y / px); }
-    else                   { wall = 'e'; pos = Math.floor(y / px); }
+    var half = (gk() - 1) / 2;                       // CFG2: center the k-tile door on the pointer
+    if (minD === dN)       { wall = 'n'; pos = Math.floor(x / px - half); }
+    else if (minD === dS)  { wall = 's'; pos = Math.floor(x / px - half); }
+    else if (minD === dW)  { wall = 'w'; pos = Math.floor(y / px - half); }
+    else                   { wall = 'e'; pos = Math.floor(y / px - half); }
     pos = deps.room.clampDoorPos(state, wall, pos);
     return { wall: wall, pos: pos };
   }
@@ -6072,9 +6243,24 @@
       ui.drag.target = snap;
       previewDoor(snap, ui.drag.doorIdx);
     } else if (ui.drag.kind === 'coolSource') {
+      var dcs = deps.room.findCoolSource(state, ui.drag.csId);
+      if (dcs && dcs.kind === 'inrow') {
+        // E22: a landing outline like a rack drag's, red where it won't fit.
+        var icl = pointToCell(ev.clientX, ev.clientY);
+        if (icl) {
+          clearRackGhosts();
+          var ipr = rackPixelRect({ gridCell: [icl.x, icl.y], orientation: dcs.orientation }, ui.cellPx, 1);
+          var iok = deps.room.inrowFits(state, [icl.x, icl.y], dcs.orientation, dcs.id).ok;
+          var ig = document.createElement('div');
+          ig.className = 'hr-rack-ghost' + (iok ? '' : ' hr-rack-ghost-bad');
+          ig.style.cssText = 'left:' + ipr.x + 'px;top:' + ipr.y + 'px;width:' + ipr.w + 'px;height:' + ipr.h + 'px';
+          els.room.appendChild(ig);
+        }
+        return;
+      }
       // Snap to tile; preview by repositioning the symbol in whichever
       // layer (floor / overhead) currently hosts it.
-      var ccell = pointToCell(ev.clientX, ev.clientY);
+      var ccell = pointToBlock(ev.clientX, ev.clientY);
       if (!ccell) return;
       var sel = '[data-cool-id="' + ui.drag.csId + '"]';
       var el = els.roomCoolFloor.querySelector(sel) ||
@@ -6087,14 +6273,15 @@
       }
     } else if (ui.drag.kind === 'place') {
       // Cooling/uplink drag from the palette: outline the target tile.
-      var pcell = pointToCell(ev.clientX, ev.clientY);
+      var pcell = (ui.drag.entry && (ui.drag.entry.category === 'rack' || isInrowEntry(ui.drag.entry)))
+        ? pointToCell(ev.clientX, ev.clientY) : pointToBlock(ev.clientX, ev.clientY);
       if (pcell) showPlacePreview(pcell.x, pcell.y);
     } else if (ui.drag.kind === 'uplink') {
       // N7: move an existing ISP. room.moveUplink only commits to a valid
       // (in-bounds, unoccupied) tile, so the box snaps cleanly and never
       // previews an illegal spot; re-render so the demarc box + any linked
       // rack lines follow the cursor.
-      var ucell = pointToCell(ev.clientX, ev.clientY);
+      var ucell = pointToBlock(ev.clientX, ev.clientY);
       if (ucell) {
         var umv = deps.room.moveUplink(state, ui.drag.upId, [ucell.x, ucell.y]);
         if (umv.ok) renderConnections();
@@ -6156,18 +6343,21 @@
       el.className = 'hr-place-preview';
       els.room.appendChild(el);
     }
+    var bpx = gk() * px;                             // CFG2: a 2 ft square on either grid
     el.style.left   = (x * px) + 'px';
     el.style.top    = (y * px) + 'px';
-    el.style.width  = px + 'px';
-    el.style.height = px + 'px';
+    el.style.width  = bpx + 'px';
+    el.style.height = bpx + 'px';
   }
 
   // Drop a cooling diffuser / floor diffuser / uplink at the tile under
   // the cursor. The active layer decides the kind (the palette only
   // surfaces items for the current layer, so the entry always matches).
   function placePaletteEntryAt(e, clientX, clientY) {
-    var cell = pointToCell(clientX, clientY);
+    var asRack = (e.category === 'rack' || isInrowEntry(e));
+    var cell = asRack ? pointToCell(clientX, clientY) : pointToBlock(clientX, clientY);
     if (!cell) { toast('Out of bounds.'); return; }
+    if (isInrowEntry(e)) { placeInrowAt(e, cell); return; }   // E22
     if (e.category === 'rack') {
       // R5: drop a rack of this frame model on the tile under the cursor.
       var rres = deps.room.addRack(state, [cell.x, cell.y], 'N', e.id);
@@ -6349,13 +6539,16 @@
       }
     } else if (d.kind === 'coolSource') {
       if (d.moved) {
-        var ccell = pointToCell(ev.clientX, ev.clientY);
+        var dIn = deps.room.findCoolSource(state, d.csId);
+        dIn = !!(dIn && dIn.kind === 'inrow');          // E22: moves like a rack
+        var ccell = dIn ? pointToCell(ev.clientX, ev.clientY) : pointToBlock(ev.clientX, ev.clientY);
         if (ccell) {
           var cm = deps.room.moveCoolSource(state, d.csId, [ccell.x, ccell.y]);
           if (cm.ok) { renderCoolSources(); mutated(); }
           else {
             renderCoolSources();             // snap back
-            if (cm.reason === 'occupied') toast('Another same-kind cool source is there.');
+            if (dIn && cm.reason !== 'view-only') toast(inrowFitMessage(cm.reason));
+            else if (cm.reason === 'occupied') toast('Another same-kind cool source is there.');
           }
         } else {
           renderCoolSources();

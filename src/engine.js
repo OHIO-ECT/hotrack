@@ -265,7 +265,7 @@
         location: { kind: 'room' },
         message: 'Heat output ' + Math.round(rs.btu) + ' BTU/hr exceeds cooling ' +
           rs.coolingCap + (rs.coolingAdded > 0
-            ? ' (' + rs.coolingBase + ' room + ' + rs.coolingAdded + ' diffusers)' : '') + '.' });
+            ? ' (' + rs.coolingBase + ' room + ' + rs.coolingAdded + ' from cooling units)' : '') + '.' });
     }
     // E20: cold supply needs a return path. If the supplies push more air than
     // the return vents (plus the base plant's diffuse room return) can pull
@@ -368,11 +368,11 @@
       if (rs.coolingCap >= rs.btu && rs.btu > 0) {
         var hf = computeHeatField(room, room);
         var HOTSPOT_BTU = 1500;          // tile heat over this is "noticeable" after diffusion
-        if (hf.max > HOTSPOT_BTU) {
+        if (hf.peak > HOTSPOT_BTU) {      // CFG2: the hottest 2 ft square
           out.push({ severity: 'warn', code: 'ROOM_HOTSPOT',
             location: { kind: 'room' },
             message: 'Aggregate cooling sufficient, but a tile peaks at ' +
-              Math.round(hf.max) + ' BTU/hr - place a diffuser closer to the hot zone.' });
+              Math.round(hf.peak) + ' BTU/hr - place a diffuser closer to the hot zone.' });
         }
       }
     }
@@ -513,6 +513,37 @@
     return out;
   }
 
+  // CFG2: tiles per 2 ft run, 1 on the 2 ft grid and 2 on the 1 ft grid
+  // (room.gridScale's rule, kept here so the engine needs no room module).
+  // A rack is k tiles wide and 2k deep. Each tile of its width is a lane,
+  // and each lane has three k-tile bands, so a 2 ft square keeps its zone on
+  // all four of its 1 ft tiles:
+  //   intake   the k tiles in front (b = -1 .. -k), the cold aisle it draws on
+  //   under    the front half of the rack (b = 0 .. k-1), where a floor
+  //            supply feeds it from below
+  //   exhaust  the back half (b = k .. 2k-1), where its heat lands
+  // On the 2 ft grid each band is one tile: coldNeighbor, gridCell and
+  // hotNeighbor, exactly as before. intake[j] is served by exhaust[k-1-j]
+  // and under[j] by exhaust[j], one tile each, so drains spread evenly.
+  function gridK(room) { return (room && room.tileFeet === 1) ? 2 : 1; }
+  function rackLanes(rack, k) {
+    k = k || 1;
+    var h = hotDirVec(rack.orientation);
+    var wd = (rack.orientation === 'E' || rack.orientation === 'W') ? [0, 1] : [1, 0];
+    var x0 = rack.gridCell[0] | 0, y0 = rack.gridCell[1] | 0, out = [];
+    for (var a = 0; a < k; a++) {
+      var bx = x0 + a * wd[0], by = y0 + a * wd[1];
+      var lane = { intake: [], under: [], exhaust: [] };
+      for (var j = 0; j < k; j++) {
+        lane.intake.push({ x: bx - (j + 1) * h[0], y: by - (j + 1) * h[1] });
+        lane.under.push({ x: bx + j * h[0], y: by + j * h[1] });
+        lane.exhaust.push({ x: bx + (k + j) * h[0], y: by + (k + j) * h[1] });
+      }
+      out.push(lane);
+    }
+    return out;
+  }
+
   function clampCell(c, W, H, fallback) {
     if (c.x < 0 || c.x >= W || c.y < 0 || c.y >= H) {
       return { x: fallback.x, y: fallback.y };
@@ -520,12 +551,25 @@
     return c;
   }
 
-  function getSourceCells(rack, W, H, catalog) {
+  // CFG2: a rack's heat lands on its exhaust band, split evenly across its
+  // k x k tiles (the one hot tile, all of it, on the 2 ft grid). `k`
+  // defaults to 1.
+  function getSourceCells(rack, W, H, catalog, k) {
     var btu = summarizeRack(rack, catalog).btu;
-    var body = { x: rack.gridCell[0], y: rack.gridCell[1] };
-    var hot = hotNeighbor(rack);
-    hot = clampCell(hot, W, H, body);
-    return [{ x: hot.x, y: hot.y, btu: btu }];
+    k = k || 1;
+    if (k === 1) {
+      var body = { x: rack.gridCell[0], y: rack.gridCell[1] };
+      var hot = clampCell(hotNeighbor(rack), W, H, body);
+      return [{ x: hot.x, y: hot.y, btu: btu }];
+    }
+    var lanes = rackLanes(rack, k), out = [];
+    for (var i = 0; i < lanes.length; i++) {
+      for (var j = 0; j < k; j++) {
+        var hx = clampCell(lanes[i].exhaust[j], W, H, lanes[i].under[0]);
+        out.push({ x: hx.x, y: hx.y, btu: btu / (k * k) });
+      }
+    }
+    return out;
   }
 
   // UI7: hot-aisle / cold-aisle helper. Two racks placed back-to-back
@@ -548,6 +592,9 @@
     var contained = Object.create(null);
     var aisles = [];
     var racks = (room && room.racks) || [];
+    // CFG2: spacings scale with the grid. Back to back is 4k - 1 tiles
+    // between front rows; an aisle up to 3k tiles (6 ft) wider still counts.
+    var k = gridK(room), sepLo = 4 * k - 1, sepHi = 4 * k - 1 + 3 * k;
     for (var i = 0; i < racks.length; i++) {
       for (var j = i + 1; j < racks.length; j++) {
         var A = racks[i], B = racks[j];
@@ -556,25 +603,31 @@
         if (da[0] !== -db[0] || da[1] !== -db[1]) continue;
         var dx = B.gridCell[0] - A.gridCell[0];
         var dy = B.gridCell[1] - A.gridCell[1];
-        var ha = hotNeighbor(A), hb = hotNeighbor(B);
-        var cells;
+        // The exhaust tile of each (CFG2: the row of its exhaust band nearest
+        // its body, so the aisle covers both racks' whole back halves).
+        var ha = rackLanes(A, k)[0].exhaust[0], hb = rackLanes(B, k)[0].exhaust[0];
+        var cells, ln;
         if (da[1] !== 0) {                       // vertical facing (N/S)
           if (dx !== 0) continue;                // same column
           if (sgn(dy) !== da[1]) continue;       // B sits on A's HOT side (hot-aisle, not cold)
           var sepV = Math.abs(dy);
-          if (sepV < 3 || sepV > 6) continue;    // back-to-back (3) .. ~2-tile aisle (6)
+          if (sepV < sepLo || sepV > sepHi) continue;    // back-to-back (3) .. ~2-tile aisle (6) on 2 ft
           cells = [];
-          for (var yy = Math.min(ha.y, hb.y); yy <= Math.max(ha.y, hb.y); yy++) {
-            cells.push({ x: A.gridCell[0], y: yy });
+          for (ln = 0; ln < k; ln++) {
+            for (var yy = Math.min(ha.y, hb.y); yy <= Math.max(ha.y, hb.y); yy++) {
+              cells.push({ x: A.gridCell[0] + ln, y: yy });
+            }
           }
         } else {                                  // horizontal facing (E/W)
           if (dy !== 0) continue;                // same row
           if (sgn(dx) !== da[0]) continue;
           var sepH = Math.abs(dx);
-          if (sepH < 3 || sepH > 6) continue;
+          if (sepH < sepLo || sepH > sepHi) continue;
           cells = [];
-          for (var xx = Math.min(ha.x, hb.x); xx <= Math.max(ha.x, hb.x); xx++) {
-            cells.push({ x: xx, y: A.gridCell[1] });
+          for (ln = 0; ln < k; ln++) {
+            for (var xx = Math.min(ha.x, hb.x); xx <= Math.max(ha.x, hb.x); xx++) {
+              cells.push({ x: xx, y: A.gridCell[1] + ln });
+            }
           }
         }
         contained[A.id] = true;
@@ -611,12 +664,21 @@
     var racks = (room && room.racks) || [];
     function inb(x, y) { return x >= 0 && x < W && y >= 0 && y < H; }
     function add(set, x, y) { if (inb(x, y)) set[y * W + x] = true; }
+    var gk = gridK(room);
     for (var i = 0; i < racks.length; i++) {
-      var bx = racks[i].gridCell[0] | 0, by = racks[i].gridCell[1] | 0;
-      var h = hotNeighbor(racks[i]);  add(hot,  h.x, h.y);
-      var c = coldNeighbor(racks[i]); add(cold, c.x, c.y);
-      if (inb(c.x, c.y) && inb(h.x, h.y)) coldToHot[c.y * W + c.x] = h.y * W + h.x;
-      if (inb(bx, by) && inb(h.x, h.y)) underToHot[by * W + bx] = h.y * W + h.x;
+      // CFG2: one lane per tile of the rack's width, each with k-tile bands
+      // (one lane of one-tile bands on the 2 ft grid).
+      var lanes = rackLanes(racks[i], gk);
+      for (var ln = 0; ln < lanes.length; ln++) {
+        var L = lanes[ln];
+        for (var j = 0; j < gk; j++) {
+          var h = L.exhaust[j], c = L.intake[j], u = L.under[j], hc = L.exhaust[gk - 1 - j];
+          add(hot, h.x, h.y);
+          add(cold, c.x, c.y);
+          if (inb(c.x, c.y) && inb(hc.x, hc.y)) coldToHot[c.y * W + c.x] = hc.y * W + hc.x;
+          if (inb(u.x, u.y) && inb(h.x, h.y)) underToHot[u.y * W + u.x] = h.y * W + h.x;
+        }
+      }
     }
     var aisles = (aisleInfo && aisleInfo.aisles) || [];
     for (var a = 0; a < aisles.length; a++) {
@@ -668,6 +730,10 @@
   var RETURN_REACH_DECAY = 0.06; // gate falloff per tile of Manhattan distance to a return
   var RETURN_REACH_FLOOR = 0.3;  // a far return still captures this much (room-wide circulation)
   var BASELINE_RETURN_FF = 0.5;  // the plant's diffuse room return is weaker than a placed vent
+  // E22: how far (in 2 ft runs) an in-row cooler's air reaches along its
+  // aisles: racks whose fronts sit this close to its front share its supply,
+  // racks whose backs sit this close to its back share its return.
+  var INROW_REACH = 3;
 
   // B2: the heat overlay normalizes the post-diffusion field against this
   // FIXED reference (BTU/hr per tile) instead of the field's own max, so the
@@ -704,18 +770,68 @@
     // drains its own hot tile with whatever capacity it had left over.
     var supplies = [], returns = [];
     var i, c, x, y, zone;
+    // CFG2: on the 1 ft grid a 2 ft source covers k x k tiles; each tile is
+    // a sub-source carrying 1/k^2 of its air and cooling. Distances count in
+    // 2 ft runs (d / k) and the floor stencil reaches k tiles, so a room
+    // converted to 1 ft cools the way it did on 2 ft.
+    var k = gridK(room), share = 1 / (k * k), subs = [];
+    var racks = room.racks || [];
+    // E22: an in-row cooler blows its air out the front into the cold aisle,
+    // where the racks beside it draw it in, and pulls the same air back from
+    // the hot aisle behind it. Its supply is split across the intake tiles of
+    // the racks whose fronts sit within INROW_REACH of its front, and its
+    // return across the exhaust tiles of the racks whose backs sit within
+    // reach of its back, a nearer rack taking more (1 / (1 + d), d in 2 ft
+    // runs). With no rack in reach its air leaves from the tiles in front of
+    // it and comes back into its own back half. Each piece is a sub-source
+    // carrying fraction `f` of the cooler; `ret` marks the return pieces.
+    function inrowSubs(c) {
+      var lane = rackLanes({ gridCell: c.gridCell, orientation: c.orientation }, k)[0];
+      function spread(ref, band, own, isRet) {
+        var picks = [], tot = 0;
+        for (var r = 0; r < racks.length; r++) {
+          var lanes = rackLanes(racks[r], k), tiles = [], d = 1e9;
+          for (var a = 0; a < lanes.length; a++) {
+            for (var j = 0; j < k; j++) {
+              var t = lanes[a][band][j];
+              tiles.push(t);
+              d = Math.min(d, Math.abs(t.x - ref.x) + Math.abs(t.y - ref.y));
+            }
+          }
+          d = d / k;
+          if (d > INROW_REACH) continue;
+          picks.push({ tiles: tiles, w: 1 / (1 + d) });
+          tot += 1 / (1 + d);
+        }
+        if (!picks.length) { picks.push({ tiles: own, w: 1 }); tot = 1; }
+        for (var p = 0; p < picks.length; p++) {
+          var pt = picks[p].tiles, f = picks[p].w / tot / pt.length;
+          for (var q = 0; q < pt.length; q++) subs.push({ c: c, x: pt[q].x, y: pt[q].y, f: f, ret: isRet });
+        }
+      }
+      spread(lane.intake[0], 'intake', lane.intake, false);
+      spread(lane.exhaust[k - 1], 'exhaust', lane.exhaust, true);
+    }
     for (i = 0; i < room.coolSources.length; i++) {
       c = room.coolSources[i];
-      x = c.gridCell[0] | 0; y = c.gridCell[1] | 0;
+      if (c.kind === 'inrow') { inrowSubs(c); continue; }
+      for (var sb = 0; sb < k * k; sb++) {
+        subs.push({ c: c, x: (c.gridCell[0] | 0) + (sb % k), y: (c.gridCell[1] | 0) + ((sb / k) | 0) });
+      }
+    }
+    for (i = 0; i < subs.length; i++) {
+      c = subs[i].c;
+      x = subs[i].x; y = subs[i].y;
+      var fr = (subs[i].f != null) ? subs[i].f : share;
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
       zone = zoneFor(y * W + x, sets);
-      if (c.role === 'return') {
-        var capCfm = (c.cfm | 0) * RETURN_FACTOR[zone];   // effective airflow it can pull (cold-aisle returns pull poorly)
+      if (c.role === 'return' || subs[i].ret) {
+        var capCfm = (c.cfm | 0) * fr * RETURN_FACTOR[zone];   // effective airflow it can pull (cold-aisle returns pull poorly)
         if (capCfm <= 0) continue;
         returns.push({ x: x, y: y, remCfm: capCfm });
         continue;
       }
-      var coolBtu = coolSourceBtu(c);
+      var coolBtu = coolSourceBtu(c) * fr;
       if (coolBtu <= 0) continue;
       // Open-bottom rack: a FLOOR supply under a rack (not on a hot tile) feeds
       // it from below and earns full cold-aisle credit; a cold-aisle supply
@@ -727,7 +843,7 @@
       var eff = feedsRack ? SUPPLY_FACTOR.cold : SUPPLY_FACTOR[zone];
       var servedHot = (underHot != null) ? underHot
         : (zone === 'cold' && sets.coldToHot) ? sets.coldToHot[y * W + x] : null;
-      supplies.push({ x: x, y: y, cfm: (c.cfm | 0), coolBtu: coolBtu * eff,
+      supplies.push({ x: x, y: y, cfm: (c.cfm | 0) * fr, coolBtu: coolBtu * eff,
                       kind: c.kind, underHot: underHot, servedHot: servedHot,
                       weighted: 0, need: 0, gate: 0 });
     }
@@ -742,7 +858,7 @@
       var rfx = refIdx % W, rfy = (refIdx / W) | 0;
       var order = [];
       for (var ri = 0; ri < returns.length; ri++) {
-        order.push({ ri: ri, d: Math.abs(returns[ri].x - rfx) + Math.abs(returns[ri].y - rfy) });
+        order.push({ ri: ri, d: (Math.abs(returns[ri].x - rfx) + Math.abs(returns[ri].y - rfy)) / k });
       }
       order.sort(function (a, b) { return a.d - b.d; });
       var need = s.cfm, weighted = 0;
@@ -779,7 +895,7 @@
       if (sp.underHot != null) {
         var uy = (sp.underHot / W) | 0, ux = sp.underHot - uy * W;
         out.push({ x: ux, y: uy, btu: -q * UNDER_REACH_OWN, drain: true });
-        var nb = [[sp.x + 1, sp.y], [sp.x - 1, sp.y], [sp.x, sp.y + 1], [sp.x, sp.y - 1]];
+        var nb = [[sp.x + k, sp.y], [sp.x - k, sp.y], [sp.x, sp.y + k], [sp.x, sp.y - k]];
         for (var ni = 0; ni < nb.length; ni++) {
           var nx = nb[ni][0], ny = nb[ni][1];
           if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
@@ -794,10 +910,10 @@
         out.push({ x: sp.x, y: sp.y, btu: -q * (1 - SUPPLY_REACH_HOT) });
       } else if (sp.kind === 'floor') {
         out.push({ x: sp.x, y: sp.y, btu: -q * 0.40 });
-        if (sp.y > 0)     out.push({ x: sp.x,     y: sp.y - 1, btu: -q * 0.15 });
-        if (sp.y < H - 1) out.push({ x: sp.x,     y: sp.y + 1, btu: -q * 0.15 });
-        if (sp.x > 0)     out.push({ x: sp.x - 1, y: sp.y,     btu: -q * 0.15 });
-        if (sp.x < W - 1) out.push({ x: sp.x + 1, y: sp.y,     btu: -q * 0.15 });
+        if (sp.y > k - 1) out.push({ x: sp.x,     y: sp.y - k, btu: -q * 0.15 });
+        if (sp.y < H - k) out.push({ x: sp.x,     y: sp.y + k, btu: -q * 0.15 });
+        if (sp.x > k - 1) out.push({ x: sp.x - k, y: sp.y,     btu: -q * 0.15 });
+        if (sp.x < W - k) out.push({ x: sp.x + k, y: sp.y,     btu: -q * 0.15 });
       } else {
         out.push({ x: sp.x, y: sp.y, btu: -q });
       }
@@ -840,6 +956,7 @@
       } else {
         supCfm += (cs[i].cfm | 0);
         supBtu += coolSourceBtu(cs[i]);
+        if (cs[i].kind === 'inrow') retCfm += (cs[i].cfm | 0);   // E22: it takes its own air back
       }
     }
     retCfm += base / (1.08 * HOT_AISLE_PROXY_F);    // diffuse plant room return
@@ -930,6 +1047,10 @@
   // field the engine gave before walls had types.
   function wallCoefficients(room, W, H, blk) {
     var N = W * H;
+    // CFG2: on the 1 ft grid a wall edge is half as long and the field runs
+    // k^2 times as many passes, so a leak or a pass-through per pass is 1/k
+    // of the 2 ft figure to move the same heat per foot of wall.
+    var gk = gridK(room);
     var mode = new Uint8Array(N * 4), k = new Float64Array(N * 4), trap = new Float64Array(N);
     var drywall = wallTypeOf('drywall') || { pass: 0, leak: 0, trap: 1 };
     var wt = room.wallTypes || null;
@@ -952,11 +1073,11 @@
     }
     function setSide(b, T, isOuter) {
       if (isOuter) {
-        if (T.leak > 0) { mode[b] = 3; k[b] = 1 - T.leak; } else mode[b] = 1;
+        if (T.leak > 0) { mode[b] = 3; k[b] = 1 - T.leak / gk; } else mode[b] = 1;
       } else if (T.pass >= 1) {
         mode[b] = 0;
       } else if (T.pass > 0) {
-        mode[b] = 2; k[b] = T.pass;
+        mode[b] = 2; k[b] = T.pass / gk;
       } else {
         mode[b] = 1;
       }
@@ -1355,10 +1476,19 @@
   function computeHeatField(room, catalog, opts) {
     var W = room.widthTiles | 0;
     var H = room.heightTiles | 0;
-    if (W <= 0 || H <= 0) return { field: new Float32Array(0), max: 0, W: 0, H: 0 };
+    if (W <= 0 || H <= 0) return { field: new Float32Array(0), max: 0, peak: 0, W: 0, H: 0 };
 
-    var iters = (opts && opts.iterations) || 12;
-    if (W * H > 4000) iters = Math.min(iters, 6);
+    // CFG2: the field is tuned per 2 ft tile. On the 1 ft grid each 2 ft pass
+    // is k^2 diffusion sub-passes (the same spread per foot), each keeping
+    // the k^2-th root of the pass's loss, and the source lands once at the
+    // end of the pass as it does on the 2 ft grid. Adding it every sub-pass
+    // instead spreads the fresh heat early and leaves a lone rack's peak at
+    // 75% of its 2 ft reading; this way it is 103%, with the same total. The
+    // result is scaled by k^2 so a tile reads as heat per 2 ft square, the
+    // unit ROOM_HOTSPOT and the color ramp expect.
+    var gk = gridK(room), gk2 = gk * gk;
+    var iters = ((opts && opts.iterations) || 12) * gk2;
+    if (W * H > 4000 * gk2) iters = Math.min(iters, 6 * gk2);
 
     var N = W * H;
     var S = new Float32Array(N);
@@ -1370,7 +1500,7 @@
     for (var i = 0; i < room.racks.length; i++) {
       var rk = room.racks[i];
       var factor = contained[rk.id] ? 0.5 : 1;
-      var srcs = getSourceCells(rk, W, H, catalog);
+      var srcs = getSourceCells(rk, W, H, catalog, gk);
       for (var k = 0; k < srcs.length; k++) {
         var idx = srcs[k].y * W + srcs[k].x;
         S[idx] += srcs[k].btu * factor;
@@ -1408,6 +1538,14 @@
     // sees. See wallCoefficients.
     var wc = wallCoefficients(room, W, H, blk);
     var wMode = wc.mode, wK = wc.k, wTrap = wc.trap;
+    // CFG2: a sub-pass's loss per tile. Only the 1 ft row against a wall
+    // traps, so it takes the trap of the whole 2 ft edge tile (k times as
+    // much), which keeps the edge square's mean near the 2 ft 0.94.
+    var subLoss = null;
+    if (gk2 !== 1) {
+      subLoss = new Float64Array(N);
+      for (var sl = 0; sl < N; sl++) subLoss[sl] = Math.pow(loss + wTrap[sl] * WALL_TRAP * gk, 1 / gk2);
+    }
 
     // E21: ADVECTION - heat drifts toward the return vents (their suction
     // biases airflow), not just isotropic diffusion. Build a per-tile drift
@@ -1416,14 +1554,24 @@
     // then weights the UPWIND neighbor more and the DOWNWIND neighbor less
     // (weights still sum to 1, so the pass stays stable + bounded). No placed
     // returns -> no drift -> isotropic (the old behavior, unchanged).
-    var ADV_MAX = 0.6;        // max neighbor-weight asymmetry (keep < 1 so weights stay >= 0)
-    var DRIFT_DECAY = 0.12;   // drift strength falls off per tile from the nearest return
+    var ADV_MAX = 0.6 / gk;   // max neighbor-weight asymmetry (keep < 1 so weights stay >= 0)
+    var DRIFT_DECAY = 0.12 / gk;   // drift strength falls off per tile from the nearest return
     var gx = null, gy = null, rets = [];
     if (room.coolSources) {
       for (var rci = 0; rci < room.coolSources.length; rci++) {
-        var rcc = room.coolSources[rci];
-        if (rcc.role !== 'return') continue;
-        var rrx = rcc.gridCell[0] | 0, rry = rcc.gridCell[1] | 0;
+        var rcc = room.coolSources[rci], rrx, rry;
+        if (rcc.kind === 'inrow') {
+          // E22: an in-row cooler pulls the hot aisle into the middle of its
+          // back half.
+          var il = rackLanes({ gridCell: rcc.gridCell, orientation: rcc.orientation }, gk)[0];
+          rrx = (il.exhaust[0].x + il.exhaust[gk - 1].x) / 2;
+          rry = (il.exhaust[0].y + il.exhaust[gk - 1].y) / 2;
+        } else if (rcc.role !== 'return') {
+          continue;
+        } else {
+          // CFG2: a 2 ft return pulls from the middle of its k x k tiles.
+          rrx = (rcc.gridCell[0] | 0) + (gk - 1) / 2; rry = (rcc.gridCell[1] | 0) + (gk - 1) / 2;
+        }
         if (rrx < 0 || rrx >= W || rry < 0 || rry >= H) continue;
         rets.push({ x: rrx, y: rry, cfm: (rcc.cfm | 0) || 1 });
       }
@@ -1454,6 +1602,7 @@
     }
 
     for (var it = 0; it < iters; it++) {
+      var srcNow = ((it + 1) % gk2 === 0) ? src : 0;    // every pass on the 2 ft grid
       for (var y = 0; y < H; y++) {
         for (var x = 0; x < W; x++) {
           var p = y * W + x;
@@ -1471,7 +1620,7 @@
           var w = m === 0 ? F[p - 1] : m === 1 ? c : m === 2 ? wK[b4 + 2] * F[p - 1] + (1 - wK[b4 + 2]) * c : wK[b4 + 2] * c;
           m = wMode[b4 + 3];
           var e = m === 0 ? F[p + 1] : m === 1 ? c : m === 2 ? wK[b4 + 3] * F[p + 1] + (1 - wK[b4 + 3]) * c : wK[b4 + 3] * c;
-          var cellLoss = loss + wTrap[p] * WALL_TRAP;   // edge 0.94, corner 0.96 (vs 0.92 interior)
+          var cellLoss = subLoss ? subLoss[p] : loss + wTrap[p] * WALL_TRAP;   // edge 0.94, corner 0.96 (vs 0.92 interior)
           // Drift-biased weights: a return to the EAST (gx>0) means heat flows
           // east, so p draws MORE from its WEST (upwind) neighbor and less from
           // the EAST (downwind) one. Symmetric so the five weights sum to 1.
@@ -1481,15 +1630,31 @@
             wW = 0.2 * (1 + ix); wE = 0.2 * (1 - ix);
             wN = 0.2 * (1 + iy); wS = 0.2 * (1 - iy);
           }
-          Fp[p] = (wN * n + wS * s + wW * w + wE * e + 0.2 * c) * cellLoss + S[p] * src;
+          Fp[p] = (wN * n + wS * s + wW * w + wE * e + 0.2 * c) * cellLoss + S[p] * srcNow;
         }
       }
       // swap F and Fp
       var tmp = F; F = Fp; Fp = tmp;
     }
+    if (gk2 !== 1) for (var sc = 0; sc < N; sc++) F[sc] *= gk2;
     var max = 0;
     for (var m = 0; m < N; m++) if (F[m] > max) max = F[m];
-    return { field: F, max: max, W: W, H: H };
+    // CFG2: `peak` is the hottest 2 ft square, the unit ROOM_HOTSPOT's
+    // threshold is set in: the tile max on the 2 ft grid, the best k x k
+    // window mean on the 1 ft grid (a single 1 ft tile can poke a little
+    // above its square's mean).
+    var peak = max;
+    if (gk2 !== 1) {
+      peak = 0;
+      for (var py = 0; py + gk <= H; py++) {
+        for (var px = 0; px + gk <= W; px++) {
+          var ws = 0;
+          for (var qy = 0; qy < gk; qy++) for (var qx = 0; qx < gk; qx++) ws += F[(py + qy) * W + px + qx];
+          if (ws / gk2 > peak) peak = ws / gk2;
+        }
+      }
+    }
+    return { field: F, max: max, peak: peak, W: W, H: H };
   }
 
   // ---- color stop interpolation (for ui.js) ---------------------------
@@ -1600,6 +1765,8 @@
     ROOM_RETURN_F: ROOM_RETURN_F,
     HEAT_REF: HEAT_REF,
     computeHeatField: computeHeatField,
+    gridK: gridK,
+    rackLanes: rackLanes,
     heatColor: heatColor,
     heatColorRGB: heatColorRGB
   };
