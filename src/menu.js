@@ -113,8 +113,11 @@
   }
 
   // ── Extended Catalog (vendor-specific entries) ───────────────────────
+  // UI30: on by default; only a saved '0' (the user turned it off) starts
+  // it off, so clearing the key (Firefox boot, Clear All Local Data) turns
+  // it back on.
 
-  var extendedOn = false;
+  var extendedOn = true;
   function extendedEnabled() { return extendedOn; }
   function refreshExtendedBadge() {
     // The toggle now lives in the palette header. Both the badge text
@@ -122,7 +125,10 @@
     var el = document.querySelector('[data-role="hr-extcat-state"]');
     if (el) el.textContent = extendedOn ? 'On' : 'Off';
     var b = document.querySelector('[data-act="toggle-extended-cat"]');
-    if (b) b.classList.toggle('on', extendedOn);
+    if (b) {
+      b.classList.toggle('on', extendedOn);
+      b.setAttribute('aria-pressed', extendedOn ? 'true' : 'false');
+    }
   }
   function applyExtended(on) {
     extendedOn = !!on;
@@ -139,7 +145,7 @@
   function initExtended() {
     var v = null;
     try { v = localStorage.getItem(XC_KEY); } catch (e) {}
-    applyExtended(v === '1');
+    applyExtended(v !== '0');
   }
   function toggleExtended() {
     applyExtended(!extendedOn);
@@ -378,6 +384,34 @@
     var btn = $('hr-scenlib-btn');
     if (pop) pop.hidden = true;
     if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  // UI31: keep a menu flyout inside the window. A flyout opens level with
+  // its row, so a long list from a low row (SCHN 011) ran off the bottom of
+  // the screen. A flyout with no flyouts inside it is capped at the
+  // window's height (it scrolls past that; capping one that holds flyouts
+  // would clip them); then any flyout is lifted until its bottom clears the
+  // window, but never above the window's top.
+  var FLY_MARGIN = 8;
+  function fitFlyout(fly) {
+    if (!fly) return;
+    fly.style.top = '';
+    fly.style.maxHeight = '';
+    fly.style.overflowY = '';
+    var r = fly.getBoundingClientRect();
+    if (!r.height) return;                                   // not showing
+    var avail = window.innerHeight - 2 * FLY_MARGIN;
+    var leaf = !fly.querySelector('.hr-flyout, .hr-scenlib-flyout');
+    if (leaf && r.height > avail) {
+      var cs = getComputedStyle(fly);
+      var chrome = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) +
+                   parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      fly.style.maxHeight = Math.max(80, avail - (cs.boxSizing === 'border-box' ? 0 : chrome)) + 'px';
+      fly.style.overflowY = 'auto';
+      r = fly.getBoundingClientRect();
+    }
+    var lift = Math.min(r.bottom - (window.innerHeight - FLY_MARGIN), r.top - FLY_MARGIN);
+    if (lift > 0) fly.style.top = ((parseFloat(getComputedStyle(fly).top) || 0) - lift) + 'px';
   }
 
   function buildMenu() {
@@ -1814,6 +1848,7 @@
       } catch (e) {}
       applyHideNotes(false);   // reflect the cleared toggle in the open menu
       applyShowKpis(false);    // KPIs default OFF
+      applyExtended(true);     // UI30: Extended defaults ON
       menuOpen(false);
       NS.ui.toast('Cleared local preferences.');
       return;
@@ -1902,6 +1937,27 @@
       ev.stopPropagation();
       menuToggle();
     });
+
+    // UI31: fit each hamburger flyout as it opens (every opener adds the
+    // 'open' class), and each Scenarios dropdown category as the pointer
+    // enters it (those open on :hover).
+    var menuEl = $('hr-menu');
+    if (menuEl && typeof MutationObserver === 'function') {
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var t = muts[i].target;
+          if (t.classList && t.classList.contains('hr-flyout') && t.classList.contains('open')) fitFlyout(t);
+        }
+      }).observe(menuEl, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    }
+    var scenPop = $('hr-scenlib-popup');
+    if (scenPop) {
+      scenPop.addEventListener('mouseover', function (ev) {
+        var host = ev.target.closest && ev.target.closest('.hr-scenlib-cat-host');
+        if (!host || (ev.relatedTarget && host.contains(ev.relatedTarget))) return;
+        fitFlyout(host.querySelector('.hr-scenlib-flyout'));
+      });
+    }
 
     document.addEventListener('click', function (ev) {
       // Walk up; route data-act if found, then close menu when click is outside.

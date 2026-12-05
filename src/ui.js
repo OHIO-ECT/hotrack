@@ -334,7 +334,7 @@
     els.palQueue      = els.palette.querySelector('#hr-pal-queue');
     // The Extended badge lives in the palette but its persisted state is
     // applied by menu.init() before ui.mount() builds this DOM. Sync the
-    // class now so a previously-on toggle isn't stuck rendering grey.
+    // class now so the toggle (on by default, UI30) isn't stuck rendering grey.
     var extBtn = els.palette.querySelector('.hr-extcat-badge');
     if (extBtn && NS.menu && NS.menu.extendedEnabled && NS.menu.extendedEnabled()) {
       extBtn.classList.add('on');

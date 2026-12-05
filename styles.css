@@ -2266,7 +2266,9 @@ html[data-theme="dark"] .hr-scenlib-cat-row { color: var(--hr-accent); }
   top: -6px;
   min-width: 240px;
   max-width: 320px;
-  max-height: 70vh;
+  /* UI31: up to the window less 8px a side and its 12px of border and
+     padding; menu.js fitFlyout lifts it so its bottom stays on screen. */
+  max-height: calc(100vh - 28px);
   overflow-y: auto;
   background: var(--hr-surface);
   color: var(--hr-ink);
@@ -2276,6 +2278,16 @@ html[data-theme="dark"] .hr-scenlib-cat-row { color: var(--hr-accent); }
   padding: 4px 0;
 }
 .hr-scenlib-cat-host:hover > .hr-scenlib-flyout { display: block; }
+/* F30: a strip over the popup's border and the 2px gap, so the pointer
+   keeps its category hovered on the way into the list. */
+.hr-scenlib-cat-host:hover::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: 6px;
+}
 .hr-scenlib-item {
   display: block;
   padding: 6px 14px;

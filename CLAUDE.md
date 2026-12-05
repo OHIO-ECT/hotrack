@@ -98,6 +98,9 @@ is **optional** (an empty library is fine; the flyout re-renders via
 extended catalog even when the menu's "Extended Catalog" toggle is OFF,
 so a faculty member loading a student's code that references a Dell
 R650 still resolves the device. The toggle only gates palette display.
+It is ON by default (user 2026-12-05: "Extended should be on by
+default"): only a saved `hotrack.catalogExt` of '0' starts it off, so
+clearing the key (Firefox boot, Clear All Local Data) turns it back on.
 
 ## Invariants (do not break)
 
