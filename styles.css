@@ -334,7 +334,7 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-danger:hover {
   font-size: 0.82rem;
   color: var(--hr-ink-muted);
 }
-/* "External" row in the Scenario Library flyout. Mirrors the look of
+/* "External" row in the Library flyout. Mirrors the look of
    a category-host row but uses a different data-act that replaces the
    Library body with the External body. Sits at the TOP of the Library
    flyout with a bottom border to separate it from the built-in
@@ -2139,9 +2139,11 @@ html[data-theme="dark"] .hr-blocked {
   filter: brightness(1.08);
 }
 
-/* "Add Custom" action button in the palette header (left of Extended).
-   Same pill shape as the Extended badge; it's an action, not a toggle. */
+/* "Add" action button in the palette header (left of Extended); it opens
+   Add Custom Device. Same pill shape as the Extended badge; it's an action,
+   not a toggle. */
 .hr-addcustom-badge {
+  white-space: nowrap;
   border: 1px solid var(--hr-line);
   background: var(--hr-surface);
   color: var(--hr-ink-muted);
@@ -2353,7 +2355,8 @@ html[data-theme="dark"] .hr-scenlib-title { color: var(--hr-accent); }
   margin-left: 2px;
 }
 .hr-pal-chip.on.desc::after { content: " \25BC"; }   /* ▼ descending */
-.hr-pal-vendor {
+/* UI29: the palette's type filter (was a vendor filter). */
+.hr-pal-type {
   flex: 1 1 auto;
   min-width: 80px;
   padding: 2px 4px;

@@ -163,7 +163,7 @@
     }
   }
 
-  // When the user picks "Scenario Library" inside the Scenarios group,
+  // When the user picks "Library" inside the Scenarios group,
   // we hide the Scenarios group flyout entirely and re-anchor the
   // Library category flyout to the SAME slot the group occupied (one
   // level up in the DOM) so only one flyout is visible at a time.
@@ -393,7 +393,7 @@
           '<a href="#" data-act="load-scenario">Load Scenario</a>' +
           '<a href="#" data-act="scenario-builder">Scenario Builder</a>' +
           '<div class="hr-menu-flyout-host">' +
-            '<a href="#" data-act="scenariosmenu">Scenario Library ▸</a>' +
+            '<a href="#" data-act="scenariosmenu">Library ▸</a>' +
             '<div id="hr-scenariossub" class="hr-flyout" role="menu">' + scenarioItems + '</div>' +
             '<div id="hr-scenariossub-external" class="hr-flyout" role="menu">' +
               buildExternalFlyoutHtml() +
@@ -1335,7 +1335,7 @@
           } else if (primary) {
             // Load the first scenario from the file into the live room so
             // the user is dropped straight into it. Matches the in-app
-            // Scenario Library click - including the notes popup.
+            // Library click - including the notes popup.
             var st = NS.scenarios.loadScenario(primary.name);
             if (st) {
               NS.encoding.clearHash();
@@ -1510,11 +1510,10 @@
 
   // About: the standard ECT About box (src/iz-about.js, canonical copy in
   // Nightshift; never edit the copy here). The description and both authors
-  // are the old modal's. "Data Center Simulator" is the line under the name
-  // here only: the header dropped it (2026-12-05) for the scenario's title.
+  // are the old modal's. No line under the name: "Data Center Simulator"
+  // left the header and this box on 2026-12-05.
   var ABOUT = {
     name: 'Hotrack',
-    sub: 'Data Center Simulator',
     about: 'A data center sandbox for teaching opportunity cost in rack and room design.',
     logo: 'images/ducky-small-canvas-clear-rack.png',
     ohioLogo: '../Ohio-Primary-Logo.png',
@@ -1661,7 +1660,7 @@
       return;
     }
     if (act === 'scenariosmenu') {
-      // Replace-the-parent UX: opening Scenario Library hides the
+      // Replace-the-parent UX: opening Library hides the
       // Scenarios group flyout and re-anchors the Library categories
       // to the same slot. Toggling Library off restores the group.
       var sub = $('hr-scenariossub');

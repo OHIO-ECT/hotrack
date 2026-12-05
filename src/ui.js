@@ -51,8 +51,8 @@
   var PAL_MAX_W = 800;
   var PAL_DEF_W = 280;
 
-  // Search / sort / vendor filter (UI-local; not part of share-code state).
-  var palFilter = { q: '', sort: null, sortDir: 'asc', vendor: null };
+  // Search / sort / type filter (UI-local; not part of share-code state).
+  var palFilter = { q: '', sort: null, sortDir: 'asc', type: null };
 
   var changeListeners = [];
   var deps = null;             // { room, engine, encoding, scenarios, data, faces }
@@ -249,7 +249,7 @@
             '</button>' +
             '<span class="hr-palette-title">Equipment</span>' +
             '<button type="button" class="hr-addcustom-badge" data-act="add-custom" ' +
-                    'title="Add a custom device to the catalog">Add Custom</button>' +
+                    'title="Add a custom device to the catalog">Add</button>' +
             '<button type="button" class="hr-extcat-badge" data-act="toggle-extended-cat" ' +
                     'title="Show vendor-specific catalog (Dell, HPE, Cisco, NVIDIA, APC, …)" ' +
                     'aria-pressed="false">Extended</button>' +
@@ -262,7 +262,8 @@
               '<button type="button" class="hr-pal-chip" data-sort="power" title="Sort by power">W</button>' +
               '<button type="button" class="hr-pal-chip" data-sort="btu"   title="Sort by heat output (BTU/hr)">B</button>' +
               '<button type="button" class="hr-pal-chip" data-sort="u"     title="Sort by U-height">U</button>' +
-              '<select class="hr-pal-vendor" aria-label="Filter by vendor"><option value="">All vendors</option></select>' +
+              '<select class="hr-pal-type" aria-label="Filter by type" title="Show one type of equipment">' +
+                '<option value="">All types</option></select>' +
               '<button type="button" class="hr-pal-clear" data-act="palfilter-clear" title="Clear filters">×</button>' +
             '</div>' +
           '</div>' +
@@ -328,7 +329,7 @@
     els.paletteResize = els.palette.querySelector('.hr-palette-resize');
     els.palSearch     = els.palette.querySelector('.hr-pal-search');
     els.palChips      = els.palette.querySelectorAll('.hr-pal-chip');
-    els.palVendor     = els.palette.querySelector('.hr-pal-vendor');
+    els.palType       = els.palette.querySelector('.hr-pal-type');
     els.palClear      = els.palette.querySelector('.hr-pal-clear');
     els.palQueue      = els.palette.querySelector('#hr-pal-queue');
     // The Extended badge lives in the palette but its persisted state is
@@ -803,7 +804,7 @@
           palFilter.q       = typeof parsed.q === 'string' ? parsed.q : '';
           palFilter.sort    = ['cost', 'power', 'btu', 'u'].indexOf(parsed.sort) >= 0 ? parsed.sort : null;
           palFilter.sortDir = parsed.sortDir === 'desc' ? 'desc' : 'asc';
-          palFilter.vendor  = typeof parsed.vendor === 'string' ? parsed.vendor : null;
+          palFilter.type    = typeof parsed.type === 'string' ? parsed.type : null;
         }
       }
     } catch (e) {}
@@ -813,7 +814,7 @@
 
   function persistPalFilter() {
     try {
-      var anyActive = !!(palFilter.q || palFilter.sort || palFilter.vendor);
+      var anyActive = !!(palFilter.q || palFilter.sort || palFilter.type);
       if (anyActive) localStorage.setItem(PAL_FILT_KEY, JSON.stringify(palFilter));
       else localStorage.removeItem(PAL_FILT_KEY);
     } catch (e) {}
@@ -847,7 +848,7 @@
       setPalettePinned(on, true);
     });
 
-    // "Add Custom" opens a modal (handled by the menu dispatch). The
+    // "Add" opens the Add Custom Device modal (handled by the menu dispatch). The
     // pointer then leaves the palette, which would collapse this hover-
     // flyout - so hold it open for the life of the modal without touching
     // the user's persisted pin preference.
@@ -893,21 +894,21 @@
         els.palChips[i].addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
       }
     }
-    if (els.palVendor) {
-      els.palVendor.addEventListener('change', function () {
-        palFilter.vendor = els.palVendor.value || null;
+    if (els.palType) {
+      els.palType.addEventListener('change', function () {
+        palFilter.type = els.palType.value || null;
         persistPalFilter();
         renderPalette();
       });
-      els.palVendor.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      els.palType.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
     }
     if (els.palClear) {
       els.palClear.addEventListener('click', function (ev) {
         ev.preventDefault();
         ev.stopPropagation();
-        palFilter.q = ''; palFilter.sort = null; palFilter.sortDir = 'asc'; palFilter.vendor = null;
+        palFilter.q = ''; palFilter.sort = null; palFilter.sortDir = 'asc'; palFilter.type = null;
         if (els.palSearch) els.palSearch.value = '';
-        if (els.palVendor) els.palVendor.value = '';
+        if (els.palType) els.palType.value = '';
         persistPalFilter();
         renderPalette();
       });
@@ -2178,15 +2179,15 @@
       for (var c = 0; c < state.customCatalog.length; c++) customIds[state.customCatalog[c].id] = true;
     }
 
-    // Populate the vendor dropdown from the live (allowed) pool.
-    populateVendorOptions(pool);
+    // Populate the type dropdown from the live (allowed) pool; a saved type
+    // this layer doesn't offer applies nowhere here.
+    var typeF = populateTypeOptions(pool, layer);
 
-    // Apply UI filters: search query + vendor + sort. Filtering is
+    // Apply UI filters: search query + type + sort. The search is
     // case-insensitive across name, vendor, model.
     var q = (palFilter.q || '').trim().toLowerCase();
-    var venF = palFilter.vendor || '';
     var matches = pool.filter(function (e) {
-      if (venF && (e.vendor || '') !== venF) return false;
+      if (typeF && e.category !== typeF) return false;
       if (!q) return true;
       var hay = (e.name || '') + ' ' + (e.vendor || '') + ' ' + (e.model || '');
       return hay.toLowerCase().indexOf(q) >= 0;
@@ -2194,7 +2195,9 @@
 
     var sorted = palFilter.sort ? sortPool(matches, palFilter.sort, palFilter.sortDir) : matches;
     refreshChipState();
-    var filtersActive = !!(q || venF || palFilter.sort);
+    // A search or a sort flattens the list; a type filter alone keeps its
+    // group title (and hint).
+    var filtersActive = !!(q || palFilter.sort);
 
     var html = '';
     if (filtersActive) {
@@ -2420,27 +2423,26 @@
     });
   }
 
-  function populateVendorOptions(pool) {
-    if (!els.palVendor) return;
+  // UI29: the type dropdown lists the categories in the live (allowed)
+  // pool, in the palette's group order and under its group names. Returns
+  // the type to filter by: the saved one when this pool has it, else none.
+  function populateTypeOptions(pool, layer) {
     var seen = {};
-    var vendors = [];
-    for (var i = 0; i < pool.length; i++) {
-      var v = pool[i].vendor;
-      if (v && !seen[v]) { seen[v] = true; vendors.push(v); }
-    }
-    vendors.sort();
-    var current = palFilter.vendor || '';
-    var html = '<option value="">All vendors</option>';
-    for (var k = 0; k < vendors.length; k++) {
-      html += '<option value="' + esc(vendors[k]) + '"' +
-              (vendors[k] === current ? ' selected' : '') + '>' + esc(vendors[k]) + '</option>';
+    for (var i = 0; i < pool.length; i++) seen[pool[i].category] = true;
+    var types = ['rack'].concat(deps.data.CATEGORIES).filter(function (c) { return seen[c]; });
+    var current = (palFilter.type && seen[palFilter.type]) ? palFilter.type : '';
+    if (!els.palType) return current;
+    var html = '<option value="">All types</option>';
+    for (var k = 0; k < types.length; k++) {
+      html += '<option value="' + esc(types[k]) + '"' +
+              (types[k] === current ? ' selected' : '') + '>' + esc(labelCategory(types[k], layer)) + '</option>';
     }
     // Only rewrite if the option set changed (avoid blowing away the
     // dropdown's focus while a user is interacting with it).
-    if (els.palVendor.innerHTML !== html) els.palVendor.innerHTML = html;
-    // Hide the dropdown entirely when no vendors are present (e.g.
-    // Extended catalog disabled + no vendor-tagged custom items).
-    els.palVendor.style.display = vendors.length ? '' : 'none';
+    if (els.palType.innerHTML !== html) els.palType.innerHTML = html;
+    // Hide it when there is nothing to choose between (one type or none).
+    els.palType.style.display = types.length > 1 ? '' : 'none';
+    return current;
   }
 
   function refreshChipState() {
@@ -2455,7 +2457,7 @@
     if (els.palSearch && document.activeElement !== els.palSearch) {
       els.palSearch.value = palFilter.q || '';
     }
-    var filtersActive = !!(palFilter.q || palFilter.vendor || palFilter.sort);
+    var filtersActive = !!(palFilter.q || palFilter.type || palFilter.sort);
     if (els.palClear) els.palClear.classList.toggle('on', filtersActive);
   }
 

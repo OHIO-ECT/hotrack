@@ -144,11 +144,12 @@ Don't reverse these without asking:
 
 - **Header is "ECT Hotrack" only.** Removed the Scripps College + McClure
   School text. Logo is the project ducky at 36 px (not the Ohio U primary
-  logo). No subtitle (user 2026-12-05: "Remove Data Center Simulator"):
-  that slot (`#hr-header-scenario`) shows the loaded scenario's title, empty
-  with none, and the browser tab reads "ECT Hotrack: <title>". The header's
-  scenario button is "Scenarios" (was "Scenario Library"; the hamburger's
-  Scenarios group keeps its "Scenario Library" flyout).
+  logo). No subtitle, in the header or the About box (user 2026-12-05:
+  "Remove Data Center Simulator"): the header's slot (`#hr-header-scenario`)
+  shows the loaded scenario's title, empty with none, and the browser tab
+  reads "ECT Hotrack: <title>". The header's scenario button is "Scenarios"
+  (was "Scenario Library"), and the hamburger's Scenarios group opens a
+  "Library" flyout (was "Scenario Library").
 - **Hide Header is gone** - not just the option, the entire feature.
   Don't reintroduce `hr-no-header`, the restore pill, or
   `hotrack.noheader` localStorage.
@@ -167,8 +168,8 @@ Don't reverse these without asking:
   `Load Code…`. Modal headings + body prose may use ellipsis if there's
   a real continuation; menu rows must not.
 - **Title-case every word in a menu entry.** All words capitalized,
-  including small ones: `New Build` (not `New build`), `Scenario Library`
-  (not `Scenario library`), `Edit Room`, `Add Custom Device`,
+  including small ones: `New Build` (not `New build`), `Load Scenario`
+  (not `Load scenario`), `Edit Room`, `Add Custom Device`,
   `Getting Started`, `Clear All Local Data`. Applies to the top-level
   hamburger rows, every flyout child, and labels inside Settings / More
   flyouts.
