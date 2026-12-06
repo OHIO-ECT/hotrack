@@ -416,8 +416,12 @@ Campus 48 PoE core at U41, with its load one U lower; Racks 2 to 4 have an
 ECS-48-PoE ToR and link into Rack 1, and so do seven remote sites (SCHN
 002, 004, 006 and, since SC14, 009 on 10G copper; SCHN 362 (SC14) and
 Scripps 230D on 10G fiber; RTVC 229 on 1G fiber), stacked in one column by
-the east wall, which is why SITE_IN is 8 in. The sites send no traffic
-until given some.
+the east wall, which is why SITE_IN is 8 in. Since SC16 each site
+carries its measured traffic: the 30-day 95th percentile of its busier
+direction on the pfSense LAN link (GoldenEye's `heat.sqlite` on mirror,
+each client placed at its site by the UniFi capture, on access ports
+only), 0.1 to 23.5 Mbps. The UniFi capture lists pfSense's own MAC too
+(last on a Scripps 230D uplink port), so leave it out of any per-site count.
 
 **Remote sites (N9).** A remote site is a `room.uplinks` record with
 `kind: 'site'` (`room.isSite`): another room or building on the network.

@@ -506,9 +506,10 @@
                 e: { p: [], n: [], c: [] }, w: { p: [], n: [], c: [] } };
     var gP = [], gN = [], gC = [], GLASS = [0.62, 0.80, 0.92];
     // F26: blocked (non-floor) tiles get a dark cap over the floor grid and a
-    // wall along each edge they share with floor. Each of those walls joins
-    // the perimeter wall that faces the same way (floor to its south = like
-    // the north wall), so it fades with that wall when the camera is behind it.
+    // wall along each edge they share with floor, named for the perimeter
+    // wall that faces the same way (floor to its south = like the north
+    // wall). F48: each fades on its own plane, only when the eye is on its
+    // blocked side (see render), so seen from the floor it stays solid.
     var inner = { n: [], s: [], e: [], w: [] };
     // CFG2: tile indexes are the real state's; positions scale by TS.
     var blk = bg.blk, BW = bg.W, BH = bg.H;
@@ -594,10 +595,21 @@
       cuts.forEach(function (g) { piece(a0, g); a0 = Math.max(a0, g + DW); });
       piece(a0, len);
     });
-    // F26: the walls along blocked tiles, drywall, in their facing group.
+    // F26: the walls along blocked tiles, drywall. F48: one mesh per face
+    // plane: `at` is the face toward the floor, the blocked side lies to the
+    // north of an 'n' face, south of an 's', west of a 'w' and east of an 'e'.
+    var innerFaces = {};
     ['n', 's', 'e', 'w'].forEach(function (side) {
-      var G = grp[side];
-      inner[side].forEach(function (b) { pushBox(G.p,G.n,G.c, b[0],0,b[1], b[2],ceilH,b[3], wcol); });
+      inner[side].forEach(function (b) {
+        var at = side === 'n' ? b[3] : side === 's' ? b[1] : side === 'w' ? b[2] : b[0];
+        var key = side + ':' + at.toFixed(5);
+        var g = innerFaces[key] || (innerFaces[key] = { side: side, at: at, p: [], n: [], c: [] });
+        pushBox(g.p,g.n,g.c, b[0],0,b[1], b[2],ceilH,b[3], wcol);
+      });
+    });
+    var innerWalls = Object.keys(innerFaces).map(function (k) {
+      var g = innerFaces[k];
+      return { side: g.side, at: g.at, mesh: meshArrays(g.p, g.n, g.c, 1) };
     });
 
     // Door leaf swung 90 degrees into the tile it opens onto (hinged at one
@@ -646,7 +658,8 @@
       s: meshArrays(grp.s.p, grp.s.n, grp.s.c, 1),
       e: meshArrays(grp.e.p, grp.e.n, grp.e.c, 1),
       w: meshArrays(grp.w.p, grp.w.n, grp.w.c, 1),
-      glass: meshArrays(gP, gN, gC, 0.35)        // W2: translucent panes
+      glass: meshArrays(gP, gN, gC, 0.35),       // W2: translucent panes
+      inner: innerWalls                          // F48: walls along blocked floor
     };
 
     // racks
@@ -888,30 +901,74 @@
 
   // CONNECTIONS overlay: ISP uplink blocks + orthogonal cable runs along an
   // overhead tray. Over-cap links (from engine.connInfo) turn red.
+  // F48: where an ISP's or remote site's demarc box sits. It mounts halfway
+  // up a wall when one stands within 1.6 units of the box's center, otherwise
+  // it is a floor cabinet. The wall is the nearest one along the box's own row
+  // or column among every wall the room has: the four outer walls, the walls
+  // along blocked floor (F26) and the interior walls (W1). Measuring to the
+  // outer walls alone put the boxes against the SCHN 011 lockers on the outer
+  // wall behind them, with their cables through the lockers' wall. buildConn
+  // and buildConnPaths both use it, so the beads ride the cables drawn.
+  function wallContext(st) {
+    var bg = blockedGrid(st);
+    return { W: st.widthTiles, H: st.heightTiles, ts: bg.ts, mask: bg.blk, Wi: bg.W, Hi: bg.H,
+             walls: (st.walls || []).filter(function (w) { return !w.door; }) };
+  }
+  // For each side, `d` is the distance from (cx, cz) to that side's nearest
+  // wall line and `at` the face a box mounts on. A wall along blocked floor
+  // stands on the blocked side of its line, so its face is the line itself.
+  function wallFaces(ctx, cx, cz) {
+    var T = WALL_T, half = WALL_T / 2;
+    var f = { w: { d: cx, at: T }, e: { d: ctx.W - cx, at: ctx.W - T },
+              n: { d: cz, at: T }, s: { d: ctx.H - cz, at: ctx.H - T } };
+    function take(side, d, at) { if (d >= 0 && d < f[side].d) f[side] = { d: d, at: at }; }
+    var m = ctx.mask, ts = ctx.ts, Wi = ctx.Wi, Hi = ctx.Hi, x, z;
+    if (m) {
+      var ix = Math.floor(cx / ts), iz = Math.floor(cz / ts);
+      if (iz >= 0 && iz < Hi) {
+        for (x = ix + 1; x < Wi; x++) if (m[iz * Wi + x]) { take('e', x * ts - cx, x * ts); break; }
+        for (x = ix - 1; x >= 0; x--) if (m[iz * Wi + x]) { take('w', cx - (x + 1) * ts, (x + 1) * ts); break; }
+      }
+      if (ix >= 0 && ix < Wi) {
+        for (z = iz + 1; z < Hi; z++) if (m[z * Wi + ix]) { take('s', z * ts - cz, z * ts); break; }
+        for (z = iz - 1; z >= 0; z--) if (m[z * Wi + ix]) { take('n', cz - (z + 1) * ts, (z + 1) * ts); break; }
+      }
+    }
+    ctx.walls.forEach(function (w) {
+      var L = (w.len != null) ? w.len : ts;
+      if (w.o === 'v' && cz >= w.y && cz <= w.y + L) {
+        if (w.x > cx) take('e', w.x - cx, w.x - half); else take('w', cx - w.x, w.x + half);
+      } else if (w.o === 'h' && cx >= w.x && cx <= w.x + L) {
+        if (w.y > cz) take('s', w.y - cz, w.y - half); else take('n', cz - w.y, w.y + half);
+      }
+    });
+    return f;
+  }
+  function uplinkAnchor(st, ctx, u) {
+    var hf = ((NS.room && NS.room.uplinkSize) ? NS.room.uplinkSize(u) : 24) / 48;   // N9
+    var cx = u.gridCell[0] + hf, cz = u.gridCell[1] + hf;
+    var site = u.kind === 'site' ? (u.media === 'fiber' ? 'fiber' : 'copper') : null;
+    var f = wallFaces(ctx, cx, cz), m = Math.min(f.w.d, f.e.d, f.n.d, f.s.d);
+    if (m <= 1.6) {
+      var y = roomCeilH(st) * 0.5;
+      if (m === f.w.d) return { mounted: true, wall: 'w', x: f.w.at, y: y, z: cz, site: site };
+      if (m === f.e.d) return { mounted: true, wall: 'e', x: f.e.at, y: y, z: cz, site: site };
+      if (m === f.n.d) return { mounted: true, wall: 'n', x: cx, y: y, z: f.n.at, site: site };
+      return            { mounted: true, wall: 's', x: cx, y: y, z: f.s.at, site: site };
+    }
+    return { mounted: false, wall: null, x: cx, y: 0.55, z: cz, site: site };
+  }
+
   function buildConn(st) {
     var P = [], N = [], C = [];
     var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
     var ENC = [0.34,0.40,0.46], PANEL = [0.15,0.18,0.22], CONDUIT = [0.30,0.34,0.40];
 
-    // Where an ISP's demarc box sits: mounted halfway up the nearest wall if
-    // the uplink tile is within ~1.6 tiles of one, otherwise a floor cabinet.
-    // Returns the cable attach point too (so links connect to the box).
-    // N9: a remote site is a smaller box (SITE_IN, not UPLINK_IN), and its
-    // panel shows its media: blue copper, orange fiber.
-    function upHalf(u) { return ((NS.room && NS.room.uplinkSize) ? NS.room.uplinkSize(u) : 24) / 48; }
-    function uplinkAnchor(u) {
-      var hf = upHalf(u), cx = u.gridCell[0] + hf, cz = u.gridCell[1] + hf;
-      var site = u.kind === 'site' ? (u.media === 'fiber' ? 'fiber' : 'copper') : null;
-      var dW = cx, dE = W - cx, dN = cz, dS = H - cz, m = Math.min(dW, dE, dN, dS);
-      if (m <= 1.6) {
-        var y = ceilH * 0.5;
-        if (m === dW) return { mounted: true, wall: 'w', x: WALL_T,     y: y, z: cz, site: site };
-        if (m === dE) return { mounted: true, wall: 'e', x: W - WALL_T, y: y, z: cz, site: site };
-        if (m === dN) return { mounted: true, wall: 'n', x: cx, y: y, z: WALL_T, site: site };
-        return            { mounted: true, wall: 's', x: cx, y: y, z: H - WALL_T, site: site };
-      }
-      return { mounted: false, wall: null, x: cx, y: 0.55, z: cz, site: site };
-    }
+    // Each ISP and site box sits where uplinkAnchor puts it, which is also
+    // the cable attach point (so links connect to the box). N9: a remote
+    // site is a smaller box (SITE_IN, not UPLINK_IN), and its panel shows
+    // its media: blue copper, orange fiber.
+    var wctx = wallContext(st);
 
     function drawDemarc(an) {
       var hw = an.site ? 0.20 : 0.28, hh = an.site ? 0.24 : 0.40, dp = 0.20, y0 = an.y - hh, y1 = an.y + hh;
@@ -940,7 +997,7 @@
     }
 
     var ups = st.uplinks || [];
-    for (var ui = 0; ui < ups.length; ui++) drawDemarc(uplinkAnchor(ups[ui]));
+    for (var ui = 0; ui < ups.length; ui++) drawDemarc(uplinkAnchor(st, wctx, ups[ui]));
     var links = st.links || [];
     if (links.length) {
       var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st._src || st, st._src || st) : { links: [] };
@@ -953,7 +1010,7 @@
         var r2 = NS.room.findRack(st, id);
         if (r2) { var rb2 = rackWorldBox(r2); return { x: (rb2.x0+rb2.x1)/2, z: (rb2.z0+rb2.z1)/2, y: (r2.rackUnits||48)*UNIT_H }; }
         var u2 = NS.room.findUplink(st, id);
-        if (u2) { var an = uplinkAnchor(u2); return { x: an.x, z: an.z, y: an.y }; }
+        if (u2) { var an = uplinkAnchor(st, wctx, u2); return { x: an.x, z: an.z, y: an.y }; }
         return null;
       };
       for (var li = 0; li < links.length; li++) {
@@ -986,24 +1043,13 @@
     var links = st.links || [];
     if (!links.length) return;
     var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
-    function uplinkAnchor(u) {
-      var hf = ((NS.room && NS.room.uplinkSize) ? NS.room.uplinkSize(u) : 24) / 48;   // N9
-      var cx = u.gridCell[0] + hf, cz = u.gridCell[1] + hf;
-      var dW = cx, dE = W - cx, dN = cz, dS = H - cz, m = Math.min(dW, dE, dN, dS);
-      if (m <= 1.6) { var y = ceilH * 0.5;
-        if (m === dW) return { x: WALL_T, y: y, z: cz };
-        if (m === dE) return { x: W - WALL_T, y: y, z: cz };
-        if (m === dN) return { x: cx, y: y, z: WALL_T };
-        return            { x: cx, y: y, z: H - WALL_T };
-      }
-      return { x: cx, y: 0.55, z: cz };
-    }
+    var wctx = wallContext(st);   // F48: the same anchors buildConn draws
     function isUplink(id) { return !!(NS.room.findUplink && NS.room.findUplink(st, id)); }
     function ep(id) {
       var r2 = NS.room.findRack(st, id);
       if (r2) { var rb2 = rackWorldBox(r2); return { x: (rb2.x0+rb2.x1)/2, z: (rb2.z0+rb2.z1)/2, y: (r2.rackUnits||48)*UNIT_H }; }
       var u2 = NS.room.findUplink(st, id);
-      if (u2) { var an = uplinkAnchor(u2); return { x: an.x, z: an.z, y: an.y }; }
+      if (u2) { var an = uplinkAnchor(st, wctx, u2); return { x: an.x, z: an.z, y: an.y }; }
       return null;
     }
     var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st._src || st, st._src || st) : { links: [] };
@@ -1424,7 +1470,10 @@
     ceilMesh   = makeMesh(sb.ceil);
     wallMeshes = { n: makeMesh(sb.walls.n), s: makeMesh(sb.walls.s),
                    e: makeMesh(sb.walls.e), w: makeMesh(sb.walls.w),
-                   glass: makeMesh(sb.walls.glass) };   // W2: glass panes
+                   glass: makeMesh(sb.walls.glass),     // W2: glass panes
+                   inner: sb.walls.inner.map(function (iw) {   // F48
+                     return { side: iw.side, at: iw.at, mesh: makeMesh(iw.mesh) };
+                   }) };
     // 3D12: upload one textured face-mesh per art id + kick off its async
     // texture load (pops in over the procedural face when ready).
     for (var aid in artQuadData) {
@@ -1764,6 +1813,12 @@
     var FADE = 0.25;
     var fW = e[0] < cxc, fE = e[0] > cxc, fN = e[2] < czc, fS = e[2] > czc;
     var fFloor = e[1] < 0.05, fCeil = e[1] > ceilH;
+    // F48: a wall along blocked floor fades only when the eye is on its
+    // blocked side; from the floor side it never stands in front of the room.
+    function innerFaded(iw) {
+      return iw.side === 'n' ? e[2] < iw.at : iw.side === 's' ? e[2] > iw.at
+           : iw.side === 'w' ? e[0] < iw.at : e[0] > iw.at;
+    }
 
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -1779,6 +1834,7 @@
     if (!fS) drawMesh(wallMeshes.s);
     if (!fE) drawMesh(wallMeshes.e);
     if (!fW) drawMesh(wallMeshes.w);
+    wallMeshes.inner.forEach(function (iw) { if (!innerFaded(iw)) drawMesh(iw.mesh); });
     // overlays (cooling/conn opaque; heat carries its own 0.6 per-vertex alpha)
     if (showCooling) drawMesh(coolMesh);
     if (showConn) {
@@ -1800,6 +1856,7 @@
     if (fS) drawMesh(wallMeshes.s);
     if (fE) drawMesh(wallMeshes.e);
     if (fW) drawMesh(wallMeshes.w);
+    wallMeshes.inner.forEach(function (iw) { if (innerFaded(iw)) drawMesh(iw.mesh); });
     setA(1);
     // W2: glass panes last, translucent on their own, without writing depth
     // so whatever sits behind them still draws through.
