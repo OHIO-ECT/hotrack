@@ -976,29 +976,39 @@
   var COOL_REF_DELTA_F   = 25;     // 90 − 65
   var COOL_REF_PER_SQFT  = 3;      // $/sqft to hold the 65°F reference
 
-  // F26: blocked tiles (room.blocked) are not floor. A per-tile mask of the
-  // ones inside the W x H rectangle, or null when there are none. Built here
-  // from the state rather than through room.js, which sits above the engine.
+  // F26: blocked floor (room.blocked) is not floor. A per-tile mask of the
+  // blocked tiles inside the W x H rectangle, or null when there are none.
+  // CFG3: each entry is a rectangle [x, y, w, h] (an old [x, y] is one
+  // tile). Built here from the state rather than through room.js, which
+  // sits above the engine.
   function blockedMask(room, W, H) {
     var b = room.blocked;
     if (!b || !b.length) return null;
     var mask = null;
     for (var i = 0; i < b.length; i++) {
-      var x = b[i][0] | 0, y = b[i][1] | 0;
-      if (x < 0 || y < 0 || x >= W || y >= H) continue;
-      if (!mask) mask = new Uint8Array(W * H);
-      mask[y * W + x] = 1;
+      var r = b[i], w = r.length > 2 ? r[2] | 0 : 1, h = r.length > 2 ? r[3] | 0 : 1;
+      var x0 = Math.max(0, r[0] | 0), y0 = Math.max(0, r[1] | 0);
+      var x1 = Math.min(W, (r[0] | 0) + w), y1 = Math.min(H, (r[1] | 0) + h);
+      for (var y = y0; y < y1; y++) {
+        for (var x = x0; x < x1; x++) {
+          if (!mask) mask = new Uint8Array(W * H);
+          mask[y * W + x] = 1;
+        }
+      }
     }
     return mask;
   }
 
-  // Floor area: the rectangle less its blocked tiles (F26).
+  // CFG3: feet per tile: an inch on the room, a foot on its coarseRoom.
+  function feetPerTile(room) { return (room && room._coarse) ? 1 : 1 / 12; }
+
+  // Floor area: the rectangle less its blocked floor (F26).
   function roomAreaSqFt(room) {
-    var tf = room.tileFeet || 2;
+    var f = feetPerTile(room);
     var W = room.widthTiles || 0, H = room.heightTiles || 0;
     var mask = blockedMask(room, W, H), open = W * H;
     if (mask) for (var i = 0; i < mask.length; i++) open -= mask[i];
-    return open * tf * tf;
+    return Math.round(open * f * f * 100) / 100;
   }
 
   // W1/W2: what the walls cost to build. Every interior wall is priced by its
@@ -1012,7 +1022,7 @@
   function wallCost(room) {
     var T = (data && data.WALL_TYPES) || null;
     if (!T) return 0;
-    var tf = room.tileFeet || 2, total = 0;
+    var tf = feetPerTile(room), total = 0;
     var ws = room.walls || [];
     for (var i = 0; i < ws.length; i++) total += wallTypeOf(ws[i].type).costPerFt * tf;
     var wt = room.wallTypes;
@@ -1473,7 +1483,19 @@
     return { f: f, c: (f - 32) * 5 / 9 };
   }
 
+  // CFG3: the heat field of a room on the 1 inch grid runs on its
+  // coarseRoom, one value per HEAT_CELL_IN cell; the result says so with
+  // `cell` (inches per value) and its own W and H.
   function computeHeatField(room, catalog, opts) {
+    if (room && !room._coarse) {
+      var cr = coarseRoom(room);
+      var res = computeHeatFieldCoarse(cr, (!catalog || catalog === room) ? cr : catalog, opts);
+      res.cell = CELL_IN;
+      return res;
+    }
+    return computeHeatFieldCoarse(room, catalog, opts);
+  }
+  function computeHeatFieldCoarse(room, catalog, opts) {
     var W = room.widthTiles | 0;
     var H = room.heightTiles | 0;
     if (W <= 0 || H <= 0) return { field: new Float32Array(0), max: 0, peak: 0, W: 0, H: 0 };
@@ -1657,6 +1679,121 @@
     return { field: F, max: max, peak: peak, W: W, H: H };
   }
 
+  // ---- CFG3: the heat field's coarse room ------------------------------
+  //
+  // The floor is a grid of 1 inch tiles, but the heat field, the aisles and
+  // the cooling cells keep the model tuned on the 1 ft grid (CFG2's k = 2: a
+  // rack 2 cells wide and 4 deep from its front row, an in-row cooler 1 cell
+  // wide, a cooling unit 2 x 2). coarseRoom(room) is a copy of the room laid
+  // out on CELL_IN (12 in) cells in that form:
+  //   size            the room's width and height in feet, rounded
+  //   rack            2 cells wide, centered on its real width, with its
+  //                   3 ft drawn back on its real back, so the hot aisle
+  //                   between two rows keeps its real width
+  //   in-row cooler   1 cell wide, centered, its back on its real back
+  //   cooling unit    the 2 x 2 cells nearest its 2 ft square
+  //   wall            a 1 ft edge holds a wall when 6 or more of its 12
+  //                   inch edges do (the most common type among them)
+  //   blocked         a cell is blocked when half or more of it is
+  // Devices, the catalog and the cooling plant are the room's own. The
+  // engine's spatial entry points (computeHeatField, hotAisleInfo) take an
+  // inch room and work on its coarseRoom.
+  var CELL_IN = 12;
+  function coarseRoom(room) {
+    if (!room || room._coarse) return room;
+    var G = (data && data.GEOM) || { REAR_CLEAR_IN: 12, INROW_W_IN: 12, INROW_D_IN: 36, COOL_IN: 24 };
+    var Wi = room.widthTiles | 0, Hi = room.heightTiles | 0;
+    var W = Math.max(1, Math.round(Wi / CELL_IN)), H = Math.max(1, Math.round(Hi / CELL_IN));
+    var out = {};
+    for (var key in room) if (Object.prototype.hasOwnProperty.call(room, key)) out[key] = room[key];
+    out._coarse = true; out._src = room; out.tileFeet = 1; out.widthTiles = W; out.heightTiles = H;
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+    // The coarse front row of something `w` by `d` inches whose real front
+    // row is gridCell, `cells` wide; its drawn back (36 in behind its front
+    // face) on its real back.
+    function place(gridCell, o, w, d, cells) {
+      var x = gridCell[0] | 0, y = gridCell[1] | 0, fx, fy;
+      var along = (o === 'E' || o === 'W') ? y : x;
+      var c0 = Math.round((along + w / 2) / CELL_IN - cells / 2);
+      if (o === 'S') { fy = Math.round((y + d - 36) / CELL_IN); return [clamp(c0, 0, W - cells), clamp(fy, 0, H - 1)]; }
+      if (o === 'E') { fx = Math.round((x + d - 36) / CELL_IN); return [clamp(fx, 0, W - 1), clamp(c0, 0, H - cells)]; }
+      if (o === 'W') { fx = Math.round((x + 1 - d + 36) / CELL_IN) - 1; return [clamp(fx, 0, W - 1), clamp(c0, 0, H - cells)]; }
+      fy = Math.round((y + 1 - d + 36) / CELL_IN) - 1;                                     // 'N'
+      return [clamp(c0, 0, W - cells), clamp(fy, 0, H - 1)];
+    }
+    out.racks = (room.racks || []).map(function (r) {
+      var s = data.rackSizeOf ? data.rackSizeOf(r.modelCid, room.customCatalog) : { w: 24, d: 36 };
+      var c = {};
+      for (var k in r) if (Object.prototype.hasOwnProperty.call(r, k)) c[k] = r[k];
+      c.gridCell = place(r.gridCell, r.orientation, s.w, s.d, 2);
+      return c;
+    });
+    out.coolSources = (room.coolSources || []).map(function (cs) {
+      var c = {};
+      for (var k in cs) if (Object.prototype.hasOwnProperty.call(cs, k)) c[k] = cs[k];
+      if (cs.kind === 'inrow') {
+        c.gridCell = place(cs.gridCell, cs.orientation, cs.widthIn > 0 ? cs.widthIn : G.INROW_W_IN,
+                           cs.depthIn > 0 ? cs.depthIn : G.INROW_D_IN, 1);
+      } else {
+        c.gridCell = [clamp(Math.round(cs.gridCell[0] / CELL_IN), 0, Math.max(0, W - 2)),
+                      clamp(Math.round(cs.gridCell[1] / CELL_IN), 0, Math.max(0, H - 2))];
+      }
+      return c;
+    });
+    out.uplinks = (room.uplinks || []).map(function (u) {
+      var c = {};
+      for (var k in u) if (Object.prototype.hasOwnProperty.call(u, k)) c[k] = u[k];
+      c.gridCell = [clamp(Math.round(u.gridCell[0] / CELL_IN), 0, Math.max(0, W - 2)),
+                    clamp(Math.round(u.gridCell[1] / CELL_IN), 0, Math.max(0, H - 2))];
+      return c;
+    });
+    // Walls: count each 1 ft edge's inch edges by type.
+    var tally = {};
+    (room.walls || []).forEach(function (w) {
+      var key2 = w.o === 'h' ? 'h' + Math.floor(w.x / CELL_IN) + ',' + Math.round(w.y / CELL_IN)
+                             : 'v' + Math.round(w.x / CELL_IN) + ',' + Math.floor(w.y / CELL_IN);
+      var t = tally[key2] || (tally[key2] = { n: 0, types: {} });
+      t.n++; t.types[w.type || 'drywall'] = (t.types[w.type || 'drywall'] || 0) + 1;
+    });
+    out.walls = [];
+    Object.keys(tally).sort().forEach(function (key3) {
+      var t = tally[key3];
+      if (t.n < CELL_IN / 2) return;
+      var best = null;
+      for (var ty in t.types) if (!best || t.types[ty] > t.types[best]) best = ty;
+      var xy = key3.slice(1).split(',');
+      out.walls.push({ o: key3.charAt(0), x: +xy[0], y: +xy[1], type: best });
+    });
+    // Blocked: half or more of a cell's inches.
+    var mask = blockedMask(room, Wi, Hi);
+    out.blocked = [];
+    if (mask) {
+      for (var cy = 0; cy < H; cy++) {
+        for (var cx = 0; cx < W; cx++) {
+          var n = 0, tot = 0;
+          for (var yy = cy * CELL_IN; yy < Math.min(Hi, (cy + 1) * CELL_IN); yy++) {
+            for (var xx = cx * CELL_IN; xx < Math.min(Wi, (cx + 1) * CELL_IN); xx++) { tot++; n += mask[yy * Wi + xx]; }
+          }
+          if (tot && n * 2 >= tot) out.blocked.push([cx, cy, 1, 1]);
+        }
+      }
+    }
+    function cdoor(d) { return d ? { wall: d.wall, pos: Math.round(d.pos / CELL_IN), flip: d.flip } : d; }
+    out.door = cdoor(room.door);
+    out.extraDoors = (room.extraDoors || []).map(cdoor);
+    return out;
+  }
+  // hotAisleInfo for either room; on an inch room the aisle cells are its
+  // coarseRoom's, `cell` inches each.
+  function hotAisleInfoAny(room) {
+    if (room && !room._coarse) {
+      var cr = coarseRoom(room), info = hotAisleInfo(cr);
+      info.cell = CELL_IN; info.W = cr.widthTiles; info.H = cr.heightTiles;
+      return info;
+    }
+    return hotAisleInfo(room);
+  }
+
   // ---- color stop interpolation (for ui.js) ---------------------------
   //
   // E7: 9-stop HSL palette (deep-blue → blue → cyan → green → lime →
@@ -1738,7 +1875,8 @@
     summarizeRoom: summarizeRoom,
     validateBuild: findings,
     getSourceCells: getSourceCells,
-    hotAisleInfo: hotAisleInfo,
+    hotAisleInfo: hotAisleInfoAny,     // CFG3: on an inch room, coarse cells (`cell` inches each)
+    coarseRoom: coarseRoom,            // CFG3: the room on the heat field's 1 ft cells
     connInfo: connInfo,
     rackNetBw: rackNetBw,
     getCoolSourceCells: getCoolSourceCells,

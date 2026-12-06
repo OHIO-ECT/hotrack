@@ -1,5 +1,5 @@
-tier,id,name,layers,category,u,cost_usd,rent_usd_mo,watts,bw_up_bps,bw_down_bps,abilities,vm_capacity,gpu_count,storage_tb,plug_style,runtime_min_at_load,vendor,model,cfm,supply_temp_f,role
-default,rack-std-48u,Standard Rack 48U,rack,rack,48,1200,35,0,0,0,,,,,,,,,,
+tier,id,name,layers,category,u,cost_usd,rent_usd_mo,watts,bw_up_bps,bw_down_bps,abilities,vm_capacity,gpu_count,storage_tb,plug_style,runtime_min_at_load,vendor,model,cfm,supply_temp_f,role,width_in,depth_in
+default,rack-std-48u,Standard Rack 48U,rack,rack,48,1200,35,0,0,0,,,,,,,,,,,,24,36
 default,srv-1u-eco,1U Eco Server,rack,server,1,1800,,220,1.00E+10,1.00E+10,compute|vm,8,,,,,,,,
 default,srv-1u-std,1U Standard Server,rack,server,1,3200,,350,1.00E+10,1.00E+10,compute|vm|db,16,,,,,,,,
 default,srv-1u-hi,1U High-Density Server,rack,server,1,5400,,550,2.50E+10,2.50E+10,compute|vm|db,32,,,,,,,,
@@ -39,7 +39,8 @@ default,ret-oh-grille,Ceiling Return Grille,overhead,cooling,0,1400,40,150,0,0,c
 default,ret-oh-chimney,Ducted Chimney Return,overhead,cooling,0,3800,110,300,0,0,cooling,,,,,,,,1100,73,return
 default,ret-oh-unit,Overhead Return Unit,overhead,cooling,0,5200,150,400,0,0,cooling,,,,,,,,1400,72,return
 default,ret-floor-grille,Floor Return Grille,floor,cooling,0,700,20,90,0,0,cooling,,,,,,,,500,75,return
-default,cool-inrow,In-Row Cooler,rack,cooling,0,12000,350,600,0,0,cooling,,,,,,,,2800,58,supply
+default,cool-inrow,In-Row Cooler,rack,cooling,0,12000,350,600,0,0,cooling,,,,,,,,2800,58,supply,12,36
+default,isp-1g,1G ISP,rack|connections,isp,0,400,,15,1.00E+09,1.00E+09,network|isp,,,,,,,,,
 default,isp-10g,10G ISP,rack|connections,isp,0,1200,,30,1.00E+10,1.00E+10,network|isp,,,,,,,,,
 default,isp-40g,40G ISP,rack|connections,isp,0,3500,,60,4.00E+10,4.00E+10,network|isp,,,,,,,,,
 default,isp-100g,100G ISP,rack|connections,isp,0,7500,,90,1.00E+11,1.00E+11,network|isp,,,,,,,,,
@@ -73,17 +74,17 @@ extended,apc-ap8959,APC AP8959 (0U Switched 30A 208V),rack,pdu,0,1450,,16,0,0,,,
 extended,raritan-px3-5470v,Raritan PX3-5470V (Intelligent 30A 208V),rack,pdu,0,1600,,18,0,0,,,,,NEMA L6-30P,,Raritan,PX3-5470V,,
 extended,eaton-epdu-mi-iec,Eaton ePDU MI (Managed IEC 60309),rack,pdu,0,1380,,16,0,0,,,,,IEC 60309 32A,,Eaton,ePDU EMA112-10,,
 extended,apc-ap8941-1u,APC AP8941 (1U Metered 20A 120V),rack,pdu,1,680,,8,0,0,,,,,NEMA 5-20P,,APC,AP8941,,
-extended,apc-netshelter-sx-ar3150,APC NetShelter SX AR3150 42U Rack (750 x 1070 mm),rack,rack,42,2655,,0,0,0,,,,,,,APC,AR3150SP1,,,
+extended,apc-netshelter-sx-ar3150,APC NetShelter SX AR3150 42U Rack (750 x 1070 mm),rack,rack,42,2655,,0,0,0,,,,,,,APC,AR3150SP1,,,,30,41
 extended,apc-srt5krmxlt,APC Smart-UPS On-Line SRT 5.4kVA 208V,rack,ups,3,5684,,307,0,0,ups,,,,NEMA L6-30P,,APC,SRT5KRMXLT,,,
 extended,apc-ap8841,APC AP8841 (0U Metered 30A 208V),rack,pdu,0,930,,0,0,0,,,,,NEMA L6-30P,,APC,AP8841,,,
-extended,vertiv-crd30,Vertiv CoolPhase Row CRD30 In-Row Cooler,rack,cooling,0,18700,,850,0,0,cooling,,,,,,Vertiv,CRD30,3900,51,supply
-extended,apc-netshelter-sx-ar3300b2,APC NetShelter SX AR3300B2 42U Rack (600 x 1200 mm),rack,rack,42,2749,,0,0,0,,,,,,,APC,AR3300B2,,,
+extended,vertiv-crd30,Vertiv CoolPhase Row CRD30 In-Row Cooler,rack,cooling,0,18700,,850,0,0,cooling,,,,,,Vertiv,CRD30,3900,51,supply,12,43
+extended,apc-netshelter-sx-ar3300b2,APC NetShelter SX AR3300B2 42U Rack (600 x 1200 mm),rack,rack,42,2749,,0,0,0,,,,,,,APC,AR3300B2,,,,24,47
 extended,apc-srt192rmbp,APC SRT192RMBP Battery Pack (192 V 3U),rack,other,3,1794,,0,0,0,,,,,,,APC,SRT192RMBP,,,
 extended,apc-ar7580a,APC AR7580A Vertical Cable Managers (42U 750 mm pair),rack,cablemgmt,0,417,,0,0,0,cablemgmt|vertical,,,,,,APC,AR7580A,,,
 extended,apc-ar8602a,APC AR8602A 1U Horizontal Cable Manager,rack,cablemgmt,1,108,,0,0,0,cablemgmt,,,,,,APC,AR8602A,,,
 extended,apc-ar8136blk,APC AR8136BLK 1U Toolless Blanking Panel,rack,other,1,8,,0,0,0,,,,,,,APC,AR8136BLK,,,
 extended,apc-ar8122blk,APC AR8122BLK 1U Fixed Shelf (250 lb),rack,other,1,152,,0,0,0,,,,,,,APC,AR8122BLK,,,
-extended,apc-acrd301p,APC InRow DX ACRD301P In-Row Cooler,rack,cooling,0,18700,,850,0,0,cooling,,,,,,APC,ACRD301P,3400,47,supply
+extended,apc-acrd301p,APC InRow DX ACRD301P In-Row Cooler,rack,cooling,0,18700,,850,0,0,cooling,,,,,,APC,ACRD301P,3400,47,supply,12,43
 extended,apc-ap7530,APC AP7530 (0U Basic 20A 120V),rack,pdu,0,443,,0,0,0,,,,,NEMA L5-20P,,APC,AP7530,,,
 extended,tripplite-pdumnv30hv2,Tripp Lite PDUMNV30HV2 (0U Monitored 30A 208V),rack,pdu,0,616,,0,0,0,,,,,NEMA L6-30P,,Tripp Lite,PDUMNV30HV2,,,
 extended,tripplite-su6000rt4utf,Tripp Lite SmartOnline SU6000RT4UTF 6kVA,rack,ups,6,4701,,0,0,0,ups,,,,,,Tripp Lite,SU6000RT4UTF,,,

@@ -9,8 +9,10 @@
  *                       onScenarioLoad once scenarios.csv arrives.
  *   2. Show a loading state in #hr-app.
  *   3. Fetch files/catalog.csv (required) + files/scenarios.csv (optional).
- *   4. On catalog success ── decode any #fragment code (or empty room),
- *                       mount the UI, run the encode/decode self-check.
+ *   4. On catalog success ── the build this tab saved before a reload
+ *                       (when it grew from the same #fragment), else any
+ *                       #fragment code, else an empty room; mount the UI,
+ *                       run the encode/decode self-check.
  *      On catalog failure ── render a boot error (there is no embedded
  *                       catalog fallback).
  */
@@ -22,9 +24,48 @@
     if (app) app.innerHTML = '<div class="' + cls + '" role="status">' + html + '</div>';
   }
 
+  // UI36: the build in this tab survives a reload, Ctrl+Shift+R included,
+  // so new code loads under the same scenario. It is saved per tab in
+  // sessionStorage as a share code, with the URL #fragment it grew from
+  // (encoding.buildHash, not whatever the address bar says by then): a
+  // reload of that same URL brings the saved build back, while a different
+  // share code in the URL wins. A new tab starts as before.
+  var SESSION_KEY = 'hotrack.session';
+
+  function savedBuild() {
+    try {
+      var rec = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+      if (!rec || !rec.code || rec.hash !== (location.hash || '')) return null;
+      var res = NS.encoding.decode(rec.code);
+      return res.ok ? NS.encoding.rehydrate(res.payload) : null;
+    } catch (e) { return null; }
+  }
+
+  function saveBuild() {
+    try {
+      var st = NS.ui.getState();
+      if (st) sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        hash: NS.encoding.buildHash(), code: NS.encoding.encodePayload({}, st) }));
+    } catch (e) { /* storage full or blocked: a reload starts fresh */ }
+  }
+
+  function keepBuildAcrossReloads() {
+    var timer = null;
+    NS.ui.onChange(function () {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () { timer = null; saveBuild(); }, 400);
+    });
+    // The last change before a reload may still be waiting on the timer.
+    window.addEventListener('pagehide', function () {
+      if (timer) { clearTimeout(timer); timer = null; }
+      saveBuild();
+    });
+  }
+
   function mountApp() {
-    var fromHash = NS.encoding.applyHashIfPresent();
-    var initial  = fromHash || NS.room.createRoom();
+    // The saved build first: it only comes back when it grew from the URL's
+    // own #fragment (or there is none), so it is that link's latest state.
+    var initial = savedBuild() || NS.encoding.applyHashIfPresent() || NS.room.createRoom();
 
     NS.ui.mount(document.getElementById('hr-app'), initial, {
       room: NS.room,
@@ -44,6 +85,9 @@
 
     // roundtrip self-check (dev aid; warns in console on mismatch)
     if (initial && initial.racks) NS.encoding.selfCheck(initial);
+
+    keepBuildAcrossReloads();
+    saveBuild();
   }
 
   // 1. menu chrome (also: theme + Firefox preference reset)

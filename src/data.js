@@ -98,7 +98,43 @@
     // returns. Only meaningful for category `cooling`; everything else omits it.
     if (row.category === 'cooling') entry.role = (row.role === 'return') ? 'return' : 'supply';
     if (row.rent_usd_mo)         entry.rentUsdMo        = num(row.rent_usd_mo);   // E12: monthly lease rate
+    // CFG3: a rack frame's or in-row cooler's footprint in inches.
+    if (row.width_in)            entry.widthIn          = num(row.width_in);
+    if (row.depth_in)            entry.depthIn          = num(row.depth_in);
     return entry;
+  }
+
+  // CFG3: the floor is a grid of 1 inch tiles, so every position and size
+  // below is in inches. A rack or in-row cooler takes its catalog entry's
+  // `widthIn` by `depthIn` (the defaults when the entry has none), plus
+  // REAR_CLEAR_IN behind it as part of its footprint, kept clear for its
+  // exhaust; a floor or ceiling cooling unit and an ISP box are 2 ft
+  // squares; a door is 36 in wide. The heat field runs on a coarser grid of
+  // HEAT_CELL_IN tiles (engine.coarseRoom).
+  var GEOM = {
+    TILE_IN: 1,
+    REAR_CLEAR_IN: 12,
+    RACK_W_IN: 24, RACK_D_IN: 36,
+    INROW_W_IN: 12, INROW_D_IN: 36,
+    COOL_IN: 24,
+    UPLINK_IN: 24,
+    DOOR_IN: 36,
+    HEAT_CELL_IN: 12
+  };
+  // A rack frame's (or, with `inrow`, an in-row cooler's) size from its
+  // catalog entry: { w, d } in inches.
+  function sizeOf(entry, inrow) {
+    var w = inrow ? GEOM.INROW_W_IN : GEOM.RACK_W_IN, d = inrow ? GEOM.INROW_D_IN : GEOM.RACK_D_IN;
+    if (entry && entry.widthIn > 0) w = Math.round(entry.widthIn);
+    if (entry && entry.depthIn > 0) d = Math.round(entry.depthIn);
+    return { w: w, d: d };
+  }
+  // A rack frame model's size by id. A copy in the custom catalog made
+  // before CFG3 has no size, so the shipped entry's is used then.
+  function rackSizeOf(cid, customCatalog) {
+    var e = getEntry(cid, customCatalog);
+    if (e && !(e.widthIn > 0)) { var b = getEntry(cid); if (b && b.widthIn > 0) e = b; }
+    return sizeOf(e, false);
   }
 
   function replaceArray(target, src) {
@@ -374,6 +410,9 @@
     CATEGORIES: CATEGORIES,
     WALL_TYPES: WALL_TYPES,
     WALL_TYPE_IDS: WALL_TYPE_IDS,
+    GEOM: GEOM,                 // CFG3: inch sizes
+    sizeOf: sizeOf,
+    rackSizeOf: rackSizeOf,
     BUILTIN_CATALOG: BUILTIN_CATALOG,
     EXTENDED_CATALOG: EXTENDED_CATALOG,
     mergeCatalog: mergeCatalog,

@@ -25,7 +25,7 @@
     lastFindings: [],
     lastSummary: null,
     zoom: 1,             // overhead room zoom (1 = fit-to-pane)
-    cellPx: 36,          // updated by sizeHeatCanvas
+    cellPx: 3,           // pixels per inch (CFG3), updated by sizeHeatCanvas
     rackZoom: 1,         // rack elevation zoom (1 = fit-to-pane height)
     paletteQueue: [],    // UI6: shift-click queue [{cid, entry}, …]
     findingFilters: {},  // A1: { code: true } means "hide this code in the Issues list"
@@ -35,8 +35,10 @@
     viewOnly: false      // U1: faculty read-only viewer - palette hidden, drag/edit blocked
   };
 
-  var MIN_CELL_PX = 12;
-  var MAX_CELL_PX = 96;
+  // CFG3: the floor's tile is 1 inch, so these are pixels per inch.
+  var MIN_PX_IN = 0.5;
+  var MAX_PX_IN = 10;
+  var SCAN_IN = 6;           // CFG3: free-spot searches step this many inches
   // Per-U row height floor/ceiling for the rack elevation. Raised from
   // 6/32 so device name + watts text is legible at fit-zoom; the pane
   // scrolls (V18) when the taller rows overflow.
@@ -439,7 +441,7 @@
       // The stamp stays armed so several can be dropped in a row.
       var armedUp = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
       if (armedUp && armedUp.category === 'isp') {
-        var upcell = pointToBlock(ev.clientX, ev.clientY);
+        var upcell = pointToBlock(ev.clientX, ev.clientY, gm().UPLINK_IN);
         if (upcell) {
           var upres = deps.room.addUplink(state, [upcell.x, upcell.y],
             { maxBps: armedUp.bwUpBps, cost: armedUp.cost, watts: armedUp.watts });
@@ -490,13 +492,15 @@
         }
       }
       if (ui.armed === 'add-rack') {
-        var cell = pointToCell(ev.clientX, ev.clientY);
-        if (cell && armedInrowEntry()) {
-          placeInrowAt(armedInrowEntry(), cell);      // E22: stays armed for the next one
+        // CFG3: the new rack or cooler is centered on the pointer.
+        var inE = armedInrowEntry(), model = armedRackModel();
+        var cell = pointToStander(ev.clientX, ev.clientY, 'N',
+          inE ? deps.data.sizeOf(inE, true) : deps.room.modelSize(model ? model.id : null, state));
+        if (cell && inE) {
+          placeInrowAt(inE, cell);      // E22: stays armed for the next one
         } else if (cell) {
           // R5: a rack model armed from the palette places that frame and
-          // stays armed for the next tile; + Rack places one standard rack.
-          var model = armedRackModel();
+          // stays armed for the next spot; + Rack places one standard rack.
           var res = deps.room.addRack(state, [cell.x, cell.y], 'N', model ? model.id : null);
           if (res.ok) {
             select({ kind: 'rack', rackId: res.rack.id });
@@ -579,7 +583,7 @@
         }
         // Empty connections tile: offer Paste Here when an uplink is copied.
         if (uplinkClipboard) {
-          var upcell = pointToBlock(ev.clientX, ev.clientY);
+          var upcell = pointToBlock(ev.clientX, ev.clientY, gm().UPLINK_IN);
           if (upcell) {
             ev.preventDefault();
             showSimplePasteMenu(ev.clientX, ev.clientY, function () { pasteUplinkAt(upcell); });
@@ -1028,6 +1032,7 @@
           showRackContextMenu(clientX, clientY, rackEl.dataset.rackId);
         } else if (!ui.viewOnly) {
           var cell = pointToCell(clientX, clientY);
+          if (cell) { cell.cx = clientX; cell.cy = clientY; }   // CFG3: to center what is added here
           var inner = interiorDoorAt(clientX, clientY);
           if (cell && deps.room.inBounds(state, cell.x, cell.y) && !deps.room.cellOccupied(state, cell.x, cell.y)) {
             showFloorContextMenu(clientX, clientY, cell, inner ? { wall: inner } : null);
@@ -1120,13 +1125,15 @@
                 (lastDoor ? ' disabled title="' + esc(wallRefusal('last-door')) + '"' : '') + '>Remove Door</button>';
       if (cell) html += '<div class="hr-ctx-sep" role="separator"></div>';
     }
-    // F26: a blocked tile is not floor, so it offers only Unblock Tile.
+    // F26: blocked floor is not floor, so it offers only Unblock Area.
+    // CFG3: Block Square Foot blocks the foot square of the grid under the
+    // pointer; Unblock Area clears the whole blocked area it touches.
     if (cell) {
       html += deps.room.isBlocked(state, cell.x, cell.y)
-        ? '<button data-ctx="unblock-tile">Unblock Tile</button>'
+        ? '<button data-ctx="unblock-tile">Unblock Area</button>'
         : '<button data-ctx="add-rack-here">Add Rack</button>' +
           '<button data-ctx="paste-here"' + (rackClipboard ? '' : ' disabled') + '>Paste Here</button>' +
-          '<button data-ctx="block-tile">Block Tile</button>';
+          '<button data-ctx="block-tile">Block Square Foot</button>';
     }
     menu.innerHTML = html;
     document.body.appendChild(menu);
@@ -1140,13 +1147,18 @@
       if (b.dataset.ctx === 'flip-door' || b.dataset.ctx === 'remove-door') {
         handleDoorCtx(b.dataset.ctx, door);
       } else if (b.dataset.ctx === 'add-rack-here') {
-        var res = deps.room.addRack(state, [cell.x, cell.y], 'N');
+        var ac = (cell.cx != null && pointToStander(cell.cx, cell.cy, 'N', deps.room.modelSize(null, state))) || cell;
+        var res = deps.room.addRack(state, [ac.x, ac.y], 'N');
         if (res.ok) { select({ kind: 'rack', rackId: res.rack.id }); renderRoom(); renderRack(); mutated(); }
         else toast(rackFitMessage(res.reason));
       } else if (b.dataset.ctx === 'paste-here' && rackClipboard) {
-        pasteRackAt(cell);                          // pasteRackAt calls mutated() (F11)
+        // pasteRackAt calls mutated() (F11)
+        pasteRackAt((cell.cx != null && pointToStander(cell.cx, cell.cy, pasteOrientation(), pasteSize())) || cell);
       } else if (b.dataset.ctx === 'block-tile' || b.dataset.ctx === 'unblock-tile') {
-        var bres = deps.room.setBlocked(state, cell.x, cell.y, b.dataset.ctx === 'block-tile');
+        var bfx = Math.floor(cell.x / 12) * 12, bfy = Math.floor(cell.y / 12) * 12;
+        var bres = b.dataset.ctx === 'block-tile'
+          ? deps.room.setBlockedRect(state, bfx, bfy, bfx + 12, bfy + 12, true)
+          : deps.room.unblockAreaAt(state, cell.x, cell.y);
         if (bres.ok && bres.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
         else if (!bres.ok) toast(blockRefusal(bres.reason));
       }
@@ -1233,18 +1245,27 @@
     }
   }
 
-  // The orientation a pasted rack will have (the copied rack's).
+  // The orientation a pasted rack will have (the copied rack's), and its
+  // frame model and size (CFG3: each model has its own).
   function pasteOrientation() { return (rackClipboard && rackClipboard.orientation) || 'N'; }
+  function pasteModel() { return (rackClipboard && rackClipboard.modelCid) || null; }
+  function pasteSize() { return deps.room.modelSize(pasteModel(), state); }
+  function pasteFits(x, y) {
+    return deps.room.footprintFits(state, [x, y], pasteOrientation(), null, pasteModel());
+  }
 
   // A neighbor of `cell` where the pasted rack's whole footprint fits: in
-  // bounds, on real floor (F26) and clear of other racks.
+  // bounds, on real floor (F26) and clear of other racks. CFG3: one
+  // footprint over (its width along the row, its depth plus rear clearance
+  // across it).
   function findEmptyAdjacentCell(cell) {
     var dx = [1, 0, -1, 0, 1, 1, -1, -1];
     var dy = [0, 1, 0, -1, 1, -1, 1, -1];
-    var k = gk();                                    // CFG2: a rack is k tiles wide
+    var o = pasteOrientation(), sz = pasteSize(), ew = (o === 'E' || o === 'W');
+    var deep = sz.d + gm().REAR_CLEAR_IN, sx = ew ? deep : sz.w, sy = ew ? sz.w : deep;
     for (var i = 0; i < dx.length; i++) {
-      var x = cell[0] + dx[i] * k, y = cell[1] + dy[i] * k;
-      if (deps.room.footprintFits(state, [x, y], pasteOrientation()).ok) return { x: x, y: y };
+      var x = cell[0] + dx[i] * sx, y = cell[1] + dy[i] * sy;
+      if (pasteFits(x, y).ok) return { x: x, y: y };
     }
     return null;
   }
@@ -1253,7 +1274,7 @@
     var src = rackClipboard;
     // Check the whole footprint before pasting (the back tile too), so a
     // paste can't overlap a rack, cross a wall or land on a blocked tile.
-    var fit = deps.room.footprintFits(state, [cell.x, cell.y], src.orientation || 'N');
+    var fit = pasteFits(cell.x, cell.y);
     if (!fit.ok) { toast(rackFitMessage(fit.reason)); return; }
     // R5 + F28: the copy keeps the frame model, its price and lease, the
     // buy/lease choice, color and description (the label re-numbers).
@@ -1588,7 +1609,7 @@
       if (!cs) return false;
       coolClipboard = { kind: cs.kind, role: cs.role || 'supply', cfm: cs.cfm,
                         supplyTempF: cs.supplyTempF, cost: cs.cost, watts: cs.watts,
-                        orientation: cs.orientation };
+                        orientation: cs.orientation, widthIn: cs.widthIn, depthIn: cs.depthIn };
       lastClipboardKind = 'coolSource';
       toast('Cooling source copied.');
       return true;
@@ -1629,7 +1650,8 @@
   function addCoolFromClipboard(x, y) {
     return deps.room.addCoolSource(state, coolClipboard.kind, [x, y], {
       role: coolClipboard.role, cfm: coolClipboard.cfm, supplyTempF: coolClipboard.supplyTempF,
-      cost: coolClipboard.cost, watts: coolClipboard.watts, orientation: coolClipboard.orientation });
+      cost: coolClipboard.cost, watts: coolClipboard.watts, orientation: coolClipboard.orientation,
+      widthIn: coolClipboard.widthIn, depthIn: coolClipboard.depthIn });
   }
   function placeCoolResult(res) {
     if (!res.ok) return false;
@@ -1647,14 +1669,16 @@
   }
   function pasteCoolAuto(origin) {
     if (!coolClipboard) return false;
-    var cell = cellUnderCursor();
+    var inrow = coolClipboard.kind === 'inrow';
+    var cell = inrow ? standerUnderCursor(coolClipboard.orientation, deps.room.inrowSize(coolClipboard))
+                     : blockUnderCursor(gm().COOL_IN);
     if (cell && placeCoolResult(addCoolFromClipboard(cell.x, cell.y))) return true;
-    var nbrs = origin ? neighborTiles(origin.gridCell) : [];
+    var nbrs = origin ? neighborTiles(origin.gridCell, inrow ? deps.room.inrowSize(coolClipboard).w : gm().COOL_IN) : [];
     for (var i = 0; i < nbrs.length; i++) {
       if (placeCoolResult(addCoolFromClipboard(nbrs[i][0], nbrs[i][1]))) return true;
     }
-    for (var y = 0; y < state.heightTiles; y++) {
-      for (var x = 0; x < state.widthTiles; x++) {
+    for (var y = 0; y < state.heightTiles; y += SCAN_IN) {
+      for (var x = 0; x < state.widthTiles; x += SCAN_IN) {
         if (placeCoolResult(addCoolFromClipboard(x, y))) return true;
       }
     }
@@ -1683,14 +1707,14 @@
   }
   function pasteUplinkAuto(origin) {
     if (!uplinkClipboard) return false;
-    var cell = cellUnderCursor();
+    var cell = blockUnderCursor(gm().UPLINK_IN);
     if (cell && placeUplinkResult(addUplinkFromClipboard(cell.x, cell.y))) return true;
     var nbrs = origin ? neighborTiles(origin.gridCell) : [];
     for (var i = 0; i < nbrs.length; i++) {
       if (placeUplinkResult(addUplinkFromClipboard(nbrs[i][0], nbrs[i][1]))) return true;
     }
-    for (var y = 0; y < state.heightTiles; y++) {
-      for (var x = 0; x < state.widthTiles; x++) {
+    for (var y = 0; y < state.heightTiles; y += SCAN_IN) {
+      for (var x = 0; x < state.widthTiles; x += SCAN_IN) {
         if (placeUplinkResult(addUplinkFromClipboard(x, y))) return true;
       }
     }
@@ -1698,9 +1722,10 @@
     return true;
   }
 
-  // In-bounds 4-neighbors of a [x,y] tile (paste-near preference).
-  function neighborTiles(cell) {
-    var x = cell[0] | 0, y = cell[1] | 0, out = [], k = gk();   // CFG2: k x k items
+  // In-bounds 4-neighbors of a [x,y] tile, `step` inches away (paste-near
+  // preference). CFG3: the step is the item's size, 24 in by default.
+  function neighborTiles(cell, step) {
+    var x = cell[0] | 0, y = cell[1] | 0, out = [], k = step || gm().COOL_IN;
     var cand = [[x + k, y], [x, y + k], [x - k, y], [x, y - k]];
     for (var i = 0; i < cand.length; i++) {
       var nx = cand[i][0], ny = cand[i][1];
@@ -1714,8 +1739,8 @@
     // room. If that tile is occupied (or the cursor is elsewhere),
     // fall back to nearest-empty adjacent to whatever's anchoring
     // the user's attention (selected rack → first rack → first empty).
-    var cell = cellUnderCursor();
-    if (cell && !deps.room.footprintFits(state, [cell.x, cell.y], pasteOrientation()).ok) {
+    var cell = standerUnderCursor(pasteOrientation(), pasteSize());   // CFG3: centered on the pointer
+    if (cell && !pasteFits(cell.x, cell.y).ok) {
       cell = findEmptyAdjacentCell([cell.x, cell.y]);
     }
     if (!cell) {
@@ -1727,7 +1752,7 @@
       cell = anchor ? findEmptyAdjacentCell(anchor.gridCell) : null;
       // F33: a rack boxed in by its row (racks and in-row coolers on every
       // side) still pastes, on the first free spot.
-      if (!cell) cell = findFirstEmptyCell(pasteOrientation());
+      if (!cell) cell = findFirstEmptyCell();
     }
     if (!cell) { toast('No empty tile to paste into.'); return true; }
     pasteRackAt(cell);                              // pasteRackAt calls mutated() (F11)
@@ -1742,6 +1767,14 @@
     if (lastMouseX < rect.left || lastMouseX > rect.right ||
         lastMouseY < rect.top  || lastMouseY > rect.bottom) return null;
     return pointToCell(lastMouseX, lastMouseY);
+  }
+  // CFG3: the same, as the gridCell that centers a rack or in-row cooler of
+  // size `sz` facing `o` on the cursor, or the top-left of a `size` square.
+  function standerUnderCursor(o, sz) {
+    return cellUnderCursor() ? pointToStander(lastMouseX, lastMouseY, o, sz) : null;
+  }
+  function blockUnderCursor(size) {
+    return cellUnderCursor() ? pointToBlock(lastMouseX, lastMouseY, size) : null;
   }
 
   function pasteDeviceFromKeyboard() {
@@ -1770,12 +1803,12 @@
     return true;
   }
 
-  // First tile (row by row) where a rack facing `orientation` fits: both
-  // footprint tiles real floor (not blocked, F26) and clear of other racks.
-  function findFirstEmptyCell(orientation) {
-    for (var y = 0; y < state.heightTiles; y++) {
-      for (var x = 0; x < state.widthTiles; x++) {
-        if (deps.room.footprintFits(state, [x, y], orientation || 'N').ok) return { x: x, y: y };
+  // First spot (row by row, SCAN_IN apart) where the pasted rack fits: its
+  // whole footprint on real floor (not blocked, F26) and clear of others.
+  function findFirstEmptyCell() {
+    for (var y = 0; y < state.heightTiles; y += SCAN_IN) {
+      for (var x = 0; x < state.widthTiles; x += SCAN_IN) {
+        if (pasteFits(x, y).ok) return { x: x, y: y };
       }
     }
     return null;
@@ -1784,8 +1817,8 @@
   // ── blocked tiles (F26) ──────────────────────────────────────────────
 
   function blockRefusal(reason) {
-    if (reason === 'occupied') return 'Something sits on that tile. Move it first.';
-    if (reason === 'door')     return 'A door opens onto that tile. Move the door first.';
+    if (reason === 'occupied') return 'Something stands there. Move it first.';
+    if (reason === 'door')     return 'A door opens onto that floor. Move the door first.';
     if (reason === 'view-only') return 'View-only: the build cannot be changed.';
     return 'Out of bounds.';
   }
@@ -1794,26 +1827,6 @@
   // every left-click on the room until Esc or its button puts it down.
   function isFloorTool(a) { return a === 'block-tiles' || a === 'draw-walls' || a === 'add-doors'; }
 
-  // CFG2: why the room can't go back to 2 ft tiles (something sits on an odd
-  // foot), from room.convertGrid's refusal.
-  function gridRefusal(res) {
-    var why = {
-      room:    'the room is an odd number of feet across',
-      rack:    'a rack sits on an odd foot',
-      cooling: 'a cooling tile sits on an odd foot',
-      uplink:  'an ISP box sits on an odd foot',
-      blocked: 'some blocked tiles cover only part of a 2 ft square',
-      wall:    'a wall runs on an odd foot or covers half a 2 ft edge',
-      door:    'a door sits on an odd foot',
-      inrow:   'an in-row cooler sits on an odd foot front to back'
-    }[res && res.what];
-    if (res && res.reason === 'view-only') return 'View-only: the build cannot be changed.';
-    if (res && res.what === 'inrow-room')                              // E22
-      return "Can't switch to 2 ft tiles: an in-row cooler would widen to a whole 2 ft tile and run into a rack or another cooler. Move it first.";
-    return why ? "Can't switch to 2 ft tiles: " + why + '. Move it to an even foot first.'
-               : "Can't switch the tile size.";
-  }
-
   // Why a rack can't go where it was dropped.
   function rackFitMessage(reason) {
     if (reason === 'occupied') return 'A rack already sits here.';
@@ -1821,10 +1834,11 @@
     return 'Out of bounds.';
   }
 
-  // The Block Tiles tool: the first tile pressed decides the stroke (block an
-  // open tile, unblock a blocked one) and every tile the pointer then drags
-  // across gets the same change. Shift+drag fills the rectangle between the
-  // first tile and the last instead (W1). One undo step per stroke.
+  // The Block Tiles tool: the first foot square pressed decides the stroke
+  // (block open floor, unblock blocked floor) and every foot square of the
+  // grid the pointer then drags across gets the same change. Shift+drag
+  // fills the rectangle between the first inch and the last instead (W1),
+  // to the inch. One undo step per stroke.
   function startBlockPaint(ev) {
     var cell = pointToCell(ev.clientX, ev.clientY);
     if (!cell) return;
@@ -1833,10 +1847,10 @@
     var stroke = { on: !deps.room.isBlocked(state, cell.x, cell.y), changed: 0, refused: null, last: null };
     function paint(c) {
       if (!c) return;
-      var key = c.x + ',' + c.y;
+      var fx = Math.floor(c.x / 12) * 12, fy = Math.floor(c.y / 12) * 12, key = fx + ',' + fy;
       if (key === stroke.last) return;
       stroke.last = key;
-      var res = deps.room.setBlocked(state, c.x, c.y, stroke.on);
+      var res = deps.room.setBlockedRect(state, fx, fy, fx + 12, fy + 12, stroke.on);
       if (res.ok && res.changed) { stroke.changed++; renderWalls(); }
       else if (!res.ok && !stroke.refused) stroke.refused = res.reason;
     }
@@ -1854,8 +1868,9 @@
     document.addEventListener('pointercancel', up);
   }
 
-  // W1: Shift+drag with Block Tiles fills a rectangle. The first tile still
-  // decides block or unblock; a dashed box previews the area.
+  // W1: Shift+drag with Block Tiles fills a rectangle, to the inch. The
+  // first inch still decides block or unblock; a dashed box previews the
+  // area. CFG3: all or nothing, so a rectangle over a rack changes nothing.
   function startBlockRect(cell) {
     var on = !deps.room.isBlocked(state, cell.x, cell.y);
     var end = cell, px = ui.cellPx;
@@ -1877,17 +1892,11 @@
       document.removeEventListener('pointerup', up);
       document.removeEventListener('pointercancel', up);
       if (box.parentNode) box.parentNode.removeChild(box);
-      var changed = 0, refused = null;
-      for (var y = Math.min(cell.y, end.y); y <= Math.max(cell.y, end.y); y++) {
-        for (var x = Math.min(cell.x, end.x); x <= Math.max(cell.x, end.x); x++) {
-          var res = deps.room.setBlocked(state, x, y, on);
-          if (res.ok && res.changed) changed++;
-          else if (!res.ok && !refused) refused = res.reason;
-        }
-      }
-      if (changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+      var res = deps.room.setBlockedRect(state, Math.min(cell.x, end.x), Math.min(cell.y, end.y),
+                                         Math.max(cell.x, end.x) + 1, Math.max(cell.y, end.y) + 1, on);
+      if (res.ok && res.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
       else renderWalls();
-      if (refused) toast(blockRefusal(refused) + (changed ? ' The other tiles changed.' : ''));
+      if (!res.ok) toast(blockRefusal(res.reason));
     }
     place();
     document.addEventListener('pointermove', move);
@@ -1900,20 +1909,42 @@
   // A screen point in tile units, measured from the room's top-left corner.
   function pointToTileUnits(clientX, clientY) {
     var rect = els.room.getBoundingClientRect();
-    var px = ui.cellPx || 36;
+    var px = ui.cellPx || 3;
     return { fx: (clientX - rect.left) / px, fy: (clientY - rect.top) / px };
   }
 
   // The tile edge nearest a point: { o:'h'|'v', x, y } in room.walls terms,
   // or, on the room's outline, { wall:'n'|'s'|'e'|'w', pos } as for doors.
   // null when the point is well outside the room.
+  // CFG3: on the 1 in grid every point is within half an inch of both a
+  // row line and a column line, so rounding alone can't tell the outline
+  // from the floor just inside it, or say which way an interior edge runs.
+  // The outline wins within EDGE_TOL_PX of the room's edge (or outside it);
+  // else the nearest interior wall run, at the pointer's inch along it;
+  // else the nearer grid line.
+  var EDGE_TOL_PX = 8;
   function nearestEdge(clientX, clientY) {
     var W = state.widthTiles, H = state.heightTiles;
     var t = pointToTileUnits(clientX, clientY), fx = t.fx, fy = t.fy;
-    if (fx < -0.5 || fy < -0.5 || fx > W + 0.5 || fy > H + 0.5) return null;
+    if (fx < -6 || fy < -6 || fx > W + 6 || fy > H + 6) return null;   // CFG3: inches
     var gx = Math.round(fx), gy = Math.round(fy);
     var cx = Math.max(0, Math.min(W - 1, Math.floor(fx)));
     var cy = Math.max(0, Math.min(H - 1, Math.floor(fy)));
+    var tol = Math.max(2, EDGE_TOL_PX / (ui.cellPx || 3));
+    var dn = Math.max(0, fy), ds = Math.max(0, H - fy), dw = Math.max(0, fx), de = Math.max(0, W - fx);
+    var dm = Math.min(dn, ds, dw, de);
+    if (dm <= tol) {
+      if (dm === dn) return { wall: 'n', pos: cx };
+      if (dm === ds) return { wall: 's', pos: cx };
+      if (dm === dw) return { wall: 'w', pos: cy };
+      return { wall: 'e', pos: cy };
+    }
+    var run = wallRunNear(clientX, clientY);
+    if (run) {
+      return run.o === 'h'
+        ? { o: 'h', x: Math.max(run.x, Math.min(run.x + run.len - 1, cx)), y: run.y }
+        : { o: 'v', x: run.x, y: Math.max(run.y, Math.min(run.y + run.len - 1, cy)) };
+    }
     if (Math.abs(fy - gy) <= Math.abs(fx - gx)) {
       if (gy <= 0) return { wall: 'n', pos: cx };
       if (gy >= H) return { wall: 's', pos: cx };
@@ -1928,13 +1959,18 @@
   // else the one whose swing fills the tile (the tile below an 'h' door or
   // east of a 'v' door). null when there's none.
   function interiorDoorAt(clientX, clientY) {
-    var R = deps.room, ed = nearestEdge(clientX, clientY);
-    if (ed && !ed.wall) {
-      var on = R.wallDoorOwner(state, ed.o, ed.x, ed.y);   // CFG2: any edge the door covers
-      if (on) return on;
-    }
-    // Else the door whose k x k swing square holds the pointer.
-    var t = pointToTileUnits(clientX, clientY), k = gk(), h = null, v = null;
+    // CFG3: the door whose line passes within a few pixels of the pointer.
+    var t = pointToTileUnits(clientX, clientY), k = gm().DOOR_IN, h = null, v = null;
+    var tol = Math.max(1, 6 / (ui.cellPx || 3)), near = null, bd = tol;
+    (state.walls || []).forEach(function (w) {
+      if (!w.door) return;
+      var d = w.o === 'h'
+        ? ((t.fx >= w.x - tol && t.fx <= w.x + k + tol) ? Math.abs(t.fy - w.y) : Infinity)
+        : ((t.fy >= w.y - tol && t.fy <= w.y + k + tol) ? Math.abs(t.fx - w.x) : Infinity);
+      if (d <= bd) { bd = d; near = w; }
+    });
+    if (near) return near;
+    // Else the door whose swing square (36 in) holds the pointer.
     (state.walls || []).forEach(function (w) {
       if (!w.door || t.fx < w.x || t.fx >= w.x + k || t.fy < w.y || t.fy >= w.y + k) return;
       if (w.o === 'h') h = h || w; else v = v || w;
@@ -1953,76 +1989,78 @@
     return 'That is past the room.';
   }
 
-  // The edges along a straight run between two grid points, snapped to
-  // whichever axis the pointer moved further along.
-  function edgesAlong(g0, g1) {
-    var out = [];
+  // CFG3: the straight run between two grid points, snapped to whichever
+  // axis the pointer moved further along: { o, x, y, len } or null.
+  function runAlong(g0, g1) {
     if (Math.abs(g1.x - g0.x) >= Math.abs(g1.y - g0.y)) {
-      for (var x = Math.min(g0.x, g1.x); x < Math.max(g0.x, g1.x); x++) out.push({ o: 'h', x: x, y: g0.y });
-    } else {
-      for (var y = Math.min(g0.y, g1.y); y < Math.max(g0.y, g1.y); y++) out.push({ o: 'v', x: g0.x, y: y });
+      if (g1.x === g0.x || g0.y <= 0 || g0.y >= state.heightTiles) return null;
+      return { o: 'h', x: Math.min(g0.x, g1.x), y: g0.y, len: Math.abs(g1.x - g0.x) };
     }
-    return out.filter(function (e) { return deps.room.edgeValid(state, e.o, e.x, e.y); });
+    if (g0.x <= 0 || g0.x >= state.widthTiles) return null;
+    return { o: 'v', x: g0.x, y: Math.min(g0.y, g1.y), len: Math.abs(g1.y - g0.y) };
+  }
+
+  // CFG3: the interior wall run (room.wallRuns) within a few pixels of a
+  // point, or null.
+  function wallRunNear(clientX, clientY) {
+    var t = pointToTileUnits(clientX, clientY), tol = Math.max(1, 6 / (ui.cellPx || 3)), best = null, bd = tol;
+    deps.room.wallRuns(state).forEach(function (r) {
+      var d = r.o === 'h'
+        ? ((t.fx >= r.x - tol && t.fx <= r.x + r.len + tol) ? Math.abs(t.fy - r.y) : Infinity)
+        : ((t.fy >= r.y - tol && t.fy <= r.y + r.len + tol) ? Math.abs(t.fx - r.x) : Infinity);
+      if (d <= bd) { bd = d; best = r; }
+    });
+    return best;
   }
 
   // The Draw Walls tool. Dragging from a grid point draws a straight wall
-  // along the grid lines (the first edge decides build or take down, like
-  // Block Tiles); a click without a drag toggles the edge under the pointer,
-  // or changes its type when it holds a wall of another type.
+  // along it, to the inch (the first inch decides build or take down, like
+  // Block Tiles); a click without a drag takes down the wall under the
+  // pointer, or changes it to the Draw Walls type when it is another type.
   function startWallDraw(ev) {
     var t0 = pointToTileUnits(ev.clientX, ev.clientY);
     var W = state.widthTiles, H = state.heightTiles;
-    if (t0.fx < -0.5 || t0.fy < -0.5 || t0.fx > W + 0.5 || t0.fy > H + 0.5) return;
+    if (t0.fx < -6 || t0.fy < -6 || t0.fx > W + 6 || t0.fy > H + 6) return;
     ev.preventDefault();
     var g0 = { x: Math.max(0, Math.min(W, Math.round(t0.fx))), y: Math.max(0, Math.min(H, Math.round(t0.fy))) };
-    var startX = ev.clientX, startY = ev.clientY, dragging = false, edges = [];
+    var startX = ev.clientX, startY = ev.clientY, dragging = false, run = null;
     var type = ui.wallType || 'drywall';
     function preview() {
       renderWalls();
-      var px = ui.cellPx, th = 6, html = '';
-      edges.forEach(function (e) {
-        html += e.o === 'h'
-          ? '<div class="hr-iwall-preview" style="left:' + (e.x * px - th / 2) + 'px;top:' + (e.y * px - th / 2) +
-            'px;width:' + (px + th) + 'px;height:' + th + 'px"></div>'
-          : '<div class="hr-iwall-preview" style="left:' + (e.x * px - th / 2) + 'px;top:' + (e.y * px - th / 2) +
-            'px;width:' + th + 'px;height:' + (px + th) + 'px"></div>';
-      });
-      els.roomWalls.insertAdjacentHTML('beforeend', html);
+      if (!run) return;
+      var px = ui.cellPx, th = 6;
+      els.roomWalls.insertAdjacentHTML('beforeend', run.o === 'h'
+        ? '<div class="hr-iwall-preview" style="left:' + (run.x * px - th / 2) + 'px;top:' + (run.y * px - th / 2) +
+          'px;width:' + (run.len * px + th) + 'px;height:' + th + 'px"></div>'
+        : '<div class="hr-iwall-preview" style="left:' + (run.x * px - th / 2) + 'px;top:' + (run.y * px - th / 2) +
+          'px;width:' + th + 'px;height:' + (run.len * px + th) + 'px"></div>');
     }
     function move(e) {
       if (!dragging && Math.abs(e.clientX - startX) < 4 && Math.abs(e.clientY - startY) < 4) return;
       dragging = true;
       var t = pointToTileUnits(e.clientX, e.clientY);
       var g1 = { x: Math.max(0, Math.min(W, Math.round(t.fx))), y: Math.max(0, Math.min(H, Math.round(t.fy))) };
-      edges = edgesAlong(g0, g1);
+      run = runAlong(g0, g1);
       preview();
     }
     function up() {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up);
       document.removeEventListener('pointercancel', up);
-      var changed = 0, refused = null, R = deps.room;
-      if (!dragging || !edges.length) {
+      var R = deps.room, res;
+      if (!dragging || !run) {
         var ed = nearestEdge(startX, startY);
-        if (!ed) { renderWalls(); return; }
-        if (ed.wall) { renderWalls(); toast('That is an outer wall. Set its type under Outer Walls.'); return; }
-        var cur = R.findWall(state, ed.o, ed.x, ed.y);
-        var res = (cur && cur.type === type) ? R.setWall(state, ed.o, ed.x, ed.y, false)
-                                             : R.setWall(state, ed.o, ed.x, ed.y, true, type);
-        if (res.ok && res.changed) changed++;
-        else if (!res.ok) refused = res.reason;
+        if (ed && ed.wall) { renderWalls(); toast('That is an outer wall. Set its type under Outer Walls.'); return; }
+        var hit = wallRunNear(startX, startY);
+        if (!hit) { renderWalls(); if (ed) toast('Drag along the floor to draw a wall.'); return; }
+        res = R.setWallRun(state, hit.o, hit.x, hit.y, hit.len, hit.type !== type, type);
       } else {
-        var first = R.findWall(state, edges[0].o, edges[0].x, edges[0].y);
-        var on = !(first && first.type === type);
-        edges.forEach(function (e2) {
-          var r2 = R.setWall(state, e2.o, e2.x, e2.y, on, type);
-          if (r2.ok && r2.changed) changed++;
-          else if (!r2.ok && !refused) refused = r2.reason;
-        });
+        var first = R.findWall(state, run.o, run.x, run.y);
+        res = R.setWallRun(state, run.o, run.x, run.y, run.len, !(first && first.type === type), type);
       }
-      if (changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
+      if (res.ok && res.changed) { renderRoom(); renderRack(); renderDetails(); mutated(); }
       else renderWalls();
-      if (refused) toast(wallRefusal(refused) + (changed ? ' The rest of the wall was drawn.' : ''));
+      if (!res.ok) toast(wallRefusal(res.reason));
     }
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
@@ -2030,24 +2068,44 @@
   }
 
   // The Add Doors tool: a click on the room's outline adds an outer door
-  // there or removes the one already there; a click on an interior edge puts
-  // a door in it (building a wall of the Draw Walls type if it has none) or
-  // takes its door out.
+  // there or removes the one already there; a click on an interior wall puts
+  // a door in it (building a wall of the Draw Walls type past a run's end) or
+  // takes out the door already there.
+  // CFG3: a new door is 36 in, centered on the pointer.
   function toggleDoorAt(ev) {
     var ed = nearestEdge(ev.clientX, ev.clientY);
     if (!ed) return;
     ev.preventDefault();
-    var R = deps.room, res;
+    var R = deps.room, res, DI = gm().DOOR_IN, W = state.widthTiles, H = state.heightTiles;
     function done() { renderRoom(); renderRack(); renderDetails(); mutated(); }
     if (ed.wall) {
-      var idx = R.perimeterDoorAt(state, ed.wall, ed.pos, -1);
-      res = idx >= 0 ? R.removePerimeterDoor(state, idx) : R.addPerimeterDoor(state, ed.wall, ed.pos);
+      var ds = R.perimeterDoors(state), at = -1;
+      for (var i = 0; i < ds.length; i++) {
+        if (ds[i].wall === ed.wall && ed.pos >= ds[i].pos && ed.pos < ds[i].pos + DI) { at = i; break; }
+      }
+      res = at >= 0 ? R.removePerimeterDoor(state, at) : R.addPerimeterDoor(state, ed.wall, Math.round(ed.pos - DI / 2));
       if (res.ok) done();
       else toast(wallRefusal(res.reason));
       return;
     }
-    var w = R.findWall(state, ed.o, ed.x, ed.y);
-    res = R.setWallDoor(state, ed.o, ed.x, ed.y, !(w && w.door), ui.wallType || 'drywall');
+    var door = interiorDoorAt(ev.clientX, ev.clientY);
+    if (door) {
+      res = R.setWallDoor(state, door.o, door.x, door.y, false);
+    } else {
+      // CFG3: a door goes in a wall. Open floor gives no wall to aim at on
+      // the inch grid (nor which way it would run), so it says so instead.
+      var run = wallRunNear(ev.clientX, ev.clientY);
+      if (!run) { toast('Click a wall or the outline of the room to add a door. Draw Walls builds an interior wall.'); return; }
+      var o = run.o, t = pointToTileUnits(ev.clientX, ev.clientY), x, y;
+      if (o === 'h') {
+        y = run.y;
+        x = Math.max(0, Math.min(W - DI, Math.round(t.fx - DI / 2)));
+      } else {
+        x = run.x;
+        y = Math.max(0, Math.min(H - DI, Math.round(t.fy - DI / 2)));
+      }
+      res = R.setWallDoor(state, o, x, y, true, ui.wallType || 'drywall');
+    }
     if (res.ok && res.changed) done();
     else if (!res.ok) toast(wallRefusal(res.reason));
   }
@@ -2167,8 +2225,10 @@
   // Drop an in-row cooler of catalog entry `e` with its front row on `cell`,
   // hot side north (R turns it).
   function placeInrowAt(e, cell) {
+    var sz = deps.data.sizeOf(e, true);              // CFG3: the model's own width and depth
     var res = deps.room.addCoolSource(state, 'inrow', [cell.x, cell.y],
-      { orientation: 'N', cfm: e.cfm, supplyTempF: e.supplyTempF, cost: e.cost, watts: e.watts });
+      { orientation: 'N', cfm: e.cfm, supplyTempF: e.supplyTempF, cost: e.cost, watts: e.watts,
+        widthIn: sz.w, depthIn: sz.d });
     if (res.ok) { select({ kind: 'coolSource', csId: res.source.id }); mutated(); }
     else toast(inrowFitMessage(res.reason));
     return res.ok;
@@ -2640,20 +2700,21 @@
   // scroll-view area, multiplied by the current zoom.
   function computeCellPx() {
     var W = state.widthTiles, H = state.heightTiles;
-    if (!W || !H) return 36;
+    if (!W || !H) return 3;
     var rect = els.roomView ? els.roomView.getBoundingClientRect() : { width: 0, height: 0 };
     var availW = Math.max(60, rect.width  - 4);     // 2 px breathing room each side
     var availH = Math.max(60, rect.height - 4);
-    var fit = Math.max(1, Math.floor(Math.min(availW / W, availH / H)));
-    var px = Math.round(fit * ui.zoom);
-    var minPx = Math.max(6, Math.round(MIN_CELL_PX / gk()));   // CFG2: per foot, not per tile
-    if (px < minPx) px = minPx;
-    if (px > MAX_CELL_PX) px = MAX_CELL_PX;
+    // CFG3: pixels per inch, kept to a whole number of pixels per foot so
+    // the foot grid lines stay crisp.
+    var fit = Math.min(availW / W, availH / H);
+    var px = Math.floor(fit * ui.zoom * 12) / 12;
+    if (px < MIN_PX_IN) px = MIN_PX_IN;
+    if (px > MAX_PX_IN) px = MAX_PX_IN;
     return px;
   }
 
   function setZoom(z) {
-    ui.zoom = Math.max(0.4, Math.min(3.0, z));
+    ui.zoom = Math.max(0.4, Math.min(4.0, z));
     renderRoom();
   }
 
@@ -2679,8 +2740,8 @@
     ui.cellPx = px;
     els.room.style.width  = (W * px) + 'px';
     els.room.style.height = (H * px) + 'px';
-    els.heat.width  = W * px;
-    els.heat.height = H * px;
+    els.heat.width  = Math.round(W * px);
+    els.heat.height = Math.round(H * px);
     els.roomGrid.style.width  = (W * px) + 'px';
     els.roomGrid.style.height = (H * px) + 'px';
     els.roomWalls.style.width  = (W * px) + 'px';
@@ -2697,34 +2758,60 @@
     els.roomRacks.style.height = (H * px) + 'px';
   }
 
-  // F26: blocked tiles render as solid hatched fill, with a wall along every
-  // edge they share with real floor (on the blocked side, so the floor tile
+  // F26: blocked floor renders as solid hatched fill, with a wall along
+  // every edge it shares with real floor (on the blocked side, so the floor
   // keeps its full width) and a small square where two such walls meet at a
-  // corner, so an L-shaped room reads as one continuous outline.
+  // corner, so an L-shaped room reads as one continuous outline. CFG3: one
+  // box per blocked rectangle, and each wall is a whole run.
   function blockedTilesHtml(W, H, px) {
+    if (!state.blocked || !state.blocked.length) return '';
     var mask = deps.engine.blockedMask ? deps.engine.blockedMask(state, W, H) : null;
     if (!mask) return '';
     var t = 4;                                       // matches .hr-wall-* thickness
+    function blk(x, y) { return x >= 0 && y >= 0 && x < W && y < H && !!mask[y * W + x]; }
     function open(x, y) { return x >= 0 && y >= 0 && x < W && y < H && !mask[y * W + x]; }
     function box(cls, l, tp, w, h) {
       return '<div class="' + cls + '" style="left:' + l + 'px;top:' + tp + 'px;width:' + w +
              'px;height:' + h + 'px"></div>';
     }
-    var html = '';
-    for (var y = 0; y < H; y++) {
-      for (var x = 0; x < W; x++) {
-        if (!mask[y * W + x]) continue;
-        var l = x * px, tp = y * px;
-        html += box('hr-blocked', l, tp, px, px);
-        if (open(x, y - 1)) html += box('hr-wall', l, tp, px, t);
-        if (open(x, y + 1)) html += box('hr-wall', l, tp + px - t, px, t);
-        if (open(x - 1, y)) html += box('hr-wall', l, tp, t, px);
-        if (open(x + 1, y)) html += box('hr-wall', l + px - t, tp, t, px);
-        // Corner squares where floor touches this tile only diagonally.
+    var html = '', x, y, s0;
+    // CFG3: every box paints one room-sized hatch, shifted to its place, so
+    // the stripes run on unbroken where two blocked rectangles meet.
+    deps.room.blockedRects(state).forEach(function (b) {
+      var l = b[0] * px, tp = b[1] * px;
+      html += '<div class="hr-blocked" style="left:' + l + 'px;top:' + tp + 'px;width:' + (b[2] - b[0]) * px +
+              'px;height:' + (b[3] - b[1]) * px + 'px;background-size:' + W * px + 'px ' + H * px +
+              'px;background-position:' + (-l) + 'px ' + (-tp) + 'px"></div>';
+    });
+    // A wall along the top (dy -1) or bottom (dy +1) of each run of blocked
+    // tiles with floor on that side, then the same down the columns.
+    [-1, 1].forEach(function (dy) {
+      for (y = 0; y < H; y++) {
+        for (x = 0; x < W; x++) {
+          if (!(blk(x, y) && open(x, y + dy))) continue;
+          for (s0 = x; x < W && blk(x, y) && open(x, y + dy); x++) { /* extend the run */ }
+          html += box('hr-wall', s0 * px, dy < 0 ? y * px : (y + 1) * px - t, (x - s0) * px, t);
+        }
+      }
+    });
+    [-1, 1].forEach(function (dx) {
+      for (x = 0; x < W; x++) {
+        for (y = 0; y < H; y++) {
+          if (!(blk(x, y) && open(x + dx, y))) continue;
+          for (s0 = y; y < H && blk(x, y) && open(x + dx, y); y++) { /* extend the run */ }
+          html += box('hr-wall', dx < 0 ? x * px : (x + 1) * px - t, s0 * px, t, (y - s0) * px);
+        }
+      }
+    });
+    // Corner squares where floor touches a blocked tile only diagonally.
+    for (y = 0; y < H; y++) {
+      for (x = 0; x < W; x++) {
+        if (!blk(x, y)) continue;
+        var l = x * px, tp = y * px, r = (x + 1) * px - t, bt = (y + 1) * px - t;
         if (open(x - 1, y - 1) && !open(x - 1, y) && !open(x, y - 1)) html += box('hr-wall', l, tp, t, t);
-        if (open(x + 1, y - 1) && !open(x + 1, y) && !open(x, y - 1)) html += box('hr-wall', l + px - t, tp, t, t);
-        if (open(x - 1, y + 1) && !open(x - 1, y) && !open(x, y + 1)) html += box('hr-wall', l, tp + px - t, t, t);
-        if (open(x + 1, y + 1) && !open(x + 1, y) && !open(x, y + 1)) html += box('hr-wall', l + px - t, tp + px - t, t, t);
+        if (open(x + 1, y - 1) && !open(x + 1, y) && !open(x, y - 1)) html += box('hr-wall', r, tp, t, t);
+        if (open(x - 1, y + 1) && !open(x - 1, y) && !open(x, y + 1)) html += box('hr-wall', l, bt, t, t);
+        if (open(x + 1, y + 1) && !open(x + 1, y) && !open(x, y + 1)) html += box('hr-wall', r, bt, t, t);
       }
     }
     return html;
@@ -2784,7 +2871,7 @@
     var R = deps.room;
     var totalW = W * px, totalH = H * px;
     var doors = R.perimeterDoors(state);
-    var k = gk(), dpx = k * px;                    // CFG2: a door is 2 ft, k tiles
+    var DI = gm().DOOR_IN, dpx = DI * px;          // CFG3: a door is 36 in
 
     // F26: blocked (non-floor) tiles first, so the walls draw over them.
     var html = blockedTilesHtml(W, H, px);
@@ -2803,7 +2890,7 @@
         html += '<div class="' + cls + '" style="' + st + '"></div>';
       }
       var start = 0;
-      gaps.forEach(function (g) { seg(start, g); start = g + k; });
+      gaps.forEach(function (g) { seg(start, g); start = g + DI; });
       seg(start, len);
     });
 
@@ -2812,18 +2899,18 @@
     // door symbol.
     var th = 4, innerDoors = '';
     (state.walls || []).forEach(function (w) {
-      if (!R.edgeValid(state, w.o, w.x, w.y)) return;
-      if (w.door) {
-        // Opens into the tile below ('h') or to the right ('v') of the edge.
-        innerDoors += doorSvgHtml(w.o === 'h' ? 'n' : 'w', w.x * px, w.y * px, dpx, 'hr-door-inner',
-                                  'data-role="iwall-door" aria-hidden="true"', w.doorFlip);
-        return;
-      }
-      if (k > 1 && R.wallDoorOwner(state, w.o, w.x, w.y)) return;   // CFG2: the door's other edge
-      var box = w.o === 'h'
-        ? 'left:' + (w.x * px - th / 2) + 'px;top:' + (w.y * px - th / 2) + 'px;width:' + (px + th) + 'px;height:' + th + 'px'
-        : 'left:' + (w.x * px - th / 2) + 'px;top:' + (w.y * px - th / 2) + 'px;width:' + th + 'px;height:' + (px + th) + 'px';
-      html += '<div class="hr-iwall hr-iwall-' + w.o + ' hr-wt-' + (w.type || 'drywall') + '" style="' + box + '"></div>';
+      if (!w.door || !R.edgeValid(state, w.o, w.x, w.y)) return;
+      // Opens into the tiles below ('h') or to the right ('v') of the edge.
+      innerDoors += doorSvgHtml(w.o === 'h' ? 'n' : 'w', w.x * px, w.y * px, dpx, 'hr-door-inner',
+                                'data-role="iwall-door" aria-hidden="true"', w.doorFlip);
+    });
+    // CFG3: each straight run of one type is one strip; a door's edges are
+    // left open for its symbol.
+    R.wallRuns(state).forEach(function (r) {
+      var box = r.o === 'h'
+        ? 'left:' + (r.x * px - th / 2) + 'px;top:' + (r.y * px - th / 2) + 'px;width:' + (r.len * px + th) + 'px;height:' + th + 'px'
+        : 'left:' + (r.x * px - th / 2) + 'px;top:' + (r.y * px - th / 2) + 'px;width:' + th + 'px;height:' + (r.len * px + th) + 'px';
+      html += '<div class="hr-iwall hr-iwall-' + r.o + ' hr-wt-' + (r.type || 'drywall') + '" style="' + box + '"></div>';
     });
     html += innerDoors;
 
@@ -2857,12 +2944,16 @@
     if (!els.roomAisle) return;
     var info = deps.engine.hotAisleInfo ? deps.engine.hotAisleInfo(state) : { aisles: [] };
     var px = ui.cellPx;
+    // CFG3: the aisles come from the heat model's 1 ft cells, stretched over
+    // the room like the heat map.
+    var sx = info.W ? state.widthTiles / info.W : (info.cell || 1);
+    var sy = info.H ? state.heightTiles / info.H : (info.cell || 1);
     var html = '';
     for (var i = 0; i < info.aisles.length; i++) {
       var cells = info.aisles[i].cells || [];
       for (var c = 0; c < cells.length; c++) {
-        html += '<div class="hr-aisle-cell" style="left:' + (cells[c].x * px) +
-                'px;top:' + (cells[c].y * px) + 'px;width:' + px + 'px;height:' + px + 'px"></div>';
+        html += '<div class="hr-aisle-cell" style="left:' + (cells[c].x * sx * px) +
+                'px;top:' + (cells[c].y * sy * px) + 'px;width:' + (sx * px) + 'px;height:' + (sy * px) + 'px"></div>';
       }
     }
     els.roomAisle.innerHTML = html;
@@ -2870,8 +2961,8 @@
 
   function renderGrid() {
     var W = state.widthTiles, H = state.heightTiles, px = ui.cellPx;
-    // simple css grid lines using background-image
-    els.roomGrid.style.backgroundSize = px + 'px ' + px + 'px';
+    // simple css grid lines using background-image; CFG3: one every foot
+    els.roomGrid.style.backgroundSize = (12 * px) + 'px ' + (12 * px) + 'px';
   }
 
   // E7: paint the heat field into a small offscreen canvas at one pixel
@@ -2882,10 +2973,12 @@
   // values still resolve to distinct shades, not collapsed yellow.
   function renderHeat() {
     var ctx = els.heat.getContext('2d');
-    var W = state.widthTiles, H = state.heightTiles, px = ui.cellPx;
     ctx.clearRect(0, 0, els.heat.width, els.heat.height);
     if (!ui.heatCache || !ui.heatCache.max) return;
     var f = ui.heatCache.field;
+    // CFG3: the field is on the heat model's 1 ft cells (its own W x H),
+    // stretched over the room.
+    var W = ui.heatCache.W || state.widthTiles, H = ui.heatCache.H || state.heightTiles;
     // B2: normalize against a fixed absolute reference (not the field's own
     // max) so the plume scales with the rack's real heat.
     var ref = deps.engine.HEAT_REF || 3000;
@@ -2916,7 +3009,7 @@
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.globalAlpha = 0.55;
-    ctx.drawImage(ui.heatScratch, 0, 0, W * px, H * px);
+    ctx.drawImage(ui.heatScratch, 0, 0, els.heat.width, els.heat.height);
     ctx.globalAlpha = 1;
   }
 
@@ -2928,22 +3021,15 @@
     return nb.demandRaw > nb.cap;
   }
 
-  // The pixel footprint of a rack in the overhead view. The 0.5-tile body
-  // extends in the hot (orientation) direction, so the cold face stays flush
-  // with gridCell. Shared by renderRacks + the marquee hit-test.
-  // CFG2: k tiles wide and 1.5k deep (2 ft by 3 ft on either grid), the
-  // cold face flush with gridCell's front edge.
-  // `wTiles` is the width in tiles (k for a rack, 1 for an in-row cooler).
-  function rackPixelRect(r, px, wTiles) {
-    var k = gk(), d = 1.5 * k, wt = (wTiles == null) ? k : wTiles;
-    var x = r.gridCell[0] * px, y = r.gridCell[1] * px, w = wt * px, h = wt * px;
-    switch (r.orientation) {
-      case 'N': y = (r.gridCell[1] + 1 - d) * px; h = d * px; break;
-      case 'S': h = d * px; break;
-      case 'E': w = d * px; break;
-      case 'W': x = (r.gridCell[0] + 1 - d) * px; w = d * px; break;
-    }
-    return { x: x, y: y, w: w, h: h };
+  // The pixel rectangle of a rack's body in the overhead view (its rear
+  // clearance is not drawn), the cold face flush with gridCell's front edge.
+  // Shared by renderRacks, the drag ghosts and the marquee hit-test. CFG3:
+  // `size` ({ w, d } in inches) defaults to the rack's model; pass it for an
+  // in-row cooler or a stand-in object.
+  function rackPixelRect(r, px, size) {
+    var s = size || deps.room.rackSize(r, state);
+    var b = deps.room.orientRect(r.gridCell, r.orientation, s.w, s.d);
+    return { x: b[0] * px, y: b[1] * px, w: (b[2] - b[0]) * px, h: (b[3] - b[1]) * px };
   }
 
   function renderRacks() {
@@ -2963,8 +3049,7 @@
                 (hasErr ? ' hr-rack-err' : '');
       var bg = r.color ? ('background:' + r.color + ';') : '';
       var tip = r.description ? (esc(label) + ': ' + esc(r.description)) : esc(label);
-      // R2: 2 ft × 3 ft footprint. With tileFeet = 2, the rack is 1 tile
-      // wide × 1.5 tile deep.
+      // CFG3: the body at its model's own width and depth.
       var pr = rackPixelRect(r, px);
       html += '<div class="' + cls + '" data-rack-id="' + r.id +
               '" title="' + tip + '"' +
@@ -2976,13 +3061,13 @@
               '</div>';
     }
     // E22: in-row coolers stand in the rows with the racks: a narrow cabinet
-    // one tile wide and as deep as a rack, with the cold strip on its front
-    // and the hot strip on its back.
+    // (CFG3: its own width and depth), with the cold strip on its front and
+    // the hot strip on its back.
     var ics = state.coolSources || [];
     for (var ii = 0; ii < ics.length; ii++) {
       var ic = ics[ii];
       if (ic.kind !== 'inrow') continue;
-      var ipr = rackPixelRect(ic, px, 1), ilab = inrowLabel(ic);
+      var ipr = rackPixelRect(ic, px, deps.room.inrowSize(ic)), ilab = inrowLabel(ic);
       var isel = (ui.selection.kind === 'coolSource' && ui.selection.csId === ic.id);
       var itip = 'In-row cooler ' + ilab + ' · ' + ic.cfm + ' CFM @ ' + ic.supplyTempF + '°F · ' +
                  Math.round(deps.engine.coolSourceBtu(ic)).toLocaleString() + ' BTU/hr · $' +
@@ -3034,7 +3119,7 @@
     // 2 ft Ø, inscribed in the same one-tile box. Leave a 1 px hairline
     // gap so the symbol doesn't paint over the grid lines.
     var inset = 1;
-    var size = Math.max(4, gk() * px - inset * 2);   // CFG2: 2 ft on either grid
+    var size = Math.max(4, gm().COOL_IN * px - inset * 2);   // CFG3: a 24 in square
     var hasInrow = false;
     for (var i = 0; i < state.coolSources.length; i++) {
       var c = state.coolSources[i];
@@ -3096,6 +3181,7 @@
     ui.drag = {
       kind: 'coolSource',
       csId: csId,
+      origCell: [c.gridCell[0], c.gridCell[1]],     // CFG3: moves by the drag's offset
       startX: ev.clientX, startY: ev.clientY,
       moved: false
     };
@@ -3194,41 +3280,34 @@
 
   // ── N4: connections layer (directed IN/OUT ports + ISP) ─────────────
 
-  function portRadius() { return Math.max(4, Math.round(ui.cellPx * gk() * 0.16)); }
+  function portRadius() { return Math.max(4, Math.round(ui.cellPx * 24 * 0.16)); }
 
-  // CFG2: the centers of a rack's front and back 2 ft squares, in tiles from
-  // the room's corner. On the 2 ft grid they are gridCell's center and the
-  // center of the cell behind it (its hot/back side).
-  function rackSquareCenters(r) {
-    var k = gk(), m = (k - 1) / 2;
-    var h = r.orientation === 'S' ? [0, 1] : r.orientation === 'E' ? [1, 0] : r.orientation === 'W' ? [-1, 0] : [0, -1];
-    var w = (r.orientation === 'E' || r.orientation === 'W') ? [0, 1] : [1, 0];
-    var fx = r.gridCell[0] + 0.5 + m * w[0] + m * h[0], fy = r.gridCell[1] + 0.5 + m * w[1] + m * h[1];
-    return { front: { x: fx, y: fy }, back: { x: fx + k * h[0], y: fy + k * h[1] }, hot: h, k: k };
+  // CFG3: where a rack's ports sit by default, in inches from the room's
+  // corner: OUT 9 in behind the middle of its cold (front) face, so it
+  // clears the centered label, and IN on the middle of its back face.
+  function rackPortSpots(r) {
+    var R = deps.room, s = R.rackSize(r, state), h = R.hotDir(r.orientation);
+    var b = R.orientRect(r.gridCell, r.orientation, s.w, s.d);
+    var cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    return { out: { x: cx - h[0] * (s.d / 2 - 9), y: cy - h[1] * (s.d / 2 - 9) },
+             back: { x: cx + h[0] * s.d / 2, y: cy + h[1] * s.d / 2 } };
   }
 
   // Pixel position of a connection port. Defaults: OUT (purple) near the
-  // rack's COLD (front) edge, IN (orange) at the back (hot-side cell
-  // center) - so the OUT clears the centered rack label and the two stay
-  // a tile apart. A moved port stores an explicit [fx,fy] tile offset from
-  // gridCell that overrides the default. ISP has one port at its center.
+  // rack's COLD (front) face, IN (orange) on its back, so the OUT clears the
+  // centered rack label. A moved port stores an explicit [fx,fy] offset in
+  // inches from gridCell that overrides the default. ISP has one port at
+  // its center.
   function portPoint(id, which) {
     var px = ui.cellPx, r = deps.room.findRack(state, id);
     if (r) {
       var stored = (which === 'in') ? r.portIn : r.portOut;
       if (stored) return { x: (r.gridCell[0] + stored[0]) * px, y: (r.gridCell[1] + stored[1]) * px };
-      var sq = rackSquareCenters(r);
-      if (which === 'out') {
-        // Sit the OUT port midway between the centered rack label and the
-        // cold-side edge: 0.125 of a 2 ft square off the front square's
-        // center toward the cold side. Clears the label without overlapping
-        // the cold line.
-        return { x: (sq.front.x - sq.hot[0] * 0.125 * sq.k) * px, y: (sq.front.y - sq.hot[1] * 0.125 * sq.k) * px };
-      }
-      return { x: sq.back.x * px, y: sq.back.y * px };
+      var sp = rackPortSpots(r)[which === 'in' ? 'back' : 'out'];
+      return { x: sp.x * px, y: sp.y * px };
     }
-    var u = deps.room.findUplink(state, id);
-    if (u) return { x: (u.gridCell[0] + gk() / 2) * px, y: (u.gridCell[1] + gk() / 2) * px };
+    var u = deps.room.findUplink(state, id), half = gm().UPLINK_IN / 2;
+    if (u) return { x: (u.gridCell[0] + half) * px, y: (u.gridCell[1] + half) * px };
     return null;
   }
 
@@ -3319,10 +3398,10 @@
 
     // ISP glyphs (single upload port marked with a ring).
     var ups = state.uplinks || [];
-    var gkk = gk(), sz = Math.max(10, gkk * px - 4);   // CFG2: a 2 ft box on either grid
+    var upIn = gm().UPLINK_IN, sz = Math.max(10, upIn * px - 4);   // CFG3: a 24 in box
     for (var k = 0; k < ups.length; k++) {
       var up = ups[k];
-      var cx = (up.gridCell[0] + gkk / 2) * px, cy = (up.gridCell[1] + gkk / 2) * px, half = sz / 2;
+      var cx = (up.gridCell[0] + upIn / 2) * px, cy = (up.gridCell[1] + upIn / 2) * px, half = sz / 2;
       var over2 = upOver[up.id] && upOver[up.id].over;
       var upSel = (ui.selection.kind === 'uplink' && ui.selection.upId === up.id) ? ' hr-uplink-sel' : '';
       var upTgt = (dp && dp.targetId === up.id) ? ' hr-uplink-linkend' : '';
@@ -3373,7 +3452,7 @@
     if (!els.roomDemarc) return;
     var ups = state.uplinks || [];
     var px = ui.cellPx;
-    var bpx = gk() * px;                             // CFG2: a 2 ft box on either grid
+    var bpx = gm().UPLINK_IN * px;                   // CFG3: a 24 in box
     var inset = Math.max(2, Math.floor(bpx * 0.18));
     var g = Math.max(8, bpx - inset * 2);
     var html = '';
@@ -3407,7 +3486,7 @@
     var linkEl = ev.target.closest('.hr-link');
     // Place-uplink tool: click empty floor (not a port/glyph/rack) to drop one.
     if (ui.connTool === 'uplink' && !upEl && !rackEl && !portEl) {
-      var cell = pointToBlock(ev.clientX, ev.clientY);
+      var cell = pointToBlock(ev.clientX, ev.clientY, gm().UPLINK_IN);
       if (cell) {
         var uv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
         var uopts = (uv && uv.category === 'isp')
@@ -3963,28 +4042,48 @@
 
   function pointToCell(clientX, clientY) {
     var rect = els.room.getBoundingClientRect();
-    var px = ui.cellPx || 36;
+    var px = ui.cellPx || 3;
     var x = Math.floor((clientX - rect.left) / px);
     var y = Math.floor((clientY - rect.top) / px);
     if (x < 0 || y < 0 || x >= state.widthTiles || y >= state.heightTiles) return null;
     return { x: x, y: y };
   }
 
-  // CFG2: tiles per 2 ft run, 1 on the 2 ft grid and 2 on the 1 ft grid.
-  // Racks, cooling tiles, ISP boxes and doors keep their size in feet, so on
-  // the 1 ft grid they span k tiles.
-  function gk() { return deps.room.gridScale(state); }
-  // The top-left tile of a k x k block (a cooling tile or ISP box) centered
-  // under the pointer and kept inside the room; pointToCell on the 2 ft grid.
-  function pointToBlock(clientX, clientY) {
-    var k = gk();
-    if (k === 1) return pointToCell(clientX, clientY);
+  // CFG3: the floor's sizes in inches (room.GEOM).
+  function gm() { return deps.room.GEOM; }
+  // The top-left tile of a `size` square (a cooling unit or ISP box, 24 in
+  // by default) centered under the pointer and kept inside the room.
+  function pointToBlock(clientX, clientY, size) {
     if (!pointToCell(clientX, clientY)) return null;
-    var rect = els.room.getBoundingClientRect(), px = ui.cellPx || 36;
-    var x = Math.floor((clientX - rect.left) / px - (k - 1) / 2);
-    var y = Math.floor((clientY - rect.top) / px - (k - 1) / 2);
-    return { x: Math.max(0, Math.min(state.widthTiles - k, x)),
-             y: Math.max(0, Math.min(state.heightTiles - k, y)) };
+    var t = pointToTileUnits(clientX, clientY), n = size || gm().COOL_IN;
+    return blockCellAt(Math.round(t.fx - n / 2), Math.round(t.fy - n / 2), n);
+  }
+  // A `size` square's top-left tile kept inside the room.
+  function blockCellAt(x, y, size) {
+    return { x: Math.max(0, Math.min(state.widthTiles - size, x)),
+             y: Math.max(0, Math.min(state.heightTiles - size, y)) };
+  }
+  // CFG3: the front-row tile (gridCell) that centers the body of a rack or
+  // in-row cooler of size `s` ({ w, d } in inches) facing `o` on the point
+  // (fx, fy), in inches.
+  function standerCellAt(fx, fy, o, s) {
+    var hw = s.w / 2, hd = s.d / 2;
+    switch (o) {
+      case 'S': return { x: Math.round(fx - hw), y: Math.round(fy - hd) };
+      case 'E': return { x: Math.round(fx - hd), y: Math.round(fy - hw) };
+      case 'W': return { x: Math.round(fx + hd) - 1, y: Math.round(fy - hw) };
+      default:  return { x: Math.round(fx - hw), y: Math.round(fy + hd) - 1 };
+    }
+  }
+  function pointToStander(clientX, clientY, o, s) {
+    if (!pointToCell(clientX, clientY)) return null;
+    var t = pointToTileUnits(clientX, clientY);
+    return standerCellAt(t.fx, t.fy, o || 'N', s);
+  }
+  // A drag's offset in whole inches since it began.
+  function dragDelta(d, ev) {
+    var px = ui.cellPx || 3;
+    return { dx: Math.round((ev.clientX - d.startX) / px), dy: Math.round((ev.clientY - d.startY) / px) };
   }
 
   function oppositeOf(o) {
@@ -4278,13 +4377,22 @@
     }
     var gen = st.generator || {};
     var du = st.dcUps || {};   // E17: room-level UPS
-    // F26: blocked (non-floor) tiles, for L-shaped and merged rooms.
+    // CFG3: the room's size in feet and inches; the floor is 1 inch tiles.
+    function ftInField(label, key, inches) {
+      return '<label class="hr-field hr-field-ftin"><b>' + label + '</b><span class="hr-ftin">' +
+        '<input type="number" min="2" max="160" step="1" data-edit-floor="' + key + 'Ft" value="' + Math.floor(inches / 12) +
+          '" aria-label="' + label + ' in feet"> ft ' +
+        '<input type="number" min="0" max="11" step="1" data-edit-floor="' + key + 'In" value="' + (inches % 12) +
+          '" aria-label="' + label + ', inches past the foot"> in</span></label>';
+    }
+    // F26: blocked (non-floor) tiles, for L-shaped and merged rooms. CFG3:
+    // counted in square inches, shown in square feet.
     var nBlocked = deps.room.blockedCount(st);
     var blockOn = ui.armed === 'block-tiles';
     var blockNote = blockOn
-      ? 'Click or drag across tiles in the room to block or unblock them. Press Esc or Block Tiles again when done.'
+      ? 'Click or drag across the floor to block or unblock it a square foot at a time; Shift+drag does a rectangle, to the inch. Press Esc or Block Tiles again when done.'
       : nBlocked
-        ? nBlocked + ' tile' + (nBlocked === 1 ? '' : 's') + ' blocked. Floor area ' +
+        ? (Math.round(nBlocked / 144 * 10) / 10).toLocaleString() + ' sq ft blocked. Floor area ' +
           Math.round(deps.engine.roomAreaSqFt(st)).toLocaleString() + ' sq ft.'
         : 'None. Block the tiles that are not floor to shape an L-shaped or merged room.';
     var blockedHtml =
@@ -4307,15 +4415,15 @@
                ' ($' + t.costPerFt + '/ft)</option>';
       }).join('');
     }
-    var nWalls = (st.walls || []).length;
+    var nWalls = (st.walls || []).length, nRuns = deps.room.wallRuns(st).length;
     var wallOn = ui.armed === 'draw-walls', doorOn = ui.armed === 'add-doors';
     var wallFeet = deps.room.interiorWallFeet(st);
     var wallCostNow = deps.engine.wallCost ? deps.engine.wallCost(st) : 0;
     var curType = WT[ui.wallType] || WT.drywall || {};
     var wallNote = wallOn
-      ? 'Drag along the grid lines in the room to draw a wall; click a wall to take it down. Press Esc or Draw Walls again when done.'
+      ? 'Drag in the room to draw a straight wall, to the inch; click a wall to take it down or change it to this type. Press Esc or Draw Walls again when done.'
       : nWalls
-        ? nWalls + ' wall section' + (nWalls === 1 ? '' : 's') + ', ' + wallFeet.toLocaleString() + ' ft. Walls cost $' +
+        ? nRuns + ' wall' + (nRuns === 1 ? '' : 's') + ', ' + (Math.round(wallFeet * 10) / 10).toLocaleString() + ' ft. Walls cost $' +
           wallCostNow.toLocaleString() + ' in all.'
         : 'None. Draw walls to split the room or give it a shape that is not a rectangle.';
     var wallsHtml =
@@ -4346,7 +4454,7 @@
     // W3: doors on the outline and in interior walls.
     var pDoors = deps.room.perimeterDoors(st);
     var nInner = (st.walls || []).filter(function (w) { return w.door; }).length;
-    var doorList = pDoors.map(function (d) { return sideNames[d.wall] + ' ' + (d.pos + 1); }).join(', ');
+    var doorList = pDoors.map(function (d) { return sideNames[d.wall] + ' at ' + ftIn(d.pos); }).join(', ');
     var doorNote = doorOn
       ? 'Click the outline or an interior wall to add a door; click a door to remove it. Press Esc or Add Doors again when done.'
       : pDoors.length + ' outer door' + (pDoors.length === 1 ? '' : 's') + ' (' + doorList + ')' +
@@ -4367,14 +4475,8 @@
     els.rackReadout.className = 'hr-readout';
     els.rackElev.innerHTML =
       '<div class="hr-edit-pane">' +
-        '<label class="hr-field"><b>Width (tiles)</b><input type="number" min="2" max="' + (80 * gk()) + '" data-edit-floor="widthTiles" value="' + st.widthTiles + '"></label>' +
-        '<label class="hr-field"><b>Height (tiles)</b><input type="number" min="2" max="' + (80 * gk()) + '" data-edit-floor="heightTiles" value="' + st.heightTiles + '"></label>' +
-        '<label class="hr-field"><b>Tile size</b><select data-edit-floor="tileFeet" title="' +
-          'The floor grid. 1 ft tiles place racks and cooling to the foot; 2 ft tiles are the classic raised-floor grid. ' +
-          'Switching converts the room in place.">' +
-          '<option value="2"' + (st.tileFeet === 1 ? '' : ' selected') + '>2 ft</option>' +
-          '<option value="1"' + (st.tileFeet === 1 ? ' selected' : '') + '>1 ft</option>' +
-        '</select></label>' +
+        ftInField('Width', 'width', st.widthTiles) +
+        ftInField('Height', 'height', st.heightTiles) +
         blockedHtml +
         wallsHtml +
         outerHtml +
@@ -4410,12 +4512,18 @@
           return;                                  // scenario-locked: ignore
         } else if (k === 'powerWatts') {
           patch[k] = Math.max(0, Math.round(v * 1000));   // F12: field is kW, state is W
+        } else if (/^(width|height)(Ft|In)$/.test(k)) {
+          // CFG3: feet and inches, stored as inches.
+          var dim = k.indexOf('width') === 0 ? 'width' : 'height';
+          var ftEl = els.rackElev.querySelector('[data-edit-floor="' + dim + 'Ft"]');
+          var inEl = els.rackElev.querySelector('[data-edit-floor="' + dim + 'In"]');
+          patch[dim + 'Tiles'] = Math.max(0, Math.round(+ftEl.value || 0)) * 12 + Math.max(0, Math.round(+inEl.value || 0));
         } else {
           patch[k] = v;
         }
         var er = deps.room.editRoom(state, patch);
-        if (er && er.ok === false) {                // CFG2: a grid switch it can't make
-          toast(gridRefusal(er));
+        if (er && er.ok === false) {
+          toast(er.reason === 'view-only' ? 'View-only: the build cannot be changed.' : "Can't change the floor.");
           renderRack();                             // put the field back
           return;
         }
@@ -5601,7 +5709,7 @@
       // are dropped here because the top-toolbar headroom bars already
       // surface that info.
       var pairs = [];
-      pairs.push(['Size',    state.widthTiles + '×' + state.heightTiles + ' tiles (' + state.tileFeet + ' ft)']);
+      pairs.push(['Size',    ftIn(state.widthTiles) + ' × ' + ftIn(state.heightTiles)]);
       pairs.push(['Power',   kwNum(rs.watts) + ' / ' + kwNum(rs.powerCap) + ' kW']);
       pairs.push(['Cooling', Math.round(rs.btu) + ' / ' + rs.coolingCap + ' BTU/hr']);
       // F25: what the supply diffusers add on top of the room's own plant.
@@ -6150,7 +6258,7 @@
   // valid tile offset along that wall.
   function pointToDoorSnap(clientX, clientY) {
     var rect = els.room.getBoundingClientRect();
-    var px = ui.cellPx || 36;
+    var px = ui.cellPx || 3;
     var W = state.widthTiles, H = state.heightTiles;
     var x = clientX - rect.left;
     var y = clientY - rect.top;
@@ -6158,11 +6266,11 @@
     var dN = y, dS = totalH - y, dW = x, dE = totalW - x;
     var minD = Math.min(dN, dS, dW, dE);
     var wall, pos;
-    var half = (gk() - 1) / 2;                       // CFG2: center the k-tile door on the pointer
-    if (minD === dN)       { wall = 'n'; pos = Math.floor(x / px - half); }
-    else if (minD === dS)  { wall = 's'; pos = Math.floor(x / px - half); }
-    else if (minD === dW)  { wall = 'w'; pos = Math.floor(y / px - half); }
-    else                   { wall = 'e'; pos = Math.floor(y / px - half); }
+    var half = gm().DOOR_IN / 2;                     // CFG3: center the 36 in door on the pointer
+    if (minD === dN)       { wall = 'n'; pos = Math.round(x / px - half); }
+    else if (minD === dS)  { wall = 's'; pos = Math.round(x / px - half); }
+    else if (minD === dW)  { wall = 'w'; pos = Math.round(y / px - half); }
+    else                   { wall = 'e'; pos = Math.round(y / px - half); }
     pos = deps.room.clampDoorPos(state, wall, pos);
     return { wall: wall, pos: pos };
   }
@@ -6231,10 +6339,11 @@
     } else if (ui.drag.kind === 'rack') {
       // Ghostly outline at the landing spot (one per rack for a group move),
       // accent when legal / red when it would collide or leave the floor.
-      var cell = pointToCell(ev.clientX, ev.clientY);
-      if (cell) {
+      // CFG3: by the drag's offset in inches, so the grab point stays put.
+      if (pointToCell(ev.clientX, ev.clientY)) {
         var gids = (ui.drag.groupIds && ui.drag.groupIds.length > 1) ? ui.drag.groupIds : [ui.drag.rackId];
-        previewRackMove(gids, cell.x - ui.drag.origCell[0], cell.y - ui.drag.origCell[1]);
+        var rdd = dragDelta(ui.drag, ev);
+        previewRackMove(gids, rdd.dx, rdd.dy);
       }
     } else if (ui.drag.kind === 'door') {
       ui.drag.moved = true;
@@ -6246,11 +6355,12 @@
       var dcs = deps.room.findCoolSource(state, ui.drag.csId);
       if (dcs && dcs.kind === 'inrow') {
         // E22: a landing outline like a rack drag's, red where it won't fit.
-        var icl = pointToCell(ev.clientX, ev.clientY);
-        if (icl) {
+        if (pointToCell(ev.clientX, ev.clientY)) {
           clearRackGhosts();
-          var ipr = rackPixelRect({ gridCell: [icl.x, icl.y], orientation: dcs.orientation }, ui.cellPx, 1);
-          var iok = deps.room.inrowFits(state, [icl.x, icl.y], dcs.orientation, dcs.id).ok;
+          var idd = dragDelta(ui.drag, ev), isz = deps.room.inrowSize(dcs);
+          var icl = [ui.drag.origCell[0] + idd.dx, ui.drag.origCell[1] + idd.dy];
+          var ipr = rackPixelRect({ gridCell: icl, orientation: dcs.orientation }, ui.cellPx, isz);
+          var iok = deps.room.inrowFits(state, icl, dcs.orientation, dcs.id, isz).ok;
           var ig = document.createElement('div');
           ig.className = 'hr-rack-ghost' + (iok ? '' : ' hr-rack-ghost-bad');
           ig.style.cssText = 'left:' + ipr.x + 'px;top:' + ipr.y + 'px;width:' + ipr.w + 'px;height:' + ipr.h + 'px';
@@ -6260,8 +6370,9 @@
       }
       // Snap to tile; preview by repositioning the symbol in whichever
       // layer (floor / overhead) currently hosts it.
-      var ccell = pointToBlock(ev.clientX, ev.clientY);
-      if (!ccell) return;
+      if (!pointToCell(ev.clientX, ev.clientY)) return;
+      var cdd = dragDelta(ui.drag, ev);
+      var ccell = blockCellAt(ui.drag.origCell[0] + cdd.dx, ui.drag.origCell[1] + cdd.dy, gm().COOL_IN);
       var sel = '[data-cool-id="' + ui.drag.csId + '"]';
       var el = els.roomCoolFloor.querySelector(sel) ||
                els.roomCoolOver.querySelector(sel);
@@ -6272,17 +6383,17 @@
         el.style.top  = (ccell.y * px + inset) + 'px';
       }
     } else if (ui.drag.kind === 'place') {
-      // Cooling/uplink drag from the palette: outline the target tile.
-      var pcell = (ui.drag.entry && (ui.drag.entry.category === 'rack' || isInrowEntry(ui.drag.entry)))
-        ? pointToCell(ev.clientX, ev.clientY) : pointToBlock(ev.clientX, ev.clientY);
-      if (pcell) showPlacePreview(pcell.x, pcell.y);
+      // A drag from the palette: outline where it would land.
+      var pspot = ui.drag.entry ? placeSpotAt(ui.drag.entry, ev.clientX, ev.clientY) : null;
+      if (pspot) showPlacePreview(pspot.rect);
     } else if (ui.drag.kind === 'uplink') {
       // N7: move an existing ISP. room.moveUplink only commits to a valid
       // (in-bounds, unoccupied) tile, so the box snaps cleanly and never
       // previews an illegal spot; re-render so the demarc box + any linked
       // rack lines follow the cursor.
-      var ucell = pointToBlock(ev.clientX, ev.clientY);
-      if (ucell) {
+      if (pointToCell(ev.clientX, ev.clientY)) {
+        var udd = dragDelta(ui.drag, ev);
+        var ucell = blockCellAt(ui.drag.origCell[0] + udd.dx, ui.drag.origCell[1] + udd.dy, gm().UPLINK_IN);
         var umv = deps.room.moveUplink(state, ui.drag.upId, [ucell.x, ucell.y]);
         if (umv.ok) renderConnections();
       }
@@ -6332,10 +6443,23 @@
     for (var j = 0; j < cells.length; j++) cells[j].classList.remove('hr-cell-hi', 'hr-cell-bad');
   }
 
-  // Tile outline shown while dragging a cooling/uplink item from the
-  // palette. Lives in #hr-room above the layer overlays; cleared by
+  // CFG3: where a palette entry would land under the pointer: { cell, rect }
+  // with the rect in inches (a rack's or in-row cooler's body centered on
+  // the pointer, facing north; a cooling unit's or ISP box's 24 in square).
+  function placeSpotAt(e, clientX, clientY) {
+    if (e.category === 'rack' || isInrowEntry(e)) {
+      var sz = isInrowEntry(e) ? deps.data.sizeOf(e, true) : deps.room.modelSize(e.id, state);
+      var c = pointToStander(clientX, clientY, 'N', sz);
+      return c ? { cell: c, rect: deps.room.orientRect([c.x, c.y], 'N', sz.w, sz.d) } : null;
+    }
+    var n = e.category === 'isp' ? gm().UPLINK_IN : gm().COOL_IN, bc = pointToBlock(clientX, clientY, n);
+    return bc ? { cell: bc, rect: [bc.x, bc.y, bc.x + n, bc.y + n] } : null;
+  }
+
+  // The outline shown while dragging an item from the palette (`rc` in
+  // inches). Lives in #hr-room above the layer overlays; cleared by
   // clearHighlights().
-  function showPlacePreview(x, y) {
+  function showPlacePreview(rc) {
     var px = ui.cellPx;
     var el = els.room.querySelector('.hr-place-preview');
     if (!el) {
@@ -6343,19 +6467,17 @@
       el.className = 'hr-place-preview';
       els.room.appendChild(el);
     }
-    var bpx = gk() * px;                             // CFG2: a 2 ft square on either grid
-    el.style.left   = (x * px) + 'px';
-    el.style.top    = (y * px) + 'px';
-    el.style.width  = bpx + 'px';
-    el.style.height = bpx + 'px';
+    el.style.left   = (rc[0] * px) + 'px';
+    el.style.top    = (rc[1] * px) + 'px';
+    el.style.width  = ((rc[2] - rc[0]) * px) + 'px';
+    el.style.height = ((rc[3] - rc[1]) * px) + 'px';
   }
 
   // Drop a cooling diffuser / floor diffuser / uplink at the tile under
   // the cursor. The active layer decides the kind (the palette only
   // surfaces items for the current layer, so the entry always matches).
   function placePaletteEntryAt(e, clientX, clientY) {
-    var asRack = (e.category === 'rack' || isInrowEntry(e));
-    var cell = asRack ? pointToCell(clientX, clientY) : pointToBlock(clientX, clientY);
+    var spot = placeSpotAt(e, clientX, clientY), cell = spot && spot.cell;
     if (!cell) { toast('Out of bounds.'); return; }
     if (isInrowEntry(e)) { placeInrowAt(e, cell); return; }   // E22
     if (e.category === 'rack') {
@@ -6515,21 +6637,19 @@
       }
     } else if (d.kind === 'rack') {
       if (d.moved) {
-        var cell = pointToCell(ev.clientX, ev.clientY);
-        if (cell) {
+        if (pointToCell(ev.clientX, ev.clientY)) {
+          var rdd = dragDelta(d, ev);                 // CFG3: the drag's offset in inches
           if (d.groupIds && d.groupIds.length > 1) {
-            // Move the whole selected group by the dragged rack's tile delta.
-            var dx = cell.x - d.origCell[0], dy = cell.y - d.origCell[1];
-            var mg = deps.room.moveRacks(state, d.groupIds, dx, dy);
+            // Move the whole selected group by the same offset.
+            var mg = deps.room.moveRacks(state, d.groupIds, rdd.dx, rdd.dy);
             if (mg.ok && mg.moved) { renderRoom(); mutated(); }
             else if (mg.reason === 'occupied') toast('Those racks would collide with others.');
             else if (mg.reason === 'out-of-bounds') toast('That move runs off the floor.');
             else if (mg.reason === 'wall') toast(rackFitMessage('wall'));
           } else {
-            var mr = deps.room.moveRack(state, d.rackId, [cell.x, cell.y]);
+            var mr = deps.room.moveRack(state, d.rackId, [d.origCell[0] + rdd.dx, d.origCell[1] + rdd.dy]);
             if (mr.ok) { renderRoom(); mutated(); }
-            else if (mr.reason === 'occupied') toast('That tile is taken.');
-            else if (mr.reason === 'wall') toast(rackFitMessage('wall'));
+            else if (mr.reason && mr.reason !== 'view-only') { renderRoom(); toast(rackFitMessage(mr.reason)); }
           }
         }
       } else if (d.groupIds) {
@@ -6539,9 +6659,14 @@
       }
     } else if (d.kind === 'coolSource') {
       if (d.moved) {
-        var dIn = deps.room.findCoolSource(state, d.csId);
-        dIn = !!(dIn && dIn.kind === 'inrow');          // E22: moves like a rack
-        var ccell = dIn ? pointToCell(ev.clientX, ev.clientY) : pointToBlock(ev.clientX, ev.clientY);
+        var dcs2 = deps.room.findCoolSource(state, d.csId);
+        var dIn = !!(dcs2 && dcs2.kind === 'inrow');     // E22: moves like a rack
+        var ccell = null;
+        if (dcs2 && pointToCell(ev.clientX, ev.clientY)) {
+          var cdd = dragDelta(d, ev);                    // CFG3: the drag's offset in inches
+          ccell = dIn ? { x: d.origCell[0] + cdd.dx, y: d.origCell[1] + cdd.dy }
+                      : blockCellAt(d.origCell[0] + cdd.dx, d.origCell[1] + cdd.dy, gm().COOL_IN);
+        }
         if (ccell) {
           var cm = deps.room.moveCoolSource(state, d.csId, [ccell.x, ccell.y]);
           if (cm.ok) { renderCoolSources(); mutated(); }
@@ -6570,7 +6695,7 @@
         if (d.gesture === 'move') showPortContextMenu(ev.clientX, ev.clientY, d.rackId, d.which);
       } else if (d.gesture === 'move') {
         // Right-click-hold reposition: offset from gridCell; room.setRackPort
-        // clamps + snaps to a quarter tile.
+        // clamps it and snaps it to a whole inch.
         var r = deps.room.findRack(state, d.rackId);
         if (r && d.toX != null) {
           deps.room.setRackPort(state, d.rackId, d.which,
@@ -6630,6 +6755,13 @@
   }
 
   // ── helpers ──────────────────────────────────────────────────────────
+
+  // CFG3: a length in inches as "11 ft 3 in" ("11 ft" when whole feet).
+  function ftIn(n) {
+    n = Math.round(n || 0);
+    var f = Math.floor(n / 12), i = n - f * 12;
+    return i ? f + ' ft ' + i + ' in' : f + ' ft';
+  }
 
   function esc(s) {
     return String(s == null ? '' : s)

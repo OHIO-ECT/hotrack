@@ -131,14 +131,16 @@
   }
 
   function stripState(state) {
-    var out = { v: 1 };
-    if (state.widthTiles  !== D.widthTiles)  out.W  = state.widthTiles;
-    if (state.heightTiles !== D.heightTiles) out.H  = state.heightTiles;
-    // CFG2: the 1 ft grid rides as gf 1; the 2 ft grid is the default and
-    // stays out. (No `tf`: see rehydrate.)
-    if (state.tileFeet === 1) out.gf = 1;
-    if (state.coolingBtu  !== D.coolingBtu)  out.cb = state.coolingBtu;
-    if (state.powerWatts  !== D.powerWatts)  out.pw = state.powerWatts;
+    // CFG3: gi 1 marks a code laid out in inches. A code without it is from
+    // before the 1 inch grid, and rehydrate converts it (room.fromLegacy).
+    // An inch code always carries the room's size, cooling and power, so a
+    // later change to the default room can't change a saved build (that is
+    // how Thermal-Crunch lost its back row when the default room shrank).
+    var out = { v: 1, gi: 1 };
+    out.W  = state.widthTiles;
+    out.H  = state.heightTiles;
+    out.cb = state.coolingBtu;
+    out.pw = state.powerWatts;
     if (state.desiredTempF != null && state.desiredTempF !== D.desiredTempF) out.dt = state.desiredTempF;
     if (state.intraRackPct != null && state.intraRackPct !== D.intraRackPct) out.ir = state.intraRackPct;
     if (state.racks && state.racks.length) {
@@ -181,7 +183,12 @@
           w: c.watts | 0
         };
         if (c.role === 'return') o.rl = 'r';
-        if (c.kind === 'inrow') o.or = c.orientation || 'N';
+        if (c.kind === 'inrow') {
+          o.or = c.orientation || 'N';
+          // CFG3: its size in inches, when it isn't the default.
+          var sz = room.inrowSize(c);
+          if (sz.w !== room.GEOM.INROW_W_IN || sz.d !== room.GEOM.INROW_D_IN) o.sz = [sz.w, sz.d];
+        }
         return o;
       });
     }
@@ -224,13 +231,13 @@
       out.du = { kw: state.dcUps.capKw, rt: state.dcUps.runtimeMin | 0,
                  co: state.dcUps.cost | 0, w: state.dcUps.watts | 0 };
     }
-    // F26: blocked (non-floor) tiles, flattened to [x0, y0, x1, y1, ...] and
-    // omitted when there are none. Tiles past the walls are dropped.
+    // F26/CFG3: blocked floor as canonical rectangles, flattened to
+    // [x, y, w, h, ...] and omitted when there are none. Anything past the
+    // walls is dropped.
     if (state.blocked && state.blocked.length) {
       var bk = [];
-      state.blocked.forEach(function (t) {
-        var bx = t[0] | 0, by = t[1] | 0;
-        if (bx >= 0 && by >= 0 && bx < state.widthTiles && by < state.heightTiles) bk.push(bx, by);
+      room.normBlocked(state.blocked, state.widthTiles, state.heightTiles).forEach(function (b) {
+        bk.push(b[0], b[1], b[2], b[3]);
       });
       if (bk.length) out.bk = bk;
     }
@@ -259,8 +266,7 @@
     // Door: encode only if user has moved it off the default
     // (south wall, centered on current width) or flipped its hinge (W4, f).
     if (state.door) {
-      var defW = (state.widthTiles != null) ? state.widthTiles : D.widthTiles;
-      var defPos = Math.max(0, Math.floor(defW / 2));
+      var defPos = room.defaultDoor(state).pos;
       if (state.door.wall !== 's' || (state.door.pos | 0) !== defPos || state.door.flip) {
         out.d = { w: state.door.wall, p: state.door.pos | 0 };
         if (state.door.flip) out.d.f = 1;
@@ -373,26 +379,31 @@
     };
   }
 
-  // F26: [x0, y0, x1, y1, ...] back to [[x, y], ...], sorted row by row
-  // (the order room.setBlocked keeps). Older codes have no `bk`: no blocks.
-  function rehydrateBlocked(bk) {
-    var out = [];
+  // F26: an old code's [x0, y0, x1, y1, ...] tiles back to [[x, y], ...]
+  // (room.fromLegacy makes them rectangles); CFG3: an inch code's
+  // [x, y, w, h, ...] back to [[x, y, w, h], ...]. No `bk`: no blocks.
+  function rehydrateBlocked(bk, inches) {
+    var out = [], i;
     if (!bk || !bk.length) return out;
-    for (var i = 0; i + 1 < bk.length; i += 2) out.push([bk[i] | 0, bk[i + 1] | 0]);
+    if (inches) {
+      for (i = 0; i + 3 < bk.length; i += 4) out.push([bk[i] | 0, bk[i + 1] | 0, bk[i + 2] | 0, bk[i + 3] | 0]);
+      return out;
+    }
+    for (i = 0; i + 1 < bk.length; i += 2) out.push([bk[i] | 0, bk[i + 1] | 0]);
     out.sort(function (a, b) { return (a[1] - b[1]) || (a[0] - b[0]); });
     return out;
   }
 
   function rehydrate(payload) {
     var s = payload && payload.s ? payload.s : {};
+    // CFG3: a code without `gi` is laid out in old tiles: 2 ft, or 1 ft with
+    // gf 1 (an older `tf`, the Tile size field before CFG2, only changed
+    // labels). Its old default size is 9 x 8 tiles.
+    var inches = s.gi === 1;
     var st = {
       v: 1,
-      widthTiles:  (s.W  != null) ? s.W  : D.widthTiles,
-      heightTiles: (s.H  != null) ? s.H  : D.heightTiles,
-      // CFG2: gf 1 = the 1 ft grid. A code's old `tf` (the Tile size field
-      // before CFG2, which only changed the area and wall labels) is
-      // dropped: that room was laid out on the 2 ft grid.
-      tileFeet:    (s.gf === 1) ? 1 : D.tileFeet,
+      widthTiles:  (s.W  != null) ? s.W  : (inches ? D.widthTiles : 9),
+      heightTiles: (s.H  != null) ? s.H  : (inches ? D.heightTiles : 8),
       coolingBtu:  (s.cb != null) ? s.cb : D.coolingBtu,
       powerWatts:  (s.pw != null) ? s.pw : D.powerWatts,
       desiredTempF: (s.dt != null) ? s.dt : D.desiredTempF,
@@ -403,7 +414,7 @@
       generator: s.gen ? { capKw: +s.gen.kw || 0, transferSec: s.gen.ts | 0 } : null,
       dcUps: s.du ? { capKw: +s.du.kw || 0, runtimeMin: s.du.rt | 0, cost: s.du.co | 0, watts: s.du.w | 0 } : null,
       door: s.d ? (s.d.f ? { wall: s.d.w, pos: s.d.p | 0, flip: true } : { wall: s.d.w, pos: s.d.p | 0 }) : null,
-      blocked: rehydrateBlocked(s.bk),
+      blocked: rehydrateBlocked(s.bk, inches),
       walls: rehydrateWalls(s.wl, s.wd, s.wf),
       wallTypes: (s.wt && s.wt !== 'dddd') ? {
         n: WALL_FROM_CODE[s.wt.charAt(0)] || 'drywall', s: WALL_FROM_CODE[s.wt.charAt(1)] || 'drywall',
@@ -428,7 +439,11 @@
           cost:  (c.co != null) ? (c.co | 0) : (d.cost  || 0),
           watts: (c.w  != null) ? (c.w  | 0) : (d.watts || 0)
         };
-        if (kind === 'inrow') rec.orientation = (c.or === 'E' || c.or === 'S' || c.or === 'W') ? c.or : 'N';
+        if (kind === 'inrow') {
+          rec.orientation = (c.or === 'E' || c.or === 'S' || c.or === 'W') ? c.or : 'N';
+          rec.widthIn = (c.sz && c.sz[0] > 0) ? c.sz[0] | 0 : room.GEOM.INROW_W_IN;   // CFG3
+          rec.depthIn = (c.sz && c.sz[1] > 0) ? c.sz[1] | 0 : room.GEOM.INROW_D_IN;
+        }
         return rec;
       }) : [],
       uplinks: [],
@@ -481,6 +496,9 @@
         }
       }
     }
+    // CFG3: an old code's room, laid out in old tiles, into inches. A door
+    // left at the old default spot is the new default too.
+    if (!inches) room.fromLegacy(st, s.gf === 1 ? 1 : 2);
     return st;
   }
 
@@ -497,8 +515,16 @@
     return rehydrate(res.payload);
   }
 
+  // UI36: the #fragment the build on screen grew from: the page's own at
+  // load, then whatever setHash / clearHash write. A share code pasted into
+  // the address bar of an open tab changes location.hash without loading
+  // it, so it is not this one; app.js saves the build against this one.
+  var ownHash = '';
+  try { ownHash = location.hash || ''; } catch (e) {}
+  function buildHash() { return ownHash; }
+
   function setHash(code) {
-    try { location.hash = code; } catch (e) {}
+    try { location.hash = code; ownHash = location.hash || ''; } catch (e) {}
   }
   function clearHash() {
     try {
@@ -509,6 +535,7 @@
         location.hash = '';
       }
     } catch (e) {}
+    ownHash = '';
   }
 
   // ── self-check helper (encode + decode roundtrip) ────────────────────
@@ -522,8 +549,8 @@
         return false;
       }
       var re = rehydrate(d.payload);
-      if (re.widthTiles !== state.widthTiles || re.racks.length !== state.racks.length ||
-          (re.tileFeet === 1) !== (state.tileFeet === 1)) {          // CFG2: the grid
+      if (re.widthTiles !== state.widthTiles || re.heightTiles !== state.heightTiles ||
+          re.racks.length !== state.racks.length) {
         console.warn('[hotrack] selfCheck shape mismatch');
         return false;
       }
@@ -541,16 +568,17 @@
         }
         // E22: an in-row cooler comes back as one, facing the same way.
         if (reCs[ci].kind !== srcCs[ci].kind ||
-            (srcCs[ci].kind === 'inrow' && reCs[ci].orientation !== srcCs[ci].orientation)) {
+            (srcCs[ci].kind === 'inrow' && (reCs[ci].orientation !== srcCs[ci].orientation ||
+              room.inrowSize(reCs[ci]).w !== room.inrowSize(srcCs[ci]).w ||
+              room.inrowSize(reCs[ci]).d !== room.inrowSize(srcCs[ci]).d))) {
           console.warn('[hotrack] selfCheck coolSource kind mismatch');
           return false;
         }
       }
-      // F26: the blocked tiles must come back as the same set.
+      // F26: the blocked floor must come back the same (CFG3: compared in
+      // canonical rectangles).
       var blockKey = function (list, W, H) {
-        return (list || []).filter(function (t) {
-          return t[0] >= 0 && t[1] >= 0 && t[0] < W && t[1] < H;
-        }).map(function (t) { return t[0] + ',' + t[1]; }).sort().join(' ');
+        return room.normBlocked(list || [], W, H).map(function (b) { return b.join(','); }).join(' ');
       };
       if (blockKey(re.blocked, re.widthTiles, re.heightTiles) !==
           blockKey(state.blocked, state.widthTiles, state.heightTiles)) {
@@ -620,6 +648,7 @@
     applyHashIfPresent: applyHashIfPresent,
     setHash: setHash,
     clearHash: clearHash,
+    buildHash: buildHash,          // UI36
     selfCheck: selfCheck
   };
 })(window.Hotrack = window.Hotrack || {});

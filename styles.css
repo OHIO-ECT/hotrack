@@ -1478,6 +1478,9 @@ html[data-theme="dark"] .hr-blocked {
   }
 }
 .hr-blocked-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* CFG3: the room's size in feet and inches, two short number boxes. */
+.hr-field-ftin .hr-ftin { display: inline-flex; align-items: center; gap: 4px; flex: 1 1 auto; }
+.hr-field-ftin .hr-ftin input { flex: 0 0 4.5em; width: 4.5em; }
 
 /* Door - architectural symbol drawn in SVG (slab + swing arc + hinge dot).
    pointer-events: auto re-enables interactivity (the parent

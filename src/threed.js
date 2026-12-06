@@ -258,11 +258,11 @@
   // corners; the rasterizer interpolates between them, so a grid of these
   // reads as a smooth gradient instead of flat blocks. Corner order:
   // c0=(x,z) c1=(x+1,z) c2=(x+1,z+1) c3=(x,z+1).
-  function pushHeatQuad(P, N, C, x, z, y, c0, c1, c2, c3, sz) {
-    var d = sz || 1;                                   // CFG2: a 1 ft tile is half a unit
+  function pushHeatQuad(P, N, C, x, z, y, c0, c1, c2, c3, sz, sz2) {
+    var d = sz || 1, e = (sz2 != null) ? sz2 : d;     // CFG3: a cell's width and depth in units
     function v(px, pz, c) { P.push(px, y, pz); N.push(0,1,0); C.push(c[0],c[1],c[2]); }
-    v(x,z,c0); v(x+d,z,c1); v(x+d,z+d,c2);
-    v(x,z,c0); v(x+d,z+d,c2); v(x,z+d,c3);
+    v(x,z,c0); v(x+d,z,c1); v(x+d,z+e,c2);
+    v(x,z,c0); v(x+d,z+e,c2); v(x,z+e,c3);
   }
 
   // A flat horizontal rectangle (normal up) at height y - used for floor
@@ -373,46 +373,47 @@
     switch (o) { case 'S': return [0,1]; case 'E': return [1,0]; case 'W': return [-1,0]; default: return [0,-1]; }
   }
 
-  // E22: an in-row cooler's box in world units (2 ft each): one tile wide
-  // (`ts` units: 1 on the 2 ft grid, 0.5 on the 1 ft grid) and 3 ft (1.5
-  // units) deep like a rack, from the front edge of its front row back
-  // toward its hot side. `c` is the real state's cooler, gridCell in tiles.
+  // E22: an in-row cooler's box in world units (2 ft each). CFG3: its body
+  // (its own width and depth) from room.inrowBodyRect, `ts` units an inch.
+  // `c` is the real state's cooler, gridCell in inches.
   function inrowBox(c, ts) {
-    var h = hotDir(c.orientation), gx = c.gridCell[0], gz = c.gridCell[1], D = 1.5;
-    var x0, x1, z0, z1;
-    if (h[0] === 0) {
-      x0 = gx * ts; x1 = (gx + 1) * ts;
-      if (h[1] < 0) { z1 = (gz + 1) * ts; z0 = z1 - D; } else { z0 = gz * ts; z1 = z0 + D; }
-    } else {
-      z0 = gz * ts; z1 = (gz + 1) * ts;
-      if (h[0] < 0) { x1 = (gx + 1) * ts; x0 = x1 - D; } else { x0 = gx * ts; x1 = x0 + D; }
-    }
-    return { x0: x0, x1: x1, z0: z0, z1: z1 };
+    var b = NS.room.inrowBodyRect(c);
+    return { x0: b[0] * ts, x1: b[2] * ts, z0: b[1] * ts, z1: b[3] * ts };
+  }
+  // A rack's body box in world units: worldState's `_box` (CFG3, its
+  // model's real size), else the anchor tile and half a tile into the hot
+  // side (a state already in 2 ft units).
+  function rackWorldBox(r) {
+    if (r._box) return r._box;
+    var gx = r.gridCell[0], gy = r.gridCell[1], hd = hotDir(r.orientation);
+    return { x0: gx + (hd[0] < 0 ? -0.5 : 0), x1: gx + 1 + (hd[0] > 0 ? 0.5 : 0),
+             z0: gy + (hd[1] < 0 ? -0.5 : 0), z1: gy + 1 + (hd[1] > 0 ? 0.5 : 0) };
   }
   // The real state's in-row coolers (worldState keeps them in `_src`).
   function inrowCoolers(st) {
     return ((st._src || st).coolSources || []).filter(function (c) { return c.kind === 'inrow'; });
   }
 
-  // CFG2: the scene is built in 2 ft units (one unit per 2 ft square, the
-  // unit every height and size here is tuned in). On the 1 ft grid this gives
-  // a copy of the state laid out in those units: the room is W/2 by H/2, and
-  // each rack, cooling tile, ISP box and door sits on its 2 ft square
-  // (half-unit positions where it sits on an odd foot). Walls keep their
-  // 1 ft edges, half a unit long (`_ts`), blocked tiles and the heat field
-  // are read from the real state (`_src`), and the doors are converted here
-  // (`_doors`) since room.perimeterDoors snaps a position to a whole tile.
-  // On the 2 ft grid it returns the state itself, so nothing changes.
+  // CFG2/CFG3: the scene is built in 2 ft units (the unit every height and
+  // size here is tuned in), and the floor is 1 inch tiles, so this gives a
+  // copy of the state laid out in those units (`_ts`, 1/24 of a unit an
+  // inch): each rack carries its body box (`_box`, its model's real size),
+  // each cooling unit and ISP box its corner (a 24 in square is one unit),
+  // the outer doors are converted (`_doors`, `_dw` wide), the interior walls
+  // become straight runs (`len`) plus one record per door, and the blocked
+  // floor and the heat field are read from the real state (`_src`).
   function worldState(st) {
-    if (!st || st.tileFeet !== 1 || !NS.room) return st;
-    var RM = NS.room, ts = 0.5;
+    if (!st || st._src || !NS.room) return st;
+    var RM = NS.room, ts = 1 / 24;
     function copy(o) { var c = {}; for (var key in o) if (Object.prototype.hasOwnProperty.call(o, key)) c[key] = o[key]; return c; }
+    function box(b) { return { x0: b[0] * ts, z0: b[1] * ts, x1: b[2] * ts, z1: b[3] * ts }; }
     var w = copy(st);
-    w._src = st; w._ts = ts; w.tileFeet = 2;
+    w._src = st; w._ts = ts; w._dw = RM.GEOM.DOOR_IN * ts;
     w.widthTiles = st.widthTiles * ts; w.heightTiles = st.heightTiles * ts;
     w.racks = (st.racks || []).map(function (r) {
-      var h = hotDir(r.orientation), c = copy(r);   // gridCell is the front row: step back to the square's corner
-      c.gridCell = [(r.gridCell[0] - (h[0] < 0 ? 1 : 0)) * ts, (r.gridCell[1] - (h[1] < 0 ? 1 : 0)) * ts];
+      var c = copy(r);
+      c._box = box(RM.rackBodyRect(r, st));
+      c.gridCell = [c._box.x0, c._box.z0];
       return c;
     });
     function onSquare(o) { var c = copy(o); c.gridCell = [o.gridCell[0] * ts, o.gridCell[1] * ts]; return c; }
@@ -420,10 +421,13 @@
     w.uplinks = (st.uplinks || []).map(onSquare);
     w._doors = RM.perimeterDoors(st).map(function (d) { return { wall: d.wall, pos: d.pos * ts, flip: d.flip }; });
     w.door = w._doors[0] || null; w.extraDoors = w._doors.slice(1);
-    // A door's other edges are part of its opening, not wall.
-    w.walls = (st.walls || []).filter(function (wl) {
-      return RM.edgeValid(st, wl.o, wl.x, wl.y) && (wl.door || !RM.wallDoorOwner(st, wl.o, wl.x, wl.y));
-    }).map(function (wl) { var c = copy(wl); c.x = wl.x * ts; c.y = wl.y * ts; return c; });
+    w.walls = RM.wallRuns(st).map(function (r) {
+      return { o: r.o, x: r.x * ts, y: r.y * ts, len: r.len * ts, type: r.type };
+    }).concat((st.walls || []).filter(function (wl) {
+      return wl.door && RM.edgeValid(st, wl.o, wl.x, wl.y);
+    }).map(function (wl) {
+      return { o: wl.o, x: wl.x * ts, y: wl.y * ts, door: true, doorFlip: wl.doorFlip, type: wl.type };
+    }));
     return w;
   }
   // CFG2: the blocked-tile mask of the real state, its size, and the world
@@ -467,9 +471,9 @@
     var fP = [], fN = [], fC = [];
     pushBox(fP,fN,fC, 0,-0.06,0, W,0,H, [0.10, 0.12, 0.13]);
     var GL = [0.22, 0.26, 0.29], gt = 0.012, gyy = 0.003;
-    var bg = blockedGrid(st), TS = bg.ts;            // CFG2: a line on every tile (1 ft or 2 ft)
-    for (var gx2 = 0; gx2 <= bg.W; gx2++) pushFlatRect(fP,fN,fC, gx2*TS-gt, 0, gx2*TS+gt, H, gyy, GL);
-    for (var gz2 = 0; gz2 <= bg.H; gz2++) pushFlatRect(fP,fN,fC, 0, gz2*TS-gt, W, gz2*TS+gt, gyy, GL);
+    var bg = blockedGrid(st), TS = bg.ts, GS = st._src ? 12 : 1;   // CFG3: a line every foot, as in 2D
+    for (var gx2 = 0; gx2 <= bg.W; gx2 += GS) pushFlatRect(fP,fN,fC, gx2*TS-gt, 0, gx2*TS+gt, H, gyy, GL);
+    for (var gz2 = 0; gz2 <= bg.H; gz2 += GS) pushFlatRect(fP,fN,fC, 0, gz2*TS-gt, W, gz2*TS+gt, gyy, GL);
 
     // Walls: the four outer walls split around every door (W3) and built in
     // their type (W2), plus the interior walls (W1). Each piece joins the
@@ -479,6 +483,7 @@
     var doors = st._doors ? st._doors : RM.perimeterDoors ? RM.perimeterDoors(st)
               : [(RM.effectiveDoor ? RM.effectiveDoor(st) : (st.door || { wall:'s', pos:Math.floor(W/2) }))];
     var wcol = [0.42,0.40,0.36], bcol = [0.30,0.28,0.26], mcol = [0.36,0.38,0.40], ccol = [0.50,0.50,0.47];
+    var DW = st._dw || 1;                            // CFG3: a door's width in units (36 in)
     var grp = { n: { p: [], n: [], c: [] }, s: { p: [], n: [], c: [] },
                 e: { p: [], n: [], c: [] }, w: { p: [], n: [], c: [] } };
     var gP = [], gN = [], gC = [], GLASS = [0.62, 0.80, 0.92];
@@ -491,15 +496,34 @@
     var blk = bg.blk, BW = bg.W, BH = bg.H;
     if (blk) {
       var floorAt = function (x, z) { return x >= 0 && z >= 0 && x < BW && z < BH && !blk[z * BW + x]; };
-      for (var bz = 0; bz < BH; bz++) {
-        for (var bx0 = 0; bx0 < BW; bx0++) {
-          if (!blk[bz * BW + bx0]) continue;
-          var tx0 = bx0 * TS, tz0 = bz * TS, tx1 = tx0 + TS, tz1 = tz0 + TS;
-          pushFlatRect(fP,fN,fC, tx0, tz0, tx1, tz1, 0.006, [0.05, 0.05, 0.06]);
-          if (floorAt(bx0, bz + 1)) inner.n.push([tx0, tz1 - WALL_T, tx1, tz1]);
-          if (floorAt(bx0, bz - 1)) inner.s.push([tx0, tz0, tx1, tz0 + WALL_T]);
-          if (floorAt(bx0 + 1, bz)) inner.w.push([tx1 - WALL_T, tz0, tx1, tz1]);
-          if (floorAt(bx0 - 1, bz)) inner.e.push([tx0, tz0, tx0 + WALL_T, tz1]);
+      var blkAt = function (x, z) { return x >= 0 && z >= 0 && x < BW && z < BH && !!blk[z * BW + x]; };
+      // CFG3: one cap per blocked rectangle, one wall per straight run.
+      RM.blockedRects(st._src || st).forEach(function (b) {
+        pushFlatRect(fP,fN,fC, b[0] * TS, b[1] * TS, b[2] * TS, b[3] * TS, 0.006, [0.05, 0.05, 0.06]);
+      });
+      var qx, qz, qs;
+      for (qz = 0; qz < BH; qz++) {
+        for (qx = 0; qx < BW; qx++) {                       // floor to the south: like the north wall
+          if (!(blkAt(qx, qz) && floorAt(qx, qz + 1))) continue;
+          for (qs = qx; qx < BW && blkAt(qx, qz) && floorAt(qx, qz + 1); qx++) { /* extend */ }
+          inner.n.push([qs * TS, (qz + 1) * TS - WALL_T, qx * TS, (qz + 1) * TS]);
+        }
+        for (qx = 0; qx < BW; qx++) {                       // floor to the north
+          if (!(blkAt(qx, qz) && floorAt(qx, qz - 1))) continue;
+          for (qs = qx; qx < BW && blkAt(qx, qz) && floorAt(qx, qz - 1); qx++) { /* extend */ }
+          inner.s.push([qs * TS, qz * TS, qx * TS, qz * TS + WALL_T]);
+        }
+      }
+      for (qx = 0; qx < BW; qx++) {
+        for (qz = 0; qz < BH; qz++) {                       // floor to the east: like the west wall
+          if (!(blkAt(qx, qz) && floorAt(qx + 1, qz))) continue;
+          for (qs = qz; qz < BH && blkAt(qx, qz) && floorAt(qx + 1, qz); qz++) { /* extend */ }
+          inner.w.push([(qx + 1) * TS - WALL_T, qs * TS, (qx + 1) * TS, qz * TS]);
+        }
+        for (qz = 0; qz < BH; qz++) {                       // floor to the west
+          if (!(blkAt(qx, qz) && floorAt(qx - 1, qz))) continue;
+          for (qs = qz; qz < BH && blkAt(qx, qz) && floorAt(qx - 1, qz); qz++) { /* extend */ }
+          inner.e.push([qx * TS, qs * TS, qx * TS + WALL_T, qz * TS]);
         }
       }
     }
@@ -538,8 +562,8 @@
     ['n', 's', 'e', 'w'].forEach(function (side) {
       var t = RM.perimeterType ? RM.perimeterType(st, side) : 'drywall';
       var alongX = side === 'n' || side === 's', len = alongX ? W : H, a0 = 0;
-      // CFG2: cut at each door's opening (one unit, 2 ft); on the 1 ft grid a
-      // door can start on a half unit, so walk the sorted openings.
+      // CFG3: cut at each door's opening (`DW`, 36 in); a door can start on
+      // any inch, so walk the sorted openings.
       var cuts = doors.filter(function (d) { return d.wall === side; })
                       .map(function (d) { return d.pos; }).sort(function (a, b) { return a - b; });
       function piece(a, i) {
@@ -549,7 +573,7 @@
         else if (side === 'w') pushWallPiece('w', t, 0, a, WALL_T, i, false);
         else                   pushWallPiece('e', t, W - WALL_T, a, W, i, false);
       }
-      cuts.forEach(function (g) { piece(a0, g); a0 = Math.max(a0, g + 1); });
+      cuts.forEach(function (g) { piece(a0, g); a0 = Math.max(a0, g + DW); });
       piece(a0, len);
     });
     // F26: the walls along blocked tiles, drywall, in their facing group.
@@ -566,15 +590,15 @@
     // to the high one, as in the 2D view.
     var dThk = 0.07, doorH = Math.min(ceilH - 0.15, 2.2), dcol = [0.667,0.541,0.0];
     function pushDoor(side, pos, line, flip) {
-      var dcfg, p0 = flip ? pos + 1 - dThk : pos, p1 = p0 + dThk, hp = flip ? pos + 1 : pos, sb = flip ? -1 : 1;
-      if (side === 'n')      { pushBox(P,N,C, p0,0,line,       p1,doorH,line+1, dcol); dcfg = { h:[hp,line], a:[0,1],  b:[sb,0] }; }
-      else if (side === 's') { pushBox(P,N,C, p0,0,line-1,     p1,doorH,line,   dcol); dcfg = { h:[hp,line], a:[0,-1], b:[sb,0] }; }
-      else if (side === 'w') { pushBox(P,N,C, line,0,p0,       line+1,doorH,p1, dcol); dcfg = { h:[line,hp], a:[1,0],  b:[0,sb] }; }
-      else                   { pushBox(P,N,C, line-1,0,p0,     line,doorH,p1,   dcol); dcfg = { h:[line,hp], a:[-1,0], b:[0,sb] }; }
-      for (var sg = 0; sg <= 10; sg++) {
-        var aa = sg/10 * 1.5707963;
+      var dcfg, p0 = flip ? pos + DW - dThk : pos, p1 = p0 + dThk, hp = flip ? pos + DW : pos, sb = flip ? -1 : 1;
+      if (side === 'n')      { pushBox(P,N,C, p0,0,line,       p1,doorH,line+DW, dcol); dcfg = { h:[hp,line], a:[0,1],  b:[sb,0] }; }
+      else if (side === 's') { pushBox(P,N,C, p0,0,line-DW,    p1,doorH,line,    dcol); dcfg = { h:[hp,line], a:[0,-1], b:[sb,0] }; }
+      else if (side === 'w') { pushBox(P,N,C, line,0,p0,       line+DW,doorH,p1, dcol); dcfg = { h:[line,hp], a:[1,0],  b:[0,sb] }; }
+      else                   { pushBox(P,N,C, line-DW,0,p0,    line,doorH,p1,    dcol); dcfg = { h:[line,hp], a:[-1,0], b:[0,sb] }; }
+      for (var sg = 0; sg <= 12; sg++) {
+        var aa = sg/12 * 1.5707963;
         var adx = dcfg.a[0]*Math.cos(aa) + dcfg.b[0]*Math.sin(aa), adz = dcfg.a[1]*Math.cos(aa) + dcfg.b[1]*Math.sin(aa);
-        var axx = dcfg.h[0] + adx, azz = dcfg.h[1] + adz;
+        var axx = dcfg.h[0] + adx * DW, azz = dcfg.h[1] + adz * DW;
         pushFlatRect(P,N,C, axx-0.035, azz-0.035, axx+0.035, azz+0.035, 0.005, dcol);
       }
     }
@@ -590,13 +614,13 @@
       // CFG2: worldState already dropped the invalid edges (its half-unit
       // positions would fail edgeValid's whole-tile test).
       if (!st._ts && RM.edgeValid && !RM.edgeValid(st, w.o, w.x, w.y)) return;
-      var t = w.type || 'drywall';
+      var t = w.type || 'drywall', L = (w.len != null) ? w.len : TS;   // CFG3: a run is `len` long
       if (w.o === 'h') {
         if (w.door) { pushDoor('n', w.x, w.y, w.doorFlip); return; }
-        pushWallPiece(w.y < H / 2 ? 'n' : 's', t, w.x - half, w.y - half, w.x + TS + half, w.y + half, true);
+        pushWallPiece(w.y < H / 2 ? 'n' : 's', t, w.x - half, w.y - half, w.x + L + half, w.y + half, true);
       } else {
         if (w.door) { pushDoor('w', w.y, w.x, w.doorFlip); return; }
-        pushWallPiece(w.x < W / 2 ? 'w' : 'e', t, w.x - half, w.y - half, w.x + half, w.y + TS + half, false);
+        pushWallPiece(w.x < W / 2 ? 'w' : 'e', t, w.x - half, w.y - half, w.x + half, w.y + L + half, false);
       }
     });
     var walls = {
@@ -610,11 +634,9 @@
     // racks
     var racks = st.racks || [];
     for (var i = 0; i < racks.length; i++) {
-      var r = racks[i], gx = r.gridCell[0], gy = r.gridCell[1];
-      var hd = hotDir(r.orientation);
-      // footprint: anchor tile + 0.5 tile into the hot side
-      var x0 = gx + (hd[0] < 0 ? -0.5 : 0), x1 = gx + 1 + (hd[0] > 0 ? 0.5 : 0);
-      var z0 = gy + (hd[1] < 0 ? -0.5 : 0), z1 = gy + 1 + (hd[1] > 0 ? 0.5 : 0);
+      var r = racks[i], hd = hotDir(r.orientation), rb = rackWorldBox(r);
+      // CFG3: the body at its model's own width and depth
+      var x0 = rb.x0, x1 = rb.x1, z0 = rb.z0, z1 = rb.z1;
       // Shrink each rack within its footprint so adjacent racks show a seam
       // and read as distinct units rather than one merged block.
       var rg = 0.06; x0 += rg; x1 -= rg; z0 += rg; z1 -= rg;
@@ -740,8 +762,10 @@
   function buildHeat(st, heat) {
     var P = [], N = [], C = [];
     if (heat && heat.max > 0 && NS.engine && NS.engine.heatColorRGB) {
-      // CFG2: the field is per real tile; each quad is TS units a side.
-      var W = heat.W, H = heat.H, TS = st._ts || 1, FB = [0.10, 0.12, 0.13];
+      // CFG3: the field is on the heat model's 1 ft cells (its own W x H),
+      // each quad stretched so they cover the room.
+      var W = heat.W, H = heat.H, FB = [0.10, 0.12, 0.13];
+      var QX = st.widthTiles / Math.max(1, W), QZ = st.heightTiles / Math.max(1, H);
       // B2: normalize against a fixed absolute reference (not the field's own
       // max) so the plume scales with the rack's real heat.
       var ref = NS.engine.HEAT_REF || 3000;
@@ -768,7 +792,7 @@
         for (var x = 0; x < W; x++) {
           var i0 = z*CW+x, i1 = z*CW+(x+1), i2 = (z+1)*CW+(x+1), i3 = (z+1)*CW+x;
           if (!(chot[i0] || chot[i1] || chot[i2] || chot[i3])) continue;   // fully-cold cell -> bare floor
-          pushHeatQuad(P,N,C, x * TS, z * TS, 0.012, cc[i0], cc[i1], cc[i2], cc[i3], TS);   // above the grid
+          pushHeatQuad(P,N,C, x * QX, z * QZ, 0.012, cc[i0], cc[i1], cc[i2], cc[i3], QX, QZ);   // above the grid
         }
       }
     }
@@ -877,7 +901,7 @@
       var yT = maxTop + 0.5, cT = 0.05;
       var ep = function (id) {
         var r2 = NS.room.findRack(st, id);
-        if (r2) return { x: r2.gridCell[0]+0.5, z: r2.gridCell[1]+0.5, y: (r2.rackUnits||48)*UNIT_H };
+        if (r2) { var rb2 = rackWorldBox(r2); return { x: (rb2.x0+rb2.x1)/2, z: (rb2.z0+rb2.z1)/2, y: (r2.rackUnits||48)*UNIT_H }; }
         var u2 = NS.room.findUplink(st, id);
         if (u2) { var an = uplinkAnchor(u2); return { x: an.x, z: an.z, y: an.y }; }
         return null;
@@ -926,7 +950,7 @@
     function isUplink(id) { return !!(NS.room.findUplink && NS.room.findUplink(st, id)); }
     function ep(id) {
       var r2 = NS.room.findRack(st, id);
-      if (r2) return { x: r2.gridCell[0]+0.5, z: r2.gridCell[1]+0.5, y: (r2.rackUnits||48)*UNIT_H };
+      if (r2) { var rb2 = rackWorldBox(r2); return { x: (rb2.x0+rb2.x1)/2, z: (rb2.z0+rb2.z1)/2, y: (r2.rackUnits||48)*UNIT_H }; }
       var u2 = NS.room.findUplink(st, id);
       if (u2) { var an = uplinkAnchor(u2); return { x: an.x, z: an.z, y: an.y }; }
       return null;
@@ -1226,7 +1250,7 @@
             uv: gl.getAttribLocation(prog, 'aUV') };
     faceTex = {}; artMeshes = [];   // 3D12: fresh per session (GL context is new)
 
-    st = worldState(st);                 // CFG2: 2 ft units on either grid
+    st = worldState(st);                 // CFG2/CFG3: 2 ft units, from the 1 inch grid
     curState = st;
     showHeat = showCooling = showConn = false;
     heatField = null;   // computed lazily when the heat layer is first shown
@@ -1428,34 +1452,27 @@
     cam.target[2] += -dx*k*rz + dy*k*uz;
   }
 
-  // Rack footprint AABBs (anchor tile + 0.5 into the hot side, matching
-  // buildStatic) used for walk-mode collision.
+  // Rack body AABBs (matching buildStatic) used for walk-mode collision.
   function rackFootprints(st) {
     var out = [], racks = st.racks || [];
-    for (var i = 0; i < racks.length; i++) {
-      var r = racks[i], gx = r.gridCell[0], gy = r.gridCell[1], hd = hotDir(r.orientation);
-      out.push({
-        x0: gx + (hd[0] < 0 ? -0.5 : 0), x1: gx + 1 + (hd[0] > 0 ? 0.5 : 0),
-        z0: gy + (hd[1] < 0 ? -0.5 : 0), z1: gy + 1 + (hd[1] > 0 ? 0.5 : 0)
-      });
-    }
+    for (var i = 0; i < racks.length; i++) out.push(rackWorldBox(racks[i]));
     // E22: nor through an in-row cooler.
     inrowCoolers(st).forEach(function (c) { out.push(inrowBox(c, st._ts || 1)); });
-    // W1: interior walls are solid, except the edges that hold a door.
-    var hw = WALL_T / 2, wl = st._ts || 1;          // CFG2: a 1 ft edge is half a unit
+    // W1: interior walls are solid, except where a door is. CFG3: a run is
+    // `len` long.
+    var hw = WALL_T / 2, wl = st._ts || 1;
     (st.walls || []).forEach(function (w) {
       if (w.door) return;
-      if (w.o === 'h') out.push({ x0: w.x, x1: w.x + wl, z0: w.y - hw, z1: w.y + hw });
-      else             out.push({ x0: w.x - hw, x1: w.x + hw, z0: w.y, z1: w.y + wl });
+      var L = (w.len != null) ? w.len : wl;
+      if (w.o === 'h') out.push({ x0: w.x, x1: w.x + L, z0: w.y - hw, z1: w.y + hw });
+      else             out.push({ x0: w.x - hw, x1: w.x + hw, z0: w.y, z1: w.y + L });
     });
-    // F26: blocked tiles are solid too, so walk mode stays on the floor.
-    var bg = blockedGrid(st), blk = bg.blk, BW = bg.W, BH = bg.H, TS = bg.ts;
-    if (blk) {
-      for (var z = 0; z < BH; z++) {
-        for (var x = 0; x < BW; x++) {
-          if (blk[z * BW + x]) out.push({ x0: x * TS, x1: (x + 1) * TS, z0: z * TS, z1: (z + 1) * TS });
-        }
-      }
+    // F26: blocked floor is solid too, so walk mode stays on the floor.
+    var bg = blockedGrid(st), TS = bg.ts;
+    if (bg.blk && NS.room.blockedRects) {
+      NS.room.blockedRects(st._src || st).forEach(function (b) {
+        out.push({ x0: b[0] * TS, x1: b[2] * TS, z0: b[1] * TS, z1: b[3] * TS });
+      });
     }
     return out;
   }

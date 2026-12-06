@@ -130,6 +130,15 @@ clearing the key (Firefox boot, Clear All Local Data) turns it back on.
    never touch `location.hash`** - `encoding.applyHashIfPresent()` runs
    AFTER the reset so URL-fragment loads survive. Don't add
    `location.hash = ''` anywhere in boot.
+   **The build survives a reload, Ctrl+Shift+R included, on every
+   browser** (UI36, user 2026-12-06: "I don't want the entire app to reset
+   when I press ctrl+shift+r. I want the current scenerio to stay loaded
+   and the new code to load."). `app.js` saves it per tab to
+   `sessionStorage` (`hotrack.session`: the share code plus
+   `encoding.buildHash()`, the #fragment it grew from) after each change
+   and on `pagehide`, and restores it at boot when that hash matches the
+   URL's, so a different share code in the URL still wins. Don't reset
+   the build on reload.
 
 3. **Drag/drop uses Pointer Events**, not HTML5 dragstart. Ghosts get
    `pointer-events: none`. Hit-test via `document.elementFromPoint`.
@@ -190,9 +199,10 @@ Don't reverse these without asking:
 - **Rack "Fit" fits WIDTH, not height.** `rack-zoom-fit` calls
   `rackFitWidthZoom()` so the strip fills the pane width; a tall rack then
   scrolls vertically via the wheel. (Was `setRackZoom(1)` = fit-to-height.)
-- **Default room is 9 × 8 tiles, 6000 BTU/hr cooling, 3000 W power**
-  (user decision 2026-06-03, shrunk from 30 × 14 / 60000 / 30000 - a smaller
-  starter room). Set in `room.DEFAULTS`.
+- **Default room is 18 × 16 ft (216 × 192 in), 6000 BTU/hr cooling,
+  3000 W power** (user decision 2026-06-03, shrunk from 30 × 14 / 60000 /
+  30000 2 ft tiles - a smaller starter room; the old 9 × 8 tiles, in inches
+  since CFG3). Set in `room.DEFAULTS`.
 - **Walls + south-wall door render around every room.** Door symbol is
   inline SVG (slab + swing arc + hinge dot), procedural per cellPx.
 - **Cooling is DIRECTIONAL (hot-aisle/cold-aisle), not a point-sink**
@@ -280,32 +290,34 @@ Room state:
 ```js
 {
   v: 1,
-  widthTiles, heightTiles, tileFeet,  // CFG2: tileFeet 2 (default) or 1; share code "gf": 1
+  widthTiles, heightTiles,            // CFG3: inches (1 in tiles); share code "gi": 1, W/H/cb/pw always written
   coolingBtu, powerWatts,
   racks: [
     {
       id, modelCid,                   // R5: frame model (a `rack` catalog id); share code "m"
-      label, gridCell: [x, y], orientation, rackUnits, maxWatts,
+      label, gridCell: [x, y], orientation, rackUnits, maxWatts,   // gridCell: its front row; size from its model
       cost, rentUsdMo, rent,          // seeded from the model, then editable
       slots: [null | { u, deviceId, cid, locked? } ...]   // sparse
     }
   ],
   customCatalog: [],                  // rides inside the share code
-  blocked: [ [x, y], ... ],           // F26: non-floor tiles (L-shaped rooms); share code "bk"
-  walls: [ { o: 'h'|'v', x, y, type, door?, doorFlip? } ],   // W1: interior walls on tile edges; "wl" runs,
+  blocked: [ [x, y, w, h], ... ],     // F26/CFG3: non-floor rectangles, canonical (maskToRects); share code "bk"
+  walls: [ { o: 'h'|'v', x, y, type, door?, doorFlip? } ],   // W1: interior walls, one per inch edge; "wl" runs,
                                       //     "wd" doors, "wf" doors hinged on the other jamb (W4)
   wallTypes: null | { n, s, e, w },   // W2: outer wall types (null = all drywall); share code "wt"
   door: null | { wall, pos, flip? },  // the first outer door (null = south, centered); "d", flip "f" (W4)
   extraDoors: [ { wall, pos, flip? } ],  // W3: the other outer doors; "xd" ([wall, pos, 1] when flipped)
   coolSources: [ { id, kind: 'overhead'|'floor'|'inrow', role, gridCell, cfm, supplyTempF, cost, watts,
-                   orientation? } ],      // E8/E16; E22: 'inrow' stands in the row facing `orientation`; "cs"
+                   orientation?, widthIn?, depthIn? } ],   // E8/E16; E22: 'inrow' stands in the row facing
+                                      //     `orientation`, widthIn x depthIn (CFG3, "sz"); "cs"
   scenario: null | { id, locked: {...} }
 }
 ```
 
-Blocked tiles (F26) are walls, not floor: every placement path checks
-`room.placeable`, the heat field treats them as walls, and `roomAreaSqFt`
-leaves them out. Don't add a placement path that only checks `inBounds`.
+Blocked floor (F26) is walls, not floor: every placement path checks
+`room.rectPlaceable` (or `placeable` per tile), the heat field treats it as
+walls, and `roomAreaSqFt` leaves it out. Don't add a placement path that
+only checks `inBounds`.
 
 Interior walls (W1) sit on tile edges: `'h'` at (x, y) is between tiles
 (x, y-1) and (x, y), `'v'` between (x-1, y) and (x, y). A rack can't
@@ -322,27 +334,32 @@ walls had types. Before deploying an engine change, load the previous
 `engine.js` into a second namespace and compare `computeHeatField` on every
 scenario: the fields should match exactly.
 
-**Floor grid (CFG2).** `room.tileFeet` is 2 or 1, and `room.gridScale`
-(the engine's `gridK`) is k, tiles per 2 ft. Positions stay in tiles and
-sizes stay in feet: a rack covers k x 2k tiles from `gridCell` (its front
-row), a cooling tile or ISP box k x k, an outer door k tiles from `pos`,
-an interior door k edges from the wall that carries `door`
-(`wallDoorOwner` finds it from any of them); walls and blocked tiles stay
-one edge and one tile. `convertGrid` switches a room (2 to 1 doubles; 1 to
-2 refuses `{reason:'odd', what}` and changes nothing); `editRoom({tileFeet})`
-calls it. The engine scales its per-tile constants by k and reports heat
-per 2 ft square, so `HOTSPOT_BTU` and `HEAT_REF` hold on both grids, and
-`ROOM_HOTSPOT` reads `peak`, the hottest 2 ft square. The 3D view builds
-from `worldState(st)` in threed.js, a copy in 2 ft units. **On the 2 ft grid
-every path must give exactly what it gave before CFG2**: compare the
-engine against the pre-CFG2 one (fields, findings, cooling cells, aisles,
-sources) the way the walls rule above says. Details in the maintainer
+**Floor grid (CFG3, 1 inch tiles).** Every position and size is in inches
+(`data.GEOM`: rear clearance 12, default rack 24 x 36, in-row 12 x 36,
+cooling unit and ISP box 24 square, door 36, heat cell 12). Racks and in-row
+coolers take their catalog row's real `width_in` x `depth_in`
+(`data.sizeOf`). Every object is a rectangle `[x0, y0, x1, y1)`
+(`orientRect`, `rackRect` = body + rear clearance, `rackBodyRect`,
+`inrowBodyRect`, `coolRect`, `uplinkRect`, `doorRects`); `standers`,
+`rectsOverlap` and `rectPlaceable` do the checks. Blocked floor is
+rectangles (`setBlockedRect`, `unblockAreaAt`, `blockedRects`); walls stay
+one record per inch edge (`setWallRun`, `wallRuns`). **The engine's heat
+field, aisles and cooling cells run on `engine.coarseRoom(room)`**, a copy on
+12 in cells in CFG2's 1 ft form (k = 2), so the model's tuning holds;
+`computeHeatField` returns `cell: 12` and its own W and H. Totals (power,
+cooling, cost, area) read the inch room. Old share codes (no `gi`) are
+converted by `room.fromLegacy` at rehydrate; an inch code always writes
+W, H, cb and pw (Thermal-Crunch lost its back row when the default room
+shrank, because its code left H out). `ui.cellPx` is pixels per inch,
+fractional, with a whole number of pixels a foot; placement centers on the
+pointer and drags move by the pointer's travel. The 3D view builds from
+`worldState(st)` at 1/24 scale (1 unit = 2 ft). Details in the maintainer
 docs' Floor grid section.
 
 **In-row coolers (E22).** A cool source with `kind: 'inrow'` stands in a
-rack row: one tile wide (1 ft on the 1 ft grid, a whole tile on the 2 ft
-grid), 2k tiles deep from its front row, with an `orientation` naming its
-hot side like a rack's. Racks and in-row coolers share the floor through
+rack row at its catalog size (12 x 36 in by default, `widthIn` x
+`depthIn`), from its front row, with an `orientation` naming its hot side
+like a rack's. Racks and in-row coolers share the floor through
 `cellOccupied`, so neither lands on the other. The engine splits its supply
 over the intake tiles of the racks whose fronts sit within `INROW_REACH`
 (3 runs of 2 ft) of its front and its return over the exhaust tiles of the
@@ -350,14 +367,21 @@ racks whose backs sit within reach of its back, nearer racks taking more;
 `coolingCapacity` counts its air as both supply and return. It is drawn
 with the racks in 2D (`.hr-inrow`) and 3D, and placed, dragged, rotated,
 copied and deleted on the Racks layer. The seven SCHN 011 layouts place
-each Vertiv CRD30 as one (regenerated with the scratch `gen-schn.html`);
-since SC9 they are on the 1 ft grid, placed from the floor plans' own
-measurements, so each CRD30 is 1 ft wide, half a rack, as it really is;
-and since SC7 each of their racks holds the DC-BOM budget's kit: UPS,
-battery pack, PDU, vertical and horizontal cable managers and a shelf.
-Since SC5 each rack also holds the user's load (a ToR, five 1 kW servers
-and a 3 kW AI server), about 8.6 kW against the kit's 4.8 kW, so every
-layout opens with power findings on purpose.
+each Vertiv CRD30 as one (regenerated with the scratch `gen-schn.html`).
+Since CFG3 every AR3150 (30 x 41 in) and CRD30 (12 x 43 in) stands where
+the floor plans draw it, at its real size; since SC7 each rack holds the
+DC-BOM budget's kit (UPS, battery pack, PDU, cable managers, shelf), and
+since SC5 the user's load (a ToR, five 1 kW servers and a 3 kW AI server),
+about 8.6 kW against the UPS and PDU's 4.8 kW, so every layout opens with
+RACK_UPS_OVER warnings on purpose (the user kept the SRT5K so they stay,
+2026-12-06). Since SC10 each rack's power cap and the room's power are 25%
+over the draw (rounded up to 100 W). Since SC11 one 1 Gbps ISP connection
+(`isp-1g`, the user's choice) stands on 011's east wall where the plans'
+ladder rack leaves for the data center, with all four racks linked to it:
+they offer 450 Gbps, so UPLINK_OVER fires on purpose too. Since SC12 they carry the
+user's names, in the user's order: Combined 009-011, 011 Single Row, 011
+Twin Rows, 011 Twin Rows, End Cooler, 011 Twin Rows, Split Coolers,
+Combined 009-011, Facing East, Combined 007-011.
 
 Share-code payload (pre-compression):
 
