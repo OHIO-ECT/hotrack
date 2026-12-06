@@ -79,14 +79,18 @@ Excel/Google Sheets and that's it - nothing to hand-sync.
   `overhead`, `floor`, `connections`); empty/absent defaults to `rack`.
   `cfm` + `supply_temp_f` are the cooling-diffuser specs (category
   `cooling`, on the `floor`/`overhead` layers; a `cooling` row on the
-  `rack` layer is an in-row cooler, E22); uplinks (category
-  `uplink`, `connections` layer) carry their rate in
-  `bw_up_bps`/`bw_down_bps`. `parseCsv` is header-keyed, so column ORDER
+  `rack` layer is an in-row cooler, E22); ISPs (category `isp`,
+  `rack` and `connections` layers) and remote sites (category `site`,
+  `connections` layer, N9) carry their rate in `bw_up_bps`/`bw_down_bps`.
+  A remote site's media is its `fiber` or `copper` ability. Firewalls
+  (category `firewall`, SC13) are rack gear: a port-row face like a
+  switch, a C14 PSU at the back, and counted as critical load. `parseCsv` is header-keyed, so column ORDER
   is not load-bearing - `rowToEntry` reads by header name, not index.
 - Two tiers: `default` (~20 generic teaching entries + cooling/uplink)
   and `extended` (~45 vendor-specific entries: Dell, HPE, Cisco, Arista,
   Juniper, NetApp, Pure, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo,
-  QNAP, Tripp Lite, Vertiv). Rows with no rack-unit job of their own
+  QNAP, Tripp Lite, Vertiv, Ubiquiti, Netgate). The Ubiquiti rows are the
+  switches ECT's UniFi controller reports (SC13). Rows with no rack-unit job of their own
   (blanking panels, shelves, battery packs) are category `other`: they take
   space and cost but draw nothing. `cfm` belongs to cooling rows only, and
   `model` holds a real model name or nothing (F34). The default tier fills
@@ -308,6 +312,9 @@ Room state:
   wallTypes: null | { n, s, e, w },   // W2: outer wall types (null = all drywall); share code "wt"
   door: null | { wall, pos, flip? },  // the first outer door (null = south, centered); "d", flip "f" (W4)
   extraDoors: [ { wall, pos, flip? } ],  // W3: the other outer doors; "xd" ([wall, pos, 1] when flipped)
+  uplinks: [ { id, gridCell, maxBps, cost, watts, costMo,   // N4/N7: an ISP, UPLINK_IN (24 in) square; "up"
+                kind?: 'site', name, media, demandBps } ],  // N9: a remote site, SITE_IN (10 in); k 's', n, md 'f', d
+  links: [ { from, to } ],            // a rack's or site's OUT to a rack's IN or an ISP; one OUT each; "ln"
   coolSources: [ { id, kind: 'overhead'|'floor'|'inrow', role, gridCell, cfm, supplyTempF, cost, watts,
                    orientation?, widthIn?, depthIn? } ],   // E8/E16; E22: 'inrow' stands in the row facing
                                       //     `orientation`, widthIn x depthIn (CFG3, "sz"); "cs"
@@ -378,11 +385,28 @@ RACK_UPS_OVER warnings on purpose (the user kept the SRT5K so they stay,
 2026-12-06). Since SC10 each rack's power cap and the room's power are 25%
 over the draw (rounded up to 100 W). Since SC11 one 1 Gbps ISP connection
 (`isp-1g`, the user's choice) stands on 011's east wall where the plans'
-ladder rack leaves for the data center, with all four racks linked to it:
-they offer 450 Gbps, so UPLINK_OVER fires on purpose too. Since SC12 they carry the
+ladder rack leaves for the data center: the racks offer 450 Gbps, so
+UPLINK_OVER fires on purpose too. Since SC12 they carry the
 user's names, in the user's order: Combined 009-011, 011 Single Row, 011
 Twin Rows, 011 Twin Rows, End Cooler, 011 Twin Rows, Split Coolers,
-Combined 009-011, Facing East, Combined 007-011.
+Combined 009-011, Facing East, Combined 007-011. Since SC13 they follow
+the real network (from the UniFi controller): the ISP links only to Rack 1,
+whose Netgate 8200 MAX (pfSense) sits at U42 over the UniFi Enterprise
+Campus 48 PoE core at U41, with its load one U lower; Racks 2 to 4 have an
+ECS-48-PoE ToR and link into Rack 1, and so do five remote sites (SCHN 002,
+004 and 006 on 10G copper, RTVC 229 on 1G fiber, Scripps 230D on 10G
+fiber), stacked by the east wall. The sites send no traffic until given some.
+
+**Remote sites (N9).** A remote site is a `room.uplinks` record with
+`kind: 'site'` (`room.isSite`): another room or building on the network.
+It has an OUT port and no IN, so it links into a rack and is never a link
+target (`addLink` says `'to-site'`). Its box is `G.SITE_IN` (10 in), so
+`room.uplinkSize(u)` gives the size wherever a box is placed, moved, hit or
+drawn. `engine.connInfo` adds its `demandBps` at the rack it feeds and
+returns it under `sites[id]`; `uplinks[]` lists ISPs only, and a site whose
+traffic passes its `maxBps` raises LINK_OVER. The Connections layer draws
+it as a small box colored by media with its name beside it; the other
+layers and 3D draw a small demarc box.
 
 **Airflow layer (E24).** The badge cycles Racks, Connections, Overhead,
 Raised Floor, Airflow (`ui.armed` null, `'connections'`, `'add-diffuser'`,

@@ -446,13 +446,12 @@
       // any non-conn layer (parity with the cooling stamp + the drag path).
       // The stamp stays armed so several can be dropped in a row.
       var armedUp = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
-      if (armedUp && armedUp.category === 'isp') {
-        var upcell = pointToBlock(ev.clientX, ev.clientY, gm().UPLINK_IN);
+      if (isUplinkEntry(armedUp)) {
+        var upcell = pointToBlock(ev.clientX, ev.clientY, upSizeOf(armedUp));
         if (upcell) {
-          var upres = deps.room.addUplink(state, [upcell.x, upcell.y],
-            { maxBps: armedUp.bwUpBps, cost: armedUp.cost, watts: armedUp.watts });
+          var upres = deps.room.addUplink(state, [upcell.x, upcell.y], upOptsOf(armedUp));
           if (upres.ok) { select({ kind: 'uplink', upId: upres.uplink.id }); mutated(); }
-          else toast(upres.reason === 'occupied' ? 'An ISP is already here.' : 'Out of bounds.');
+          else toast(upres.reason === 'occupied' ? 'An ISP or site is already here.' : 'Out of bounds.');
         }
         return;
       }
@@ -590,7 +589,7 @@
         }
         // Empty connections tile: offer Paste Here when an uplink is copied.
         if (uplinkClipboard) {
-          var upcell = pointToBlock(ev.clientX, ev.clientY, gm().UPLINK_IN);
+          var upcell = pointToBlock(ev.clientX, ev.clientY, deps.room.uplinkSize(uplinkClipboard));
           if (upcell) {
             ev.preventDefault();
             showSimplePasteMenu(ev.clientX, ev.clientY, function () { pasteUplinkAt(upcell); });
@@ -985,7 +984,8 @@
       // of panning). Linking stays on the left button.
       if (ev.button === 2 && ui.armed === 'connections') {
         var p = ev.target.closest('[data-port]');
-        if (p && (p.dataset.port === 'in' || p.dataset.port === 'out')) {
+        if (p && (p.dataset.port === 'in' || p.dataset.port === 'out') &&
+            deps.room.findRack(state, p.dataset.portRack)) {           // N9: a site's port stays put
           ev.preventDefault();
           startPortDrag(p.dataset.portRack, p.dataset.port, 'move', ev);
           return;
@@ -1624,9 +1624,10 @@
     if (ui.selection.kind === 'uplink') {
       var up = deps.room.findUplink(state, ui.selection.upId);
       if (!up) return false;
-      uplinkClipboard = { maxBps: up.maxBps, cost: up.cost, watts: up.watts, costMo: up.costMo };
+      uplinkClipboard = { maxBps: up.maxBps, cost: up.cost, watts: up.watts, costMo: up.costMo,
+                          kind: up.kind, name: up.name, media: up.media, demandBps: up.demandBps };   // N9
       lastClipboardKind = 'uplink';
-      toast('Uplink copied.');
+      toast(up.kind === 'site' ? 'Site copied.' : 'Uplink copied.');
       return true;
     }
     return false;
@@ -1696,7 +1697,9 @@
   function addUplinkFromClipboard(x, y) {
     return deps.room.addUplink(state, [x, y], {
       maxBps: uplinkClipboard.maxBps, cost: uplinkClipboard.cost,
-      watts: uplinkClipboard.watts, costMo: uplinkClipboard.costMo });
+      watts: uplinkClipboard.watts, costMo: uplinkClipboard.costMo,
+      kind: uplinkClipboard.kind, name: uplinkClipboard.name, media: uplinkClipboard.media,
+      demandBps: uplinkClipboard.demandBps });
   }
   function placeUplinkResult(res) {
     if (!res.ok) return false;
@@ -1714,9 +1717,10 @@
   }
   function pasteUplinkAuto(origin) {
     if (!uplinkClipboard) return false;
-    var cell = blockUnderCursor(gm().UPLINK_IN);
+    var usz = deps.room.uplinkSize(uplinkClipboard);
+    var cell = blockUnderCursor(usz);
     if (cell && placeUplinkResult(addUplinkFromClipboard(cell.x, cell.y))) return true;
-    var nbrs = origin ? neighborTiles(origin.gridCell) : [];
+    var nbrs = origin ? neighborTiles(origin.gridCell, usz) : [];
     for (var i = 0; i < nbrs.length; i++) {
       if (placeUplinkResult(addUplinkFromClipboard(nbrs[i][0], nbrs[i][1]))) return true;
     }
@@ -2207,7 +2211,18 @@
   // stamp onto the floor, so the stamp-vs-slot decision can't use layers.
   // R5: a rack frame model (category `rack`) also stamps onto the floor.
   function isRoomStampEntry(e) {
-    return !!e && (e.category === 'isp' || e.category === 'cooling' || e.category === 'rack');
+    return !!e && (isUplinkEntry(e) || e.category === 'cooling' || e.category === 'rack');
+  }
+  // N9: an ISP or a remote site, both placed as room.uplinks records.
+  function isUplinkEntry(e) { return !!e && (e.category === 'isp' || e.category === 'site'); }
+  function upSizeOf(e) { return (e && e.category === 'site') ? gm().SITE_IN : gm().UPLINK_IN; }
+  function upOptsOf(e) {
+    var o = { maxBps: e.bwUpBps, cost: e.cost, watts: e.watts };
+    if (e.category === 'site') {
+      o.kind = 'site';
+      o.media = ((e.abilities || []).indexOf('fiber') >= 0) ? 'fiber' : 'copper';
+    }
+    return o;
   }
   function isRoomStamp(cid) {
     return isRoomStampEntry(deps.data.getEntry(cid, state.customCatalog));
@@ -2283,13 +2298,13 @@
     var e = deps.data.getEntry(cid, state.customCatalog);
     if (!e) return;
     ui.placeEntry = (ui.placeEntry === cid) ? null : cid;   // click again to disarm
-    if (ui.placeEntry && e.category === 'isp') ui.connTool = 'uplink';
+    if (ui.placeEntry && isUplinkEntry(e)) ui.connTool = 'uplink';
     // R5: a rack model arms rack placement; disarming it puts the tool down.
     if (e.category === 'rack' || isInrowEntry(e)) ui.armed = ui.placeEntry ? 'add-rack' : null;
     renderArmed();
     renderPalette();
     if (ui.placeEntry) {
-      var where = (e.category === 'isp') ? 'Click the room to place '
+      var where = isUplinkEntry(e) ? 'Click the room to place '
                 : (e.category === 'rack' || isInrowEntry(e)) ? 'Click tiles to place the '
                 : 'Click a tile to place ';
       toast(where + e.name + '.');
@@ -2626,6 +2641,8 @@
         if (layer === 'rack')     return 'In-Row Cooling';      // E22
         return 'Cooling';
       case 'isp':    return 'ISP';
+      case 'firewall': return 'Firewalls';      // SC13
+      case 'site':   return 'Remote Sites';     // N9
       default:       return 'Other';
     }
   }
@@ -3293,6 +3310,7 @@
   function startUplinkDrag(upId, ev) {
     var u = deps.room.findUplink(state, upId);
     if (!u) return;
+    clearTextSelection();
     select({ kind: 'uplink', upId: upId });
     ui.drag = {
       kind: 'uplink',
@@ -3399,7 +3417,7 @@
       var sp = rackPortSpots(r)[which === 'in' ? 'back' : 'out'];
       return { x: sp.x * px, y: sp.y * px };
     }
-    var u = deps.room.findUplink(state, id), half = gm().UPLINK_IN / 2;
+    var u = deps.room.findUplink(state, id), half = u ? deps.room.uplinkSize(u) / 2 : 0;
     if (u) return { x: (u.gridCell[0] + half) * px, y: (u.gridCell[1] + half) * px };
     return null;
   }
@@ -3473,12 +3491,12 @@
              '" x1="' + a.x.toFixed(1) + '" y1="' + a.y.toFixed(1) +
              '" x2="' + bx.toFixed(1) + '" y2="' + by.toFixed(1) +
              '" marker-end="url(#' + (over ? 'hr-arrow-over' : 'hr-arrow') + ')"/>';
-      var rf = cinfo.racks[links[i].from];
-      if (rf) {
+      var rf = cinfo.racks[links[i].from], sf = cinfo.sites ? cinfo.sites[links[i].from] : null;
+      if (rf || sf) {
         var mx = (a.x + bx) / 2, my = (a.y + by) / 2;
         labels += '<text class="hr-link-label' + (over ? ' hr-link-label-over' : '') +
-                  '" x="' + mx.toFixed(1) + '" y="' + (my - 3).toFixed(1) + '">+' +
-                  bpsShort(rf.demand) + ' / ' + bpsShort(rf.flow) + '</text>';
+                  '" x="' + mx.toFixed(1) + '" y="' + (my - 3).toFixed(1) + '">' +
+                  (rf ? '+' + bpsShort(rf.demand) + ' / ' + bpsShort(rf.flow) : esc(siteLinkText(links[i].from, sf))) + '</text>';
       }
     }
 
@@ -3494,6 +3512,7 @@
     var upIn = gm().UPLINK_IN, sz = Math.max(10, upIn * px - 4);   // CFG3: a 24 in box
     for (var k = 0; k < ups.length; k++) {
       var up = ups[k];
+      if (up.kind === 'site') { var sg = siteGlyph(up, px, rr, dp, W); svg += sg.svg; labels += sg.label; continue; }   // N9
       var cx = (up.gridCell[0] + upIn / 2) * px, cy = (up.gridCell[1] + upIn / 2) * px, half = sz / 2;
       var over2 = upOver[up.id] && upOver[up.id].over;
       var upSel = (ui.selection.kind === 'uplink' && ui.selection.upId === up.id) ? ' hr-uplink-sel' : '';
@@ -3551,12 +3570,32 @@
     var html = '';
     for (var i = 0; i < ups.length; i++) {
       var u = ups[i];
+      var site = u.kind === 'site';                    // N9: a remote site's smaller box
+      if (site) {
+        var sbpx = deps.room.uplinkSize(u) * px;
+        inset = Math.max(1, Math.floor(sbpx * 0.12));
+        g = Math.max(6, sbpx - inset * 2);
+      } else {
+        inset = Math.max(2, Math.floor(bpx * 0.18));
+        g = Math.max(8, bpx - inset * 2);
+      }
       var x = u.gridCell[0] * px + inset, y = u.gridCell[1] * px + inset;
       var sel = (ui.selection.kind === 'uplink' && ui.selection.upId === u.id) ? ' hr-demarc-sel' : '';
       var gb = (u.maxBps || 0) / 1e9;
       var gbTxt = gb > 0 ? ((Math.round(gb * 10) / 10).toString().replace(/\.0$/, '') + ' Gbps') : '0';
-      var title = uplinkLabel(u.id) + ' (ISP demarc) - ' + gbTxt +
-                  (u.costMo ? ' - $' + (u.costMo | 0).toLocaleString() + '/mo' : '');
+      var title = site ? uplinkLabel(u.id) + ' (remote site) - ' + gbTxt + ' ' + (u.media === 'fiber' ? 'fiber' : 'copper')
+                       : uplinkLabel(u.id) + ' (ISP demarc) - ' + gbTxt +
+                         (u.costMo ? ' - $' + (u.costMo | 0).toLocaleString() + '/mo' : '');
+      if (site) {
+        html += '<svg class="hr-demarc hr-demarc-site hr-site-' + (u.media === 'fiber' ? 'fiber' : 'copper') + sel +
+                '" data-demarc-id="' + esc(u.id) + '" role="button" tabindex="0" title="' + esc(title) + '" ' +
+                'style="left:' + x + 'px;top:' + y + 'px;width:' + g + 'px;height:' + g + 'px" ' +
+                'viewBox="0 0 ' + g + ' ' + g + '">' +
+                  '<rect x="0.5" y="0.5" width="' + (g - 1) + '" height="' + (g - 1) + '" rx="2"/>' +
+                  '<circle class="hr-demarc-glyph" cx="' + (g / 2) + '" cy="' + (g / 2) + '" r="' + Math.max(1.5, g * 0.2).toFixed(1) + '"/>' +
+                '</svg>';
+        continue;
+      }
       html += '<svg class="hr-demarc' + sel + '" data-demarc-id="' + esc(u.id) +
               '" role="button" tabindex="0" title="' + esc(title) + '" ' +
               'style="left:' + x + 'px;top:' + y + 'px;width:' + g + 'px;height:' + g + 'px" ' +
@@ -3579,12 +3618,10 @@
     var linkEl = ev.target.closest('.hr-link');
     // Place-uplink tool: click empty floor (not a port/glyph/rack) to drop one.
     if (ui.connTool === 'uplink' && !upEl && !rackEl && !portEl) {
-      var cell = pointToBlock(ev.clientX, ev.clientY, gm().UPLINK_IN);
+      var uv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
+      var cell = pointToBlock(ev.clientX, ev.clientY, isUplinkEntry(uv) ? upSizeOf(uv) : gm().UPLINK_IN);
       if (cell) {
-        var uv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
-        var uopts = (uv && uv.category === 'isp')
-          ? { maxBps: uv.bwUpBps, cost: uv.cost, watts: uv.watts }
-          : undefined;
+        var uopts = isUplinkEntry(uv) ? upOptsOf(uv) : undefined;
         var res = deps.room.addUplink(state, [cell.x, cell.y], uopts);
         if (res.ok) {
           if (!ui.placeEntry) ui.connTool = null;   // bare tool is one-shot; a variant stamp stays armed
@@ -3592,7 +3629,7 @@
           renderArmed();
           mutated();
         }
-        else toast(res.reason === 'occupied' ? 'An ISP is already here.' : 'Out of bounds.');
+        else toast(res.reason === 'occupied' ? 'An ISP or site is already here.' : 'Out of bounds.');
       }
       return;
     }
@@ -3619,7 +3656,17 @@
   // gesture: 'link' (left-drag OUT → link, no-move selects),
   //          'select' (left IN → no-move selects, drag cancels),
   //          'move' (right-click-hold → reposition the port).
+  // A drag across the room can leave a stray text selection behind. If the
+  // next drag starts inside it, the browser begins a native drag and sends
+  // pointercancel, which snapped a moved ISP or site back to where it was.
+  // Clearing it (not preventDefault) keeps the blur that commits an edit field.
+  function clearTextSelection() {
+    var s = window.getSelection && window.getSelection();
+    if (s && s.rangeCount && !s.isCollapsed) s.removeAllRanges();
+  }
+
   function startPortDrag(rackId, which, gesture, ev) {
+    clearTextSelection();
     ui.drag = { kind: 'port', rackId: rackId, which: which, gesture: gesture, fromId: rackId,
                 targetId: null, startX: ev.clientX, startY: ev.clientY, toX: null, toY: null, moved: false };
     document.addEventListener('pointermove', onDragMove);
@@ -3630,7 +3677,8 @@
   function linkFailMsg(reason) {
     switch (reason) {
       case 'dup':          return 'Those are already linked.';
-      case 'out-occupied': return 'This rack already has an outbound link - one OUT per rack.';
+      case 'out-occupied': return 'This already has an outbound link - one OUT per rack or site.';
+      case 'to-site':      return 'A remote site only sends: drag its OUT port onto a rack.';
       case 'cycle':        return 'That would loop the path back on itself.';
       case 'self':         return 'A rack cannot link to itself.';
       default:             return 'Could not connect those.';
@@ -4115,8 +4163,8 @@
     if (ui.armed === 'connections') {
       return { title: 'Connections layer',
         body: (ui.connTool === 'uplink')
-          ? 'Click a tile to place an ISP connection.'
-          : 'Each rack has a purple OUT port and an orange IN port. Left-drag a rack&#39;s OUT onto another rack or the ISP to link them; right-click and hold a port to move it. Traffic aggregates along the chain; every link is capped by its source rack&#39;s switch bandwidth, the ISP by its Max Gbps. Click a link or a port for details. Use + ISP to add the ISP.' };
+          ? 'Click a tile to place an ISP connection or a remote site.'
+          : 'Each rack has a purple OUT port and an orange IN port. Left-drag a rack&#39;s OUT onto another rack or the ISP to link them; right-click and hold a port to move it. Traffic aggregates along the chain; every link is capped by its source rack&#39;s switch bandwidth, the ISP by its Max Gbps. A remote site (another room or building, from the palette) has an OUT port only: drag it onto a rack; its link runs at its Link Gbps. Click a link or a port for details. Use + ISP to add the ISP.' };
     }
     return null;
   }
@@ -4673,6 +4721,7 @@
     els.rackLabel.textContent = uplinkLabel(u.id);
     els.rackReadout.textContent = '';
     els.rackReadout.className = 'hr-readout';
+    if (u.kind === 'site') { renderSiteEditPane(u); return; }   // N9
     // E10: this uplink's current usage-based transit cost, from its live load.
     var upLoad = 0, upCap = u.maxBps || 0, upInfo = deps.engine.connInfo(state, state);
     for (var qi = 0; qi < upInfo.uplinks.length; qi++) { if (upInfo.uplinks[qi].id === u.id) { upLoad = upInfo.uplinks[qi].load; upCap = upInfo.uplinks[qi].cap; } }
@@ -4720,12 +4769,87 @@
     // Read-only ISP load / link list lives in the left details pane.
   }
 
-  // A human label for an uplink (state carries no name): its 1-based
-  // index in placement order.
+  // N9: right-pane form for a selected remote site: its name, media, link
+  // speed and own traffic. The left pane lists its link.
+  function renderSiteEditPane(u) {
+    var ci = deps.engine.connInfo(state, state);
+    var sr = (ci.sites && ci.sites[u.id]) || { flow: 0, cap: u.maxBps || 0 };
+    var utilPct = sr.cap > 0 ? Math.round(sr.flow / sr.cap * 100) : 0;
+    els.rackElev.innerHTML =
+      '<div class="hr-edit-pane">' +
+        '<label class="hr-field"><b>Name</b><input type="text" maxlength="40" data-edit-site="name" value="' + esc(u.name || '') + '"></label>' +
+        '<label class="hr-field"><b>Media</b><select data-edit-site="media">' +
+          '<option value="copper"' + (u.media !== 'fiber' ? ' selected' : '') + '>Copper</option>' +
+          '<option value="fiber"' + (u.media === 'fiber' ? ' selected' : '') + '>Fiber</option>' +
+        '</select></label>' +
+        '<label class="hr-field"><b>Link Gbps</b><input type="number" min="0" step="1" data-edit-site="maxGbps" value="' + ((u.maxBps || 0) / 1e9) + '"></label>' +
+        '<label class="hr-field"><b>Traffic Gbps</b><input type="number" min="0" step="0.1" data-edit-site="demandGbps" value="' + ((u.demandBps || 0) / 1e9) + '"></label>' +
+        '<label class="hr-field"><b>Cost (one-time) $</b><input type="number" min="0" step="100" data-edit-site="cost" value="' + (u.cost || 0) + '"></label>' +
+        '<div class="hr-field-note">A remote site is another room or building on this network. Its traffic runs over its link into the rack it feeds, then on toward the ISP. ' +
+          'The link carries ' + prettyBps(sr.flow) + ' of ' + prettyBps(sr.cap) + ' (' + utilPct + '%).</div>' +
+        '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-up-del="1">Delete</button></div>' +
+      '</div>';
+    els.rackElev.querySelectorAll('[data-edit-site]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var k = inp.dataset.editSite, patch = {};
+        if (k === 'name' || k === 'media') patch[k] = inp.value;
+        else if (k === 'maxGbps')          patch.maxBps = Math.max(0, +inp.value || 0) * 1e9;
+        else if (k === 'demandGbps')       patch.demandBps = Math.max(0, +inp.value || 0) * 1e9;
+        else                               patch[k] = +inp.value || 0;
+        deps.room.editUplink(state, u.id, patch);
+        renderConnections(); renderDetails(); renderRack(); mutated();
+      });
+    });
+    var sdel = els.rackElev.querySelector('[data-edit-up-del]');
+    if (sdel) sdel.addEventListener('click', function () {
+      deps.room.removeUplink(state, u.id);
+      select({ kind: 'none' });
+      renderConnections(); mutated();
+    });
+  }
+
+  // A human label for an uplink: an ISP's 1-based index among the ISPs in
+  // placement order; a remote site's name (N9), or "Site N" without one.
   function uplinkLabel(id) {
-    var ups = state.uplinks || [];
-    for (var i = 0; i < ups.length; i++) if (ups[i].id === id) return 'ISP ' + (i + 1);
+    var ups = state.uplinks || [], n = 0, sn = 0;
+    for (var i = 0; i < ups.length; i++) {
+      var site = ups[i].kind === 'site';
+      if (site) sn++; else n++;
+      if (ups[i].id === id) return site ? (ups[i].name || ('Site ' + sn)) : ('ISP ' + n);
+    }
     return 'ISP';
+  }
+
+  // N9: a site link's on-canvas label: its media and speed, then what it
+  // carries when it carries anything.
+  function siteLinkText(id, sf) {
+    var u = deps.room.findUplink(state, id);
+    var t = ((u && u.media === 'fiber') ? 'fiber ' : 'copper ') + bpsShort(u ? u.maxBps : 0);
+    return (sf && sf.flow > 0) ? t + ', ' + bpsShort(sf.flow) : t;
+  }
+
+  // N9: a remote site on the Connections layer: its SITE_IN box (left-drag
+  // moves it), a purple OUT port in the middle (left-drag links it to a
+  // rack), and its name beside the box, on the side away from the nearer
+  // wall. Returns { svg, label } so the label sits above the lines.
+  function siteGlyph(up, px, rr, dp, W) {
+    var n = deps.room.uplinkSize(up), sz = Math.max(6, n * px - 2), half = sz / 2;
+    var cx = (up.gridCell[0] + n / 2) * px, cy = (up.gridCell[1] + n / 2) * px;
+    var sel = (ui.selection.kind === 'uplink' && ui.selection.upId === up.id) ? ' hr-uplink-sel' : '';
+    var media = up.media === 'fiber' ? 'fiber' : 'copper';
+    var pr = Math.max(3, Math.min(rr, sz * 0.3));
+    var src = (dp && dp.fromId === up.id && dp.which === 'out') ? ' hr-port-active' : '';
+    var svg = '<g class="hr-uplink hr-site hr-site-' + media + sel + '" data-uplink-id="' + esc(up.id) +
+                '" transform="translate(' + (cx - half).toFixed(1) + ',' + (cy - half).toFixed(1) + ')">' +
+                '<rect x="0" y="0" width="' + sz + '" height="' + sz + '" rx="2" />' +
+              '</g>' +
+              '<circle class="hr-port hr-port-out hr-port-site' + src + '" data-port-rack="' + esc(up.id) +
+                '" data-uplink-id="' + esc(up.id) + '" data-port="out" cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) +
+                '" r="' + pr.toFixed(1) + '"/>';
+    var left = cx > W / 2, lx = left ? cx - half - 3 : cx + half + 3;
+    var label = '<text class="hr-site-label" text-anchor="' + (left ? 'end' : 'start') + '" x="' + lx.toFixed(1) +
+                '" y="' + (cy + 3.5).toFixed(1) + '">' + esc(uplinkLabel(up.id)) + '</text>';
+    return { svg: svg, label: label };
   }
 
   // The endpoints linked to a rack/uplink, with direction relative to it:
@@ -4741,7 +4865,7 @@
       var r = deps.room.findRack(state, other);
       if (r) { out.push({ id: other, kind: 'rack', label: deps.room.labelFor(state, r), dir: dir }); continue; }
       if (deps.room.findUplink(state, other)) {
-        out.push({ id: other, kind: 'uplink', label: uplinkLabel(other), dir: dir });
+        out.push({ id: other, kind: deps.room.isSiteId(state, other) ? 'site' : 'uplink', label: uplinkLabel(other), dir: dir });
       }
     }
     return out;
@@ -4773,18 +4897,19 @@
   // source rack's switch capacity.
   function linkInfoHtml(from, to) {
     var ci = deps.engine.connInfo(state, state);
-    var rf = ci.racks[from] || { demand: 0, flow: 0, cap: 0, over: false };
+    var fromSite = !!(ci.sites && ci.sites[from]);
+    var rf = ci.racks[from] || (ci.sites && ci.sites[from]) || { demand: 0, flow: 0, cap: 0, over: false };
     var pairs = [
-      ['From', esc(endpointLabel(from)) + ' (OUT)'],
+      ['From', esc(endpointLabel(from)) + (fromSite ? ' (site OUT)' : ' (OUT)')],
       ['To', esc(endpointLabel(to)) + (deps.room.findUplink(state, to) ? ' (ISP)' : ' (IN)')],
       ['Adds here', prettyBps(rf.demand)],
       ['Across link', prettyBps(rf.flow)],
-      ['Source capacity', prettyBps(rf.cap)]
+      [fromSite ? 'Link speed' : 'Source capacity', prettyBps(rf.cap)]
     ];
     var h = '<div class="hr-kv-pairs">';
     for (var i = 0; i < pairs.length; i++) h += '<span class="hr-kv-pair"><b>' + pairs[i][0] + '</b> ' + pairs[i][1] + '</span>';
     h += '</div>';
-    if (rf.over) h += '<p class="hr-conn-warn">Over the source rack&#39;s switch capacity.</p>';
+    if (rf.over) h += '<p class="hr-conn-warn">' + (fromSite ? 'Over the site link&#39;s speed.' : 'Over the source rack&#39;s switch capacity.') + '</p>';
     return h;
   }
 
@@ -4878,6 +5003,15 @@
                (rinfo.over ? '<div class="hr-conn-warn">Over capacity - add switch bandwidth or split the load.</div>' : '') +
                (rinfo.outTo == null && rinfo.demand > 0 ? '<div class="hr-conn-warn">Not routed to an ISP yet.</div>' : '') +
              '</div>';
+    } else if (ci.sites && ci.sites[selfId]) {
+      // N9: a remote site's link and its own traffic.
+      var sr = ci.sites[selfId], su = deps.room.findUplink(state, selfId);
+      meta = '<div class="hr-conn-stats' + (sr.over ? ' hr-conn-over' : '') + '">' +
+               '<div>Link: <b>' + prettyBps(sr.cap) + ' ' + (su && su.media === 'fiber' ? 'fiber' : 'copper') + '</b></div>' +
+               '<div>This site sends: <b>' + prettyBps(sr.demand) + '</b> north-south</div>' +
+               (sr.over ? '<div class="hr-conn-warn">Over the link&#39;s speed - raise Link Gbps or send less.</div>' : '') +
+               (sr.outTo == null ? '<div class="hr-conn-warn">Not linked to a rack yet.</div>' : '') +
+             '</div>';
     } else {
       for (var u = 0; u < ci.uplinks.length; u++) if (ci.uplinks[u].id === selfId) {
         var uu = ci.uplinks[u];
@@ -4889,7 +5023,9 @@
     }
     if (!conns.length) {
       return meta + '<p class="hr-conn-count">' + esc(selfLabel) + ' has no links yet.</p>' +
-             '<p class="hr-layer-help">Drag the purple OUT port onto another rack&#39;s orange IN port, or onto the ISP.</p>';
+             '<p class="hr-layer-help">' + (deps.room.isSiteId(state, selfId)
+               ? 'Drag the site&#39;s purple OUT port onto a rack&#39;s orange IN port.'
+               : 'Drag the purple OUT port onto another rack&#39;s orange IN port, or onto the ISP.') + '</p>';
     }
     var h = meta + '<p class="hr-conn-count">' + esc(selfLabel) + ' links:</p><ul class="hr-conn-list">';
     for (var i = 0; i < conns.length; i++) {
@@ -4944,6 +5080,7 @@
       case 'ups':    return '#594f24';
       case 'pdu':    return '#3d4654';
       case 'cablemgmt': return '#44504a';
+      case 'firewall': return '#7a3a2a';       // SC13
       default:       return '#506060';
     }
   }
@@ -4980,7 +5117,9 @@
     'Supermicro': '#1E9D2A',
     'Lenovo':     '#E2231A',
     'QNAP':       '#FAA61A',
-    'Raritan':    '#1C76C5'
+    'Raritan':    '#1C76C5',
+    'Ubiquiti':   '#006FFF',          // SC13
+    'Netgate':    '#E8762D'
   };
 
   function vendorAccent(entry) {
@@ -4996,6 +5135,7 @@
       case 'server': return (e.u <= 1) ? 'server-1u' : 'server-2u';
       case 'gpu':    return 'gpu';
       case 'switch': return 'switch';
+      case 'firewall': return 'switch';         // SC13: a row of ports
       case 'nas':    return 'nas';
       case 'ups':    return 'ups';
       case 'pdu':    return 'pdu';
@@ -5779,7 +5919,7 @@
     } else if (ui.selection.kind === 'uplink') {
       var udu = deps.room.findUplink(state, ui.selection.upId);
       if (udu) {
-        html += '<h3 class="hr-h">' + esc(uplinkLabel(udu.id)) + ' (ISP)</h3>';
+        html += '<h3 class="hr-h">' + esc(uplinkLabel(udu.id)) + (udu.kind === 'site' ? ' (Remote Site)' : ' (ISP)') + '</h3>';
         html += connListHtml(udu.id, uplinkLabel(udu.id));
       }
     } else if (ui.selection.kind === 'link') {
@@ -6492,7 +6632,8 @@
       // rack lines follow the cursor.
       if (pointToCell(ev.clientX, ev.clientY)) {
         var udd = dragDelta(ui.drag, ev);
-        var ucell = blockCellAt(ui.drag.origCell[0] + udd.dx, ui.drag.origCell[1] + udd.dy, gm().UPLINK_IN);
+        var ucell = blockCellAt(ui.drag.origCell[0] + udd.dx, ui.drag.origCell[1] + udd.dy,
+                                deps.room.uplinkSize(deps.room.findUplink(state, ui.drag.upId)));
         var umv = deps.room.moveUplink(state, ui.drag.upId, [ucell.x, ucell.y]);
         if (umv.ok) renderConnections();
       }
@@ -6508,7 +6649,8 @@
       if (ui.drag.gesture === 'link') {
         var lh = underEl && underEl.closest('[data-port-rack], [data-uplink-id], .hr-rack-tile');
         var cand = lh ? (lh.dataset.portRack || lh.dataset.uplinkId || lh.dataset.rackId) : null;
-        if (cand && cand !== ui.drag.fromId) tId = cand;   // a different endpoint = link target
+        // A different endpoint = link target; a remote site never is one (N9).
+        if (cand && cand !== ui.drag.fromId && !deps.room.isSiteId(state, cand)) tId = cand;
       }
       ui.drag.targetId = tId;
       renderConnections();
@@ -6551,7 +6693,7 @@
       var c = pointToStander(clientX, clientY, 'N', sz);
       return c ? { cell: c, rect: deps.room.orientRect([c.x, c.y], 'N', sz.w, sz.d) } : null;
     }
-    var n = e.category === 'isp' ? gm().UPLINK_IN : gm().COOL_IN, bc = pointToBlock(clientX, clientY, n);
+    var n = isUplinkEntry(e) ? upSizeOf(e) : gm().COOL_IN, bc = pointToBlock(clientX, clientY, n);
     return bc ? { cell: bc, rect: [bc.x, bc.y, bc.x + n, bc.y + n] } : null;
   }
 
@@ -6586,11 +6728,10 @@
       else toast(rackFitMessage(rres.reason));
       return;
     }
-    if (e.category === 'isp') {
-      var uopts = { maxBps: e.bwUpBps, cost: e.cost, watts: e.watts };
-      var ures = deps.room.addUplink(state, [cell.x, cell.y], uopts);
+    if (isUplinkEntry(e)) {
+      var ures = deps.room.addUplink(state, [cell.x, cell.y], upOptsOf(e));
       if (ures.ok) { select({ kind: 'uplink', upId: ures.uplink.id }); renderConnections(); mutated(); }
-      else toast(ures.reason === 'occupied' ? 'An ISP is already here.' : 'Out of bounds.');
+      else toast(ures.reason === 'occupied' ? 'An ISP or site is already here.' : 'Out of bounds.');
       return;
     }
     var kind = (currentLayer() === 'floor') ? 'floor' : 'overhead';
@@ -6790,8 +6931,11 @@
       if (!d.moved) {
         // No-move: select the port (info in both lower panes). A right-click
         // (gesture 'move') without dragging also pops the reset menu.
-        select({ kind: 'port', rackId: d.rackId, portWhich: d.which });
-        if (d.gesture === 'move') showPortContextMenu(ev.clientX, ev.clientY, d.rackId, d.which);
+        if (deps.room.isSiteId(state, d.rackId)) select({ kind: 'uplink', upId: d.rackId });   // N9: the site itself
+        else {
+          select({ kind: 'port', rackId: d.rackId, portWhich: d.which });
+          if (d.gesture === 'move') showPortContextMenu(ev.clientX, ev.clientY, d.rackId, d.which);
+        }
       } else if (d.gesture === 'move') {
         // Right-click-hold reposition: offset from gridCell; room.setRackPort
         // clamps it and snaps it to a whole inch.
@@ -6804,7 +6948,10 @@
       } else if (d.gesture === 'link' && d.targetId) {
         // Left-drag from OUT dropped on another endpoint → draw the link.
         var lr = deps.room.addLink(state, d.fromId, d.targetId);
-        if (lr.ok) { select({ kind: 'rack', rackId: d.fromId }); renderConnections(); mutated(); }
+        if (lr.ok) {
+          select(deps.room.isSiteId(state, d.fromId) ? { kind: 'uplink', upId: d.fromId } : { kind: 'rack', rackId: d.fromId });
+          renderConnections(); mutated();
+        }
         else { renderConnections(); toast(linkFailMsg(lr.reason)); }
       } else {
         renderConnections();   // missed link / select-drag → just cancel

@@ -68,7 +68,7 @@
         upsCount++; upsCapW += cw; upsEnergyWmin += cw * (e.runtimeMinAtLoad || 0);
       } else {
         protectedW += e.watts || 0;
-        if (isSwitch || e.category === 'server' || e.category === 'gpu' || e.category === 'nas') criticalCount++;
+        if (isSwitch || e.category === 'firewall' || e.category === 'server' || e.category === 'gpu' || e.category === 'nas') criticalCount++;
       }
       if (e.abilities) {
         for (var a = 0; a < e.abilities.length; a++) {
@@ -339,6 +339,20 @@
               ' but its switches supply only ' + fmtBps(ric.cap) + '.' });
         }
       }
+      // N9: a remote site's link runs at its own speed.
+      var sn = 0;
+      for (var si = 0; si < (room.uplinks || []).length; si++) {
+        var su = room.uplinks[si];
+        if (su.kind !== 'site') continue;
+        sn++;
+        var sic = cinfo.sites[su.id];
+        if (sic && sic.over) {
+          out.push({ severity: 'error', code: 'LINK_OVER',
+            location: { kind: 'room' },
+            message: (su.name || ('Site ' + sn)) + ' link carries ' + fmtBps(sic.flow) +
+              ' but runs at only ' + fmtBps(sic.cap) + '.' });
+        }
+      }
       for (var ui = 0; ui < cinfo.uplinks.length; ui++) {
         var up = cinfo.uplinks[ui];
         if (up.over) {
@@ -426,7 +440,9 @@
   // whole subtree's demand and is capped by that rack's switch capacity;
   // the ISP is capped by its own max Gbps. Returns:
   //   racks[id]    = { cap, demand, flow, outTo, over, reachesIsp }
-  //   uplinks[]    = { id, load, cap, over, feeders }
+  //   sites[id]    = the same for each remote site (N9): cap is its link's
+  //                  speed, demand its own traffic
+  //   uplinks[]    = { id, load, cap, over, feeders }   (ISPs only)
   //   links[]      = { from, to, load, cap, over }
   //   connectedRackIds = set of racks whose path reaches an ISP
   function connInfo(room, catalog) {
@@ -435,19 +451,24 @@
     var uplinks = (room && room.uplinks) || [];
     var links = (room && room.links) || [];
     var intra = (room && room.intraRackPct != null) ? room.intraRackPct : 0.5;
-    var out = { racks: Object.create(null), uplinks: [], links: [],
+    var out = { racks: Object.create(null), sites: Object.create(null), uplinks: [], links: [],
                 connectedRackIds: Object.create(null) };
 
     var rackById = Object.create(null);
     for (var i = 0; i < racks.length; i++) rackById[racks[i].id] = racks[i];
-    var upById = Object.create(null);
-    for (var j = 0; j < uplinks.length; j++) upById[uplinks[j].id] = uplinks[j];
+    // N9: uplink records with kind 'site' are remote sites, sources like a
+    // rack; the rest are ISPs, the sinks.
+    var upById = Object.create(null), siteById = Object.create(null), sites = [];
+    for (var j = 0; j < uplinks.length; j++) {
+      if (uplinks[j].kind === 'site') { siteById[uplinks[j].id] = uplinks[j]; sites.push(uplinks[j]); }
+      else upById[uplinks[j].id] = uplinks[j];
+    }
 
     // outTo[rackId] = destination endpoint id; children[id] = [rackIds feeding it].
     var outTo = Object.create(null), children = Object.create(null);
     for (var l = 0; l < links.length; l++) {
       var f = links[l].from, t = links[l].to;
-      if (rackById[f] && outTo[f] == null) {
+      if ((rackById[f] || siteById[f]) && outTo[f] == null) {
         outTo[f] = t;
         (children[t] = children[t] || []).push(f);
       }
@@ -462,13 +483,20 @@
         flow: 0, outTo: outTo[racks[r].id] || null, over: false, reachesIsp: false
       };
     }
+    for (var s = 0; s < sites.length; s++) {
+      out.sites[sites[s].id] = {
+        cap: sites[s].maxBps || 0,
+        demand: sites[s].demandBps || 0,
+        flow: 0, outTo: outTo[sites[s].id] || null, over: false, reachesIsp: false
+      };
+    }
 
     // Subtree flow (memoized; the graph is acyclic by construction).
     var memo = Object.create(null);
     function flow(id) {
       if (memo[id] != null) return memo[id];
       memo[id] = 0;                                  // guard against any stray cycle
-      var rec = out.racks[id];
+      var rec = out.racks[id] || out.sites[id];
       var sum = rec ? rec.demand : 0;
       var kids = children[id] || [];
       for (var c = 0; c < kids.length; c++) sum += flow(kids[c]);
@@ -498,9 +526,20 @@
         out.links.push({ from: id, to: rec.outTo, load: rec.flow, cap: rec.cap, over: rec.over });
       }
     }
+    // N9: each site's own link, capped by its speed.
+    for (var sk = 0; sk < sites.length; sk++) {
+      var sid = sites[sk].id, srec = out.sites[sid];
+      srec.flow = flow(sid);
+      srec.reachesIsp = reachesIsp(sid);
+      if (srec.outTo != null) {
+        srec.over = (srec.flow > srec.cap);
+        out.links.push({ from: sid, to: srec.outTo, load: srec.flow, cap: srec.cap, over: srec.over, site: true });
+      }
+    }
 
     // ISP load = sum of flows on links terminating at each uplink.
     for (var u = 0; u < uplinks.length; u++) {
+      if (uplinks[u].kind === 'site') continue;      // N9: not an ISP
       var up = uplinks[u], load = 0;
       var feeders = children[up.id] || [];
       for (var ff = 0; ff < feeders.length; ff++) load += flow(feeders[ff]);
@@ -1236,7 +1275,7 @@
           ups.push(unit); byId[sl.deviceId] = unit;
         } else {
           load += e.watts || 0;
-          if (e.category === 'switch' || e.category === 'server' ||
+          if (e.category === 'switch' || e.category === 'firewall' || e.category === 'server' ||
               e.category === 'gpu' || e.category === 'nas') crit = true;
           if (e.category === 'pdu' && sl.feedUps) pduFeeds.push({ rackIdx: i, upsId: sl.feedUps });
         }

@@ -20,7 +20,7 @@
   'use strict';
 
   var CATEGORIES = [
-    'server', 'switch', 'nas', 'gpu', 'ups', 'pdu', 'cablemgmt', 'cooling', 'isp', 'other'
+    'server', 'switch', 'firewall', 'nas', 'gpu', 'ups', 'pdu', 'cablemgmt', 'cooling', 'isp', 'site', 'other'
   ];
 
   // The catalog is loaded at boot from files/catalog.csv (the single
@@ -118,6 +118,7 @@
     INROW_W_IN: 12, INROW_D_IN: 36,
     COOL_IN: 24,
     UPLINK_IN: 24,
+    SITE_IN: 10,
     DOOR_IN: 36,
     HEAT_CELL_IN: 12
   };
@@ -263,7 +264,16 @@
     'cisco-n9k-c93180yc-fx3': { ports: 48, uplink: 6,  portType: 'sfp28' },
     'arista-7050sx3-48yc12':  { ports: 48, uplink: 12, portType: 'sfp+' },
     'juniper-qfx5120-48y':    { ports: 48, uplink: 8,  portType: 'sfp28' },
-    'arista-7060cx-32s':      { ports: 32, uplink: 0,  portType: 'qsfp28' }
+    'arista-7060cx-32s':      { ports: 32, uplink: 0,  portType: 'qsfp28' },
+    // SC13: the UniFi switches in ECT's controller, and the Netgate 8200
+    // firewall (4 x 2.5 GbE and 2 x 1 GbE combo, 2 x 10G SFP+).
+    'ui-ecs-48-poe':          { ports: 48, uplink: 4,  portType: 'rj45' },
+    'ui-usw-pro-48':          { ports: 48, uplink: 4,  portType: 'rj45' },
+    'ui-usw-pro-24':          { ports: 24, uplink: 2,  portType: 'rj45' },
+    'ui-usw-pro-xg-10-poe':   { ports: 10, uplink: 2,  portType: 'rj45' },
+    'ui-usw-pro-max-16':      { ports: 16, uplink: 2,  portType: 'rj45' },
+    'ui-usw-pro-max-16-poe':  { ports: 16, uplink: 2,  portType: 'rj45' },
+    'netgate-8200-max':       { ports: 6,  uplink: 2,  portType: 'rj45' }
   };
   var SERVER_BAYS = {            // SFF front drive bays
     'dell-poweredge-r650': 10, 'dell-poweredge-r660': 10,
@@ -294,6 +304,7 @@
     var u = Math.max(1, e.u || 1);
     switch (e.category) {
       case 'switch':
+      case 'firewall':          // SC13: a firewall's front is a row of ports too
         var s = switchFaceSpec(e);
         return { kind: 'switch', ports: s.ports, uplink: s.uplink, portType: s.portType };
       case 'server':
@@ -328,6 +339,7 @@
       case 'server': return { kind: 'psu', psus: 2, form: 'c14',
                               data: { nics: (u >= 2 ? 4 : 2), nicType: 'rj45', ocp: u >= 2, mgmt: true } };
       case 'switch': return { kind: 'psu', psus: 2, form: 'c14', fans: 3 };   // ToR: rear is power + airflow only
+      case 'firewall': return { kind: 'psu', psus: 1, form: 'c14', fans: 1 };
       case 'gpu':    return { kind: 'psu', psus: ((e.gpuCount || 0) >= 8 || u >= 6) ? 6 : (u >= 4 ? 4 : 2), form: 'c20',
                               data: { nics: (u >= 4 ? 8 : 4), nicType: 'qsfp', mgmt: true } };
       case 'nas':    return { kind: 'psu', psus: 2, form: 'c14', ctrls: 2,

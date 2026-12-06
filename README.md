@@ -28,9 +28,10 @@ server.
 2. **Drag equipment** from the left-edge palette into U slots on the
    rack elevation pane below. Built-in default tier covers generic
    teaching items (1U server, 4U GPU pod, 2U NAS, …). Click the
-   **Extended** badge at the top of the palette to fold in 29
+   **Extended** badge at the top of the palette to fold in 50
    real-vendor items (Dell, HPE, Cisco, Arista, Juniper, NetApp,
-   Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).
+   Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP,
+   Ubiquiti, Netgate).
 3. **Read the readouts**: cost, watts vs. cap, BTU vs. cooling cap, VMs,
    GPUs, storage, aggregate uplink - top of the overhead pane.
    Red = over budget.
@@ -38,8 +39,8 @@ server.
    gradient diffuses across room tiles. Concentrate too much heat in
    one zone and the cooling cap goes red.
 5. **Lock decisions** with the 🔒 toggle so they don't move while you
-   keep iterating. **Copy/paste** any canvas object - rack, device,
-   cooling unit, or uplink - with Ctrl+C / Ctrl+V or the right-click menu.
+   keep iterating. **Copy/paste** any canvas object (rack, device,
+   cooling unit, ISP or remote site) with Ctrl+C / Ctrl+V or the right-click menu.
 6. **Share the build** via Generate code (or the `index.html#…` URL).
    Faculty hand out scenario codes; students hand back finished builds.
 

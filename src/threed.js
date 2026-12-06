@@ -70,7 +70,8 @@
   function faceSpec(e) {
     var cells = faceCells(e);
     switch (e.category) {
-      case 'switch': return { cells: cells, cellCol: speedCol(e),      led: [0.30,0.72,1.0] };  // ports
+      case 'switch':
+      case 'firewall': return { cells: cells, cellCol: speedCol(e),    led: [0.30,0.72,1.0] };  // ports (SC13)
       case 'server': return { cells: cells, cellCol: [0.06,0.07,0.08], led: [0.35,1.0,0.45] };  // drive bays
       case 'nas':    return { cells: cells, cellCol: [0.05,0.06,0.07], led: [0.35,1.0,0.45] };
       case 'gpu':    return { cells: cells, cellCol: [0.04,0.04,0.05], led: [0.55,0.90,0.20] }; // intake
@@ -855,36 +856,45 @@
     // Where an ISP's demarc box sits: mounted halfway up the nearest wall if
     // the uplink tile is within ~1.6 tiles of one, otherwise a floor cabinet.
     // Returns the cable attach point too (so links connect to the box).
+    // N9: a remote site is a smaller box (SITE_IN, not UPLINK_IN), and its
+    // panel shows its media: blue copper, orange fiber.
+    function upHalf(u) { return ((NS.room && NS.room.uplinkSize) ? NS.room.uplinkSize(u) : 24) / 48; }
     function uplinkAnchor(u) {
-      var cx = u.gridCell[0] + 0.5, cz = u.gridCell[1] + 0.5;
+      var hf = upHalf(u), cx = u.gridCell[0] + hf, cz = u.gridCell[1] + hf;
+      var site = u.kind === 'site' ? (u.media === 'fiber' ? 'fiber' : 'copper') : null;
       var dW = cx, dE = W - cx, dN = cz, dS = H - cz, m = Math.min(dW, dE, dN, dS);
       if (m <= 1.6) {
         var y = ceilH * 0.5;
-        if (m === dW) return { mounted: true, wall: 'w', x: WALL_T,     y: y, z: cz };
-        if (m === dE) return { mounted: true, wall: 'e', x: W - WALL_T, y: y, z: cz };
-        if (m === dN) return { mounted: true, wall: 'n', x: cx, y: y, z: WALL_T };
-        return            { mounted: true, wall: 's', x: cx, y: y, z: H - WALL_T };
+        if (m === dW) return { mounted: true, wall: 'w', x: WALL_T,     y: y, z: cz, site: site };
+        if (m === dE) return { mounted: true, wall: 'e', x: W - WALL_T, y: y, z: cz, site: site };
+        if (m === dN) return { mounted: true, wall: 'n', x: cx, y: y, z: WALL_T, site: site };
+        return            { mounted: true, wall: 's', x: cx, y: y, z: H - WALL_T, site: site };
       }
-      return { mounted: false, wall: null, x: cx, y: 0.55, z: cz };
+      return { mounted: false, wall: null, x: cx, y: 0.55, z: cz, site: site };
     }
 
     function drawDemarc(an) {
-      var hw = 0.28, hh = 0.40, dp = 0.20, y0 = an.y - hh, y1 = an.y + hh;
+      var hw = an.site ? 0.20 : 0.28, hh = an.site ? 0.24 : 0.40, dp = 0.20, y0 = an.y - hh, y1 = an.y + hh;
+      var pan = !an.site ? PANEL : (an.site === 'fiber') ? [0.85,0.45,0.10] : [0.20,0.42,0.70];
+      drawDemarcBox(an, hw, dp, y0, y1, pan);
+    }
+    function drawDemarcBox(an, hw, dp, y0, y1, pan) {
       if (!an.mounted) {                                   // floor-standing cabinet
-        pushBox(P,N,C, an.x-0.22,0,an.z-0.16, an.x+0.22,1.05,an.z+0.16, ENC);
-        pushBox(P,N,C, an.x-0.16,0.12,an.z+0.15, an.x+0.16,0.92,an.z+0.17, PANEL);
+        var s = an.site ? 0.6 : 1;
+        pushBox(P,N,C, an.x-0.22*s,0,an.z-0.16*s, an.x+0.22*s,1.05*s,an.z+0.16*s, ENC);
+        pushBox(P,N,C, an.x-0.16*s,0.12*s,an.z+0.15*s, an.x+0.16*s,0.92*s,an.z+0.17*s, pan);
         return;
       }
       if (an.wall === 'w' || an.wall === 'e') {
         var ex0 = (an.wall === 'w') ? an.x : an.x - dp, ex1 = (an.wall === 'w') ? an.x + dp : an.x;
         pushBox(P,N,C, ex0,y0,an.z-hw, ex1,y1,an.z+hw, ENC);
         var pf = (an.wall === 'w') ? ex1 - 0.02 : ex0;     // room-facing panel
-        pushBox(P,N,C, pf,y0+0.06,an.z-hw+0.06, pf+0.02,y1-0.06,an.z+hw-0.06, PANEL);
+        pushBox(P,N,C, pf,y0+0.06,an.z-hw+0.06, pf+0.02,y1-0.06,an.z+hw-0.06, pan);
       } else {
         var ez0 = (an.wall === 'n') ? an.z : an.z - dp, ez1 = (an.wall === 'n') ? an.z + dp : an.z;
         pushBox(P,N,C, an.x-hw,y0,ez0, an.x+hw,y1,ez1, ENC);
         var pz = (an.wall === 'n') ? ez1 - 0.02 : ez0;
-        pushBox(P,N,C, an.x-hw+0.06,y0+0.06,pz, an.x+hw-0.06,y1-0.06,pz+0.02, PANEL);
+        pushBox(P,N,C, an.x-hw+0.06,y0+0.06,pz, an.x+hw-0.06,y1-0.06,pz+0.02, pan);
       }
       pushPipe(P,N,C, an.x,y0,an.z, an.x,0,an.z, 0.03,8, CONDUIT);   // conduit down to the floor
     }
@@ -937,7 +947,8 @@
     if (!links.length) return;
     var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
     function uplinkAnchor(u) {
-      var cx = u.gridCell[0] + 0.5, cz = u.gridCell[1] + 0.5;
+      var hf = ((NS.room && NS.room.uplinkSize) ? NS.room.uplinkSize(u) : 24) / 48;   // N9
+      var cx = u.gridCell[0] + hf, cz = u.gridCell[1] + hf;
       var dW = cx, dE = W - cx, dN = cz, dS = H - cz, m = Math.min(dW, dE, dN, dS);
       if (m <= 1.6) { var y = ceilH * 0.5;
         if (m === dW) return { x: WALL_T, y: y, z: cz };

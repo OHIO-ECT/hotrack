@@ -203,6 +203,14 @@
         if (u.cost)   o.co = u.cost | 0;     // omit free (default-tool) uplinks
         if (u.watts)  o.w  = u.watts | 0;
         if (u.costMo) o.cm = u.costMo | 0;   // N7: monthly ISP fee (opex)
+        // N9: a remote site: k 's', its name, fiber as md 'f' (copper is
+        // the default), and its own traffic.
+        if (u.kind === 'site') {
+          o.k = 's';
+          if (u.name) o.n = u.name;
+          if (u.media === 'fiber') o.md = 'f';
+          if (u.demandBps) o.d = u.demandBps;
+        }
         return o;
       });
     }
@@ -470,14 +478,21 @@
     if (s.up && s.up.length) {
       for (var u = 0; u < s.up.length; u++) {
         var uo = s.up[u];
-        st.uplinks.push({
+        var urec = {
           id: room.nextId('up'),
           gridCell: [uo.g[0] | 0, uo.g[1] | 0],
           maxBps: +uo.m,
           cost:  uo.co | 0,
           watts: uo.w  | 0,
           costMo: uo.cm | 0
-        });
+        };
+        if (uo.k === 's') {                  // N9: a remote site
+          urec.kind = 'site';
+          urec.name = (typeof uo.n === 'string') ? uo.n.replace(/[<>]/g, '').slice(0, 40) : '';
+          urec.media = (uo.md === 'f') ? 'fiber' : 'copper';
+          urec.demandBps = Math.max(0, +uo.d || 0);
+        }
+        st.uplinks.push(urec);
       }
     }
     if (s.ln && s.ln.length) {
@@ -490,8 +505,10 @@
       };
       for (var k = 0; k < s.ln.length; k++) {
         var f = resolveEnd(s.ln[k][0]), t2 = resolveEnd(s.ln[k][1]);
-        // Source must be a rack (only racks have an OUT port).
-        if (f && t2 && st.racks.some(function (r) { return r.id === f; })) {
+        // Source must be a rack or (N9) a remote site: only they have an
+        // OUT port. A site is never a target.
+        var isSiteRef = function (id) { return st.uplinks.some(function (u) { return u.id === id && u.kind === 'site'; }); };
+        if (f && t2 && !isSiteRef(t2) && (isSiteRef(f) || st.racks.some(function (r) { return r.id === f; }))) {
           st.links.push({ from: f, to: t2 });
         }
       }
@@ -619,6 +636,19 @@
       // The first door, its hinge included (W4).
       if (doorsKey([room.effectiveDoor(re)]) !== doorsKey([room.effectiveDoor(state)])) {
         console.warn('[hotrack] selfCheck first door mismatch');
+        return false;
+      }
+      // N9: ISPs and remote sites, and the links between everything.
+      var upKey = function (st) {
+        var ids = {};
+        (st.racks || []).forEach(function (r, i) { ids[r.id] = 'r' + i; });
+        (st.uplinks || []).forEach(function (u, i) { ids[u.id] = 'u' + i; });
+        return (st.uplinks || []).map(function (u) {
+          return [u.gridCell[0], u.gridCell[1], u.maxBps, u.kind || 'isp', u.name || '', u.media || '', u.demandBps || 0].join(',');
+        }).join(' ') + ' | ' + (st.links || []).map(function (l) { return ids[l.from] + '>' + ids[l.to]; }).join(' ');
+      };
+      if (upKey(re) !== upKey(state)) {
+        console.warn('[hotrack] selfCheck uplinks or links mismatch');
         return false;
       }
       // R5: every rack keeps its frame model, U count and price.

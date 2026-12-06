@@ -54,11 +54,12 @@
   //                             from its front row at gridCell toward its hot side
   //   a floor or ceiling unit   COOL_IN square from gridCell (its top-left tile)
   //   an ISP box                UPLINK_IN square from gridCell
+  //   a remote site (N9)        SITE_IN square from gridCell
   //   a door                    DOOR_IN along its wall from `pos`
   // Blocked floor is a list of [x, y, w, h] rectangles; walls stay one record
   // per tile edge.
   var G = (NS.data && NS.data.GEOM) || { TILE_IN: 1, REAR_CLEAR_IN: 12, RACK_W_IN: 24, RACK_D_IN: 36,
-    INROW_W_IN: 12, INROW_D_IN: 36, COOL_IN: 24, UPLINK_IN: 24, DOOR_IN: 36, HEAT_CELL_IN: 12 };
+    INROW_W_IN: 12, INROW_D_IN: 36, COOL_IN: 24, UPLINK_IN: 24, SITE_IN: 10, DOOR_IN: 36, HEAT_CELL_IN: 12 };
   function rectOf(x, y, w, h) { return [x, y, x + w, y + h]; }
   function rectsOverlap(a, b) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }
   function rectHas(r, x, y) { return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]; }
@@ -297,7 +298,9 @@
   function coolRect(c) {
     return isInrow(c) ? inrowRectAt(c.gridCell, c.orientation, inrowSize(c)) : blockRect(c.gridCell, G.COOL_IN);
   }
-  function uplinkRect(u) { return blockRect(u.gridCell, G.UPLINK_IN); }
+  // N9: an ISP box is UPLINK_IN square, a remote site SITE_IN.
+  function uplinkSize(u) { return (u && u.kind === 'site') ? (G.SITE_IN || 10) : G.UPLINK_IN; }
+  function uplinkRect(u) { return blockRect(u.gridCell, uplinkSize(u)); }
   // The in-row cooler standing on (x, y), or null.
   function inrowAt(room, x, y, exceptId) {
     var cs = room.coolSources || [];
@@ -1535,16 +1538,33 @@
   // the capex budget (mirrors E9's electricity opex).
   var UPLINK_DEFAULTS = { maxBps: 1e11, cost: 0, watts: 0, costMo: 0 };   // 100 Gbps ISP
 
+  // N9: a remote site is an uplink record with kind 'site': a place the
+  // network reaches beyond this room (another room or building), drawn as a
+  // SITE_IN box. It is not an ISP: it has one OUT link, like a rack, into a
+  // rack's IN port, and sends `demandBps` up that link, which runs at
+  // `maxBps` over copper or fiber. ISP records carry no kind.
+  var SITE_DEFAULTS = { maxBps: 1e10, media: 'copper', demandBps: 0 };   // a 10 Gbps copper run
+  function isSite(u) { return !!(u && u.kind === 'site'); }
+  function siteName(v) { return String(v == null ? '' : v).replace(/[<>]/g, '').trim().slice(0, 40); }
+
   function createUplink(opts) {
     opts = opts || {};
-    return {
+    var site = opts.kind === 'site';
+    var u = {
       id: opts.id || nextId('up'),
       gridCell: opts.gridCell ? [opts.gridCell[0] | 0, opts.gridCell[1] | 0] : [0, 0],
-      maxBps:       (opts.maxBps != null)       ? +opts.maxBps       : UPLINK_DEFAULTS.maxBps,
+      maxBps:       (opts.maxBps != null)       ? +opts.maxBps       : (site ? SITE_DEFAULTS.maxBps : UPLINK_DEFAULTS.maxBps),
       cost:         (opts.cost  != null)        ? (opts.cost  | 0)   : UPLINK_DEFAULTS.cost,
       watts:        (opts.watts != null)        ? (opts.watts | 0)   : UPLINK_DEFAULTS.watts,
       costMo:       (opts.costMo != null)       ? (opts.costMo | 0)  : UPLINK_DEFAULTS.costMo
     };
+    if (site) {
+      u.kind = 'site';
+      u.name = siteName(opts.name);
+      u.media = (opts.media === 'fiber') ? 'fiber' : 'copper';
+      u.demandBps = Math.max(0, +opts.demandBps || 0);
+    }
+    return u;
   }
 
   function findUplink(room, id) {
@@ -1571,9 +1591,11 @@
   function addUplink(room, gridCell, opts) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    var fit = blockFits(room, [x, y], function (rc) { return uplinkRectTaken(room, rc); }, G.UPLINK_IN);
+    var fit = blockFits(room, [x, y], function (rc) { return uplinkRectTaken(room, rc); }, uplinkSize(opts));
     if (!fit.ok) return fit;
-    var u = createUplink({ gridCell: [x, y], maxBps: opts && opts.maxBps, cost: opts && opts.cost, watts: opts && opts.watts, costMo: opts && opts.costMo });
+    opts = opts || {};
+    var u = createUplink({ gridCell: [x, y], maxBps: opts.maxBps, cost: opts.cost, watts: opts.watts, costMo: opts.costMo,
+                           kind: opts.kind, name: opts.name, media: opts.media, demandBps: opts.demandBps });
     if (!room.uplinks) room.uplinks = [];
     room.uplinks.push(u);
     return { ok: true, uplink: u };
@@ -1597,7 +1619,7 @@
     var u = findUplink(room, id);
     if (!u) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
-    var fit = blockFits(room, [x, y], function (rc) { return uplinkRectTaken(room, rc, id); }, G.UPLINK_IN);
+    var fit = blockFits(room, [x, y], function (rc) { return uplinkRectTaken(room, rc, id); }, uplinkSize(u));
     if (!fit.ok) return fit;
     u.gridCell = [x, y];
     return { ok: true };
@@ -1611,8 +1633,16 @@
     if (patch.cost != null)   u.cost = Math.max(0, patch.cost | 0);
     if (patch.watts != null)  u.watts = Math.max(0, patch.watts | 0);
     if (patch.costMo != null) u.costMo = Math.max(0, patch.costMo | 0);
+    if (isSite(u)) {                       // N9
+      if (patch.name != null)      u.name = siteName(patch.name);
+      if (patch.media != null)     u.media = (patch.media === 'fiber') ? 'fiber' : 'copper';
+      if (patch.demandBps != null) u.demandBps = Math.max(0, +patch.demandBps || 0);
+    }
     return { ok: true };
   }
+
+  // N9: whether `id` names a remote site.
+  function isSiteId(room, id) { return isSite(findUplink(room, id)); }
 
   // A link endpoint id is valid if it names a rack or an uplink.
   function endpointExists(room, id) {
@@ -1649,14 +1679,16 @@
     return false;
   }
 
-  // Add a DIRECTED link: from a rack's OUT port → a rack's IN port or the
-  // ISP. Enforces: source is a rack, one OUT per rack, no self-loop, no
-  // cycle (keeps the graph a tree flowing toward the ISP).
+  // Add a DIRECTED link: from a rack's (or N9 a remote site's) OUT port →
+  // a rack's IN port or the ISP. Enforces: source is a rack or a site, one
+  // OUT each, a site is never a target, no self-loop, no cycle (keeps the
+  // graph a tree flowing toward the ISP).
   function addLink(room, from, to) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     if (from === to) return { ok: false, reason: 'self' };
-    if (!findRack(room, from)) return { ok: false, reason: 'from-not-rack' };
+    if (!findRack(room, from) && !isSiteId(room, from)) return { ok: false, reason: 'from-not-rack' };
     if (!endpointExists(room, to)) return { ok: false, reason: 'no-endpoint' };
+    if (isSiteId(room, to)) return { ok: false, reason: 'to-site' };
     if (hasLink(room, from, to)) return { ok: false, reason: 'dup' };
     if (rackOutLink(room, from)) return { ok: false, reason: 'out-occupied' };
     if (reaches(room, to, from)) return { ok: false, reason: 'cycle' };
@@ -1941,6 +1973,9 @@
     moveUplink: moveUplink,
     editUplink: editUplink,
     findUplink: findUplink,
+    uplinkSize: uplinkSize,        // N9: UPLINK_IN, or SITE_IN for a remote site
+    isSite: isSite, isSiteId: isSiteId,
+    SITE_DEFAULTS: SITE_DEFAULTS,
     addLink: addLink,
     removeLink: removeLink,
     hasLink: hasLink,
