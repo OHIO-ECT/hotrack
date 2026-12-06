@@ -29,10 +29,12 @@ server.
    rack elevation in the Detail pane at the right (0U PDUs and cable
    managers can go on its side rails). Built-in default tier covers generic
    teaching items (1U server, 4U GPU pod, 2U NAS, …). Click the
-   **Extended** badge at the top of the palette to fold in 50
+   **Extended** badge at the top of the palette to fold in 53
    real-vendor items (Dell, HPE, Cisco, Arista, Juniper, NetApp,
    Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP,
-   Ubiquiti, Netgate).
+   Ubiquiti, Netgate, Chatsworth, Cablofil, Panduit). On the Overhead
+   layer, pick a raceway (ladder rack, wire basket tray or fiber
+   raceway) and drag across the room to run it; it is priced by the foot.
 3. **Read the readouts**: cost, watts vs. cap, BTU vs. cooling cap, VMs,
    GPUs, storage, aggregate uplink - top of the overhead pane.
    Red = over budget.

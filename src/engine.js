@@ -182,7 +182,8 @@
     }
     var equipCost = cost;             // racks/devices/uplinks, before cooling
     var wallsCost = wallCost(room);   // W1/W2: interior walls + non-drywall outer walls
-    cost  += coolCost + wallsCost;
+    var rwCost = racewaysCost(room);  // N10: overhead raceways, priced by the foot
+    cost  += coolCost + wallsCost + rwCost;
     watts += coolWatts;
     var isp = ispUsage(room, catalog);
     var cc  = coolingCapacity(room);
@@ -197,6 +198,8 @@
       bwUpBps: bwUp, bwDownBps: bwDn,
       vmCapacity: vm, gpuCount: gpu, storageTB: storage,
       cost: cost, equipCost: equipCost, coolCost: coolCost, wallCost: wallsCost,
+      racewayCost: rwCost,            // N10
+      racewayFeet: racewaysFeet(room),
       coolWatts: coolWatts,
       deviceCount: devices,
       rackCount: room.racks.length,
@@ -1249,6 +1252,19 @@
     if (!T) return null;
     return T[id] || T.drywall;
   }
+  // N10: the overhead raceways' price: each run's feet times its dollars a
+  // foot (tray that is already there costs nothing), and their total feet.
+  function racewaysCost(room) {
+    var rs = room.raceways || [], total = 0;
+    for (var i = 0; i < rs.length; i++) total += ((rs[i].len || 0) / 12) * Math.max(0, +rs[i].costFt || 0);
+    return Math.round(total);
+  }
+  function racewaysFeet(room) {
+    var rs = room.raceways || [], total = 0;
+    for (var i = 0; i < rs.length; i++) total += (rs[i].len || 0) / 12;
+    return total;
+  }
+
   function wallCost(room) {
     var T = (data && data.WALL_TYPES) || null;
     if (!T) return 0;
@@ -2132,6 +2148,7 @@
     roomAreaSqFt: roomAreaSqFt,
     blockedMask: blockedMask,
     wallCost: wallCost,                // W1/W2: build price of the walls
+    racewaysCost: racewaysCost,        // N10: the overhead raceways' price
     wallCoefficients: wallCoefficients,          // F26: per-tile mask of the blocked (non-floor) tiles
     estimateRoomTemp: estimateRoomTemp,
     ROOM_RETURN_F: ROOM_RETURN_F,

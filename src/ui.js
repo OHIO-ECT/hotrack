@@ -300,6 +300,7 @@
             '<div id="hr-room-cool-floor" class="hr-room-cool hr-room-cool-floor" aria-hidden="true"></div>' +
             '<div id="hr-room-racks" class="hr-room-racks"></div>' +
             '<div id="hr-room-walls" class="hr-room-walls" aria-hidden="true"></div>' +
+            '<div id="hr-room-rw" class="hr-room-rw" aria-hidden="true"></div>' +   // N10: raceways
             '<div id="hr-room-cool-overhead" class="hr-room-cool hr-room-cool-overhead" aria-hidden="true"></div>' +
             '<div id="hr-room-conn" class="hr-room-conn" aria-hidden="true"></div>' +
             '<div id="hr-room-demarc" class="hr-room-demarc" aria-hidden="true"></div>' +
@@ -364,6 +365,7 @@
     els.roomAisle     = $('hr-room-aisle');
     els.roomCoolFloor = $('hr-room-cool-floor');
     els.roomCoolOver  = $('hr-room-cool-overhead');
+    els.roomRw        = $('hr-room-rw');               // N10
     els.roomConn      = $('hr-room-conn');
     els.roomDemarc    = $('hr-room-demarc');
     els.roomRacks     = $('hr-room-racks');
@@ -504,6 +506,16 @@
             return;
           }
         }
+        // N10: a raceway on the Overhead layer is picked and dragged, unless
+        // one is armed: then a press starts a new run, even on top of one.
+        if (layer === 'overhead' && !armedRacewayEntry()) {
+          var rwEl = ev.target.closest('[data-rw-id]');
+          if (rwEl) {
+            select({ kind: 'raceway', rwId: rwEl.dataset.rwId });
+            startRacewayDrag(rwEl.dataset.rwId, ev);
+            return;
+          }
+        }
       }
       if (ui.armed === 'add-rack') {
         // CFG3: the new rack or cooler is centered on the pointer.
@@ -531,6 +543,7 @@
         var ccell = pointToBlock(ev.clientX, ev.clientY);
         var kind = (ui.armed === 'add-floor') ? 'floor' : 'overhead';
         var cv = ui.placeEntry ? deps.data.getEntry(ui.placeEntry, state.customCatalog) : null;
+        if (cv && cv.category === 'raceway' && kind === 'overhead') { startRacewayDraw(ev, cv); return; }   // N10
         if (!ccell) {
           // off the grid - ignore
         } else if (!cv || cv.category !== 'cooling') {
@@ -540,7 +553,9 @@
           // pans the room instead.
           startFloorPan(ev, function () {
             select({ kind: 'none' });
-            toast('Pick a cooling item from the Equipment palette, then click a tile to place it.');
+            toast(kind === 'overhead'
+              ? 'Pick a cooling item or a raceway from the Equipment palette: click a tile to place a unit, or drag to run a raceway.'
+              : 'Pick a cooling item from the Equipment palette, then click a tile to place it.');
           });
         } else {
           var copts = { cfm: cv.cfm, supplyTempF: cv.supplyTempF, cost: cv.cost, watts: cv.watts,
@@ -613,6 +628,13 @@
         return;
       }
       if (layer === 'overhead' || layer === 'floor') {
+        var rwT = (layer === 'overhead') ? ev.target.closest('[data-rw-id]') : null;   // N10
+        if (rwT) {
+          ev.preventDefault();
+          select({ kind: 'raceway', rwId: rwT.dataset.rwId });
+          showRacewayContextMenu(ev.clientX, ev.clientY, rwT.dataset.rwId);
+          return;
+        }
         var t = ev.target.closest('[data-cool-id]');
         if (!t) {
           // Empty cooling tile: offer Paste Here when a cooling source is copied.
@@ -2326,7 +2348,7 @@
   // stamp onto the floor, so the stamp-vs-slot decision can't use layers.
   // R5: a rack frame model (category `rack`) also stamps onto the floor.
   function isRoomStampEntry(e) {
-    return !!e && (isUplinkEntry(e) || e.category === 'cooling' || e.category === 'rack');
+    return !!e && (isUplinkEntry(e) || e.category === 'cooling' || e.category === 'rack' || e.category === 'raceway');
   }
   // N9: an ISP or a remote site, both placed as room.uplinks records.
   function isUplinkEntry(e) { return !!e && (e.category === 'isp' || e.category === 'site'); }
@@ -2419,7 +2441,9 @@
     if (e.category === 'rack' || isInrowEntry(e)) ui.armed = ui.placeEntry ? 'add-rack' : null;
     renderArmed();
     renderPalette();
-    if (ui.placeEntry) {
+    if (ui.placeEntry && e.category === 'raceway') {
+      toast('Drag across the room to run the ' + e.name + '.');   // N10
+    } else if (ui.placeEntry) {
       var where = isUplinkEntry(e) ? 'Click the room to place '
                 : (e.category === 'rack' || isInrowEntry(e)) ? 'Click tiles to place the '
                 : 'Click a tile to place ';
@@ -2540,8 +2564,9 @@
            '" data-cid="' + esc(ee.id) + '" title="' + esc(describeEntry(ee)) + '">' +
              uSpan +
              '<span class="hr-pal-name">' + esc(ee.name) + btuSpan + tag + '</span>' +
-             '<span class="hr-pal-watts">' + (ee.watts || 0) + 'W / $' +
-               (ee.cost || 0).toLocaleString() + '</span>' +
+             '<span class="hr-pal-watts">' + (ee.category === 'raceway'
+               ? '$' + (ee.cost || 0).toLocaleString() + '/ft'                    // N10: priced by the foot
+               : (ee.watts || 0) + 'W / $' + (ee.cost || 0).toLocaleString()) + '</span>' +
              qBadge +
            '</div>';
   }
@@ -2759,6 +2784,7 @@
       case 'isp':    return 'ISP';
       case 'firewall': return 'Firewalls';      // SC13
       case 'site':   return 'Remote Sites';     // N9
+      case 'raceway': return 'Raceways';        // N10
       default:       return 'Other';
     }
   }
@@ -2768,6 +2794,8 @@
   // out so students know the perforated tiles are part of a plenum, and that
   // the warm "return" items drain the hot aisle rather than supply cold air.
   function groupHint(c, layer) {
+    if (c === 'raceway')
+      return 'Overhead cable pathways, priced by the foot. Pick one, then drag across the room to run it; runs can meet in a T.';
     if (c !== 'cooling') return '';
     if (layer === 'floor')
       return 'Raised-floor delivery: cold air rises from the underfloor plenum into the cold aisle. Warm "return" tiles instead drain the hot aisle.';
@@ -2793,6 +2821,9 @@
   }
 
   function describeEntry(e) {
+    if (e.category === 'raceway') {   // N10
+      return e.name + ' - $' + (e.cost || 0).toLocaleString() + ' a foot, ' + racewayWidthOf(e) + ' in wide, overhead';
+    }
     var isCooling = (e.category === 'cooling');
     var parts = [
       e.u + 'U',
@@ -2894,6 +2925,8 @@
     els.roomCoolFloor.style.height = (H * px) + 'px';
     els.roomCoolOver.style.width   = (W * px) + 'px';
     els.roomCoolOver.style.height  = (H * px) + 'px';
+    els.roomRw.style.width   = (W * px) + 'px';      // N10
+    els.roomRw.style.height  = (H * px) + 'px';
     els.roomConn.style.width   = (W * px) + 'px';
     els.roomConn.style.height  = (H * px) + 'px';
     els.roomRacks.style.width  = (W * px) + 'px';
@@ -3073,6 +3106,7 @@
     renderHeat();
     renderAisles();
     renderWalls();
+    renderRaceways();                 // N10
     renderCoolSources();
     renderRacks();
     renderConnections();
@@ -3411,6 +3445,220 @@
     // E22: in-row coolers are drawn by renderRacks; redraw them after an
     // edit (and once more after the last one goes).
     if (hasInrow || (els.roomRacks && els.roomRacks.querySelector('.hr-inrow'))) renderRacks();
+  }
+
+  // ── N10: overhead raceways ───────────────────────────────────────────
+  // Ladder rack, wire basket tray and fiber raceway, drawn on the Overhead
+  // layer (and faded under the Connections layer's links) the way the floor
+  // plans draw them: a dashed outline over a light fill, a ladder with a rung
+  // every 9 in. Arm one in the palette, then drag across the room to run it.
+  function racewayLook(cid) {
+    var e = cid ? deps.data.getEntry(cid, state.customCatalog) : null, ab = (e && e.abilities) || [];
+    return ab.indexOf('fiber') >= 0 ? 'fiber' : ab.indexOf('basket') >= 0 ? 'basket' : 'ladder';
+  }
+  function racewayName(r) {
+    var e = (r && r.cid) ? deps.data.getEntry(r.cid, state.customCatalog) : null;
+    return e ? e.name : 'Raceway';
+  }
+  function racewayWidthOf(e) { return (e && e.widthIn > 0) ? e.widthIn : deps.room.RACEWAY_DEFAULTS.widthIn; }
+  function armedRacewayEntry() {
+    if (ui.armed !== 'add-diffuser' || !ui.placeEntry) return null;
+    var e = deps.data.getEntry(ui.placeEntry, state.customCatalog);
+    return (e && e.category === 'raceway') ? e : null;
+  }
+  function racewayDivHtml(r, cls, extra) {
+    var px = ui.cellPx, rc = deps.room.racewayRect(r), look = racewayLook(r.cid);
+    var css = 'left:' + (rc[0] * px) + 'px;top:' + (rc[1] * px) + 'px;width:' + ((rc[2] - rc[0]) * px) +
+              'px;height:' + ((rc[3] - rc[1]) * px) + 'px';
+    if (look === 'ladder') {
+      var step = Math.max(3, 9 * px), bar = Math.max(1, Math.min(2, px));
+      css += ';background-image:repeating-linear-gradient(' + (r.o === 'v' ? '180deg' : '90deg') +
+             ',transparent 0 ' + (step - bar) + 'px,var(--hr-rw-rung) ' + (step - bar) + 'px ' + step + 'px)';
+    }
+    return '<div class="hr-rw hr-rw-' + look + (cls ? ' ' + cls : '') + '" style="' + css + '"' + (extra || '') + '></div>';
+  }
+  function racewayTip(r) {
+    var cost = Math.round(deps.room.racewayCost(r));
+    return racewayName(r) + ' · ' + ftIn(r.len) + ' ' + (r.o === 'v' ? 'north-south' : 'east-west') + ' · ' +
+           (r.costFt ? '$' + cost.toLocaleString() + ' ($' + r.costFt + '/ft)' : 'no cost (already there)');
+  }
+  function renderRaceways() {
+    if (!els.roomRw) return;
+    var rs = state.raceways || [], html = '';
+    for (var i = 0; i < rs.length; i++) {
+      var sel = (ui.selection.kind === 'raceway' && ui.selection.rwId === rs[i].id) ? 'hr-rw-sel' : '';
+      html += racewayDivHtml(rs[i], sel, ' data-rw-id="' + esc(rs[i].id) + '" title="' + esc(racewayTip(rs[i])) + '"');
+    }
+    els.roomRw.innerHTML = html;
+  }
+  // The run a drag from t0 to t makes: it goes the way the drag mostly goes,
+  // from where it started to where it ends, centered across on the start.
+  function racewayRunFor(e, t0, t) {
+    var W = state.widthTiles, H = state.heightTiles, wd = racewayWidthOf(e);
+    var o = Math.abs(t.fx - t0.fx) >= Math.abs(t.fy - t0.fy) ? 'h' : 'v';
+    var span = o === 'h' ? W : H, across = o === 'h' ? H : W;
+    var a0 = o === 'h' ? t0.fx : t0.fy, a1 = o === 'h' ? t.fx : t.fy;
+    var lo = Math.max(0, Math.round(Math.min(a0, a1))), hi = Math.min(span, Math.round(Math.max(a0, a1)));
+    var c = Math.max(0, Math.min(across - wd, Math.round((o === 'h' ? t0.fy : t0.fx) - wd / 2)));
+    return { cid: e.id, o: o, gridCell: o === 'h' ? [lo, c] : [c, lo], len: Math.max(0, hi - lo), widthIn: wd };
+  }
+  // A press with a raceway armed: a drag runs a new one; a click without a
+  // drag picks the raceway under the pointer, if there is one.
+  function startRacewayDraw(ev, e) {
+    var t0 = pointToTileUnits(ev.clientX, ev.clientY);
+    if (t0.fx < 0 || t0.fy < 0 || t0.fx > state.widthTiles || t0.fy > state.heightTiles) return;
+    ev.preventDefault();
+    var startX = ev.clientX, startY = ev.clientY, dragging = false, run = null;
+    function move(m) {
+      if (!dragging && Math.abs(m.clientX - startX) < 4 && Math.abs(m.clientY - startY) < 4) return;
+      dragging = true;
+      run = racewayRunFor(e, t0, pointToTileUnits(m.clientX, m.clientY));
+      renderRaceways();
+      if (run.len > 0) els.roomRw.insertAdjacentHTML('beforeend', racewayDivHtml(run, 'hr-rw-preview'));
+    }
+    function up() {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      if (!dragging || !run) {
+        renderRaceways();
+        var hit = racewayAt(startX, startY);
+        if (hit) select({ kind: 'raceway', rwId: hit });
+        else toast('Drag across the room to run the ' + e.name + '.');
+        return;
+      }
+      var res = deps.room.addRaceway(state, { cid: e.id, gridCell: run.gridCell, o: run.o, len: run.len,
+                                               widthIn: run.widthIn, costFt: e.cost });
+      if (res.ok) { select({ kind: 'raceway', rwId: res.raceway.id }); mutated(); }
+      else { renderRaceways(); toast(racewayRefusal(res.reason)); }
+    }
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  }
+  // The raceway under a point (the one drawn last, so the top one), or null.
+  function racewayAt(clientX, clientY) {
+    var t = pointToTileUnits(clientX, clientY), rs = state.raceways || [];
+    for (var i = rs.length - 1; i >= 0; i--) {
+      var rc = deps.room.racewayRect(rs[i]);
+      if (t.fx >= rc[0] && t.fx < rc[2] && t.fy >= rc[1] && t.fy < rc[3]) return rs[i].id;
+    }
+    return null;
+  }
+  function racewayRefusal(reason) {
+    if (reason === 'short')     return 'Drag farther: a raceway is at least 6 in long.';
+    if (reason === 'occupied')  return 'That raceway is already there.';
+    if (reason === 'view-only') return 'This build is read only.';
+    return 'A raceway has to stay inside the room.';
+  }
+  // Drag a placed raceway: it moves by the pointer's travel in whole inches.
+  function startRacewayDrag(id, ev) {
+    if (ui.viewOnly) return;
+    var r = deps.room.findRaceway(state, id);
+    if (!r) return;
+    ev.preventDefault();
+    var d = { startX: ev.clientX, startY: ev.clientY }, moved = false, g0 = [r.gridCell[0], r.gridCell[1]];
+    var el = els.roomRw.querySelector('[data-rw-id="' + id + '"]');
+    function move(m) {
+      if (!moved && Math.abs(m.clientX - d.startX) < 4 && Math.abs(m.clientY - d.startY) < 4) return;
+      moved = true;
+      var dd = dragDelta(d, m), px = ui.cellPx;
+      if (el) {
+        el.style.left = ((g0[0] + dd.dx) * px) + 'px';
+        el.style.top  = ((g0[1] + dd.dy) * px) + 'px';
+        el.classList.add('hr-rw-preview');
+      }
+    }
+    function up(u) {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      if (!moved) return;
+      var dd = dragDelta(d, u);
+      var res = deps.room.moveRaceway(state, id, [g0[0] + dd.dx, g0[1] + dd.dy]);
+      renderRaceways();
+      if (res.ok) { renderDetails(); renderRack(); mutated(); }
+      else toast(racewayRefusal(res.reason));
+    }
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  }
+  // A drag from the palette drops a 4 ft east-west run centered on the
+  // pointer, to lengthen, turn or move from there.
+  function racewayDropRun(e, clientX, clientY) {
+    if (!pointToCell(clientX, clientY)) return null;
+    var t = pointToTileUnits(clientX, clientY), wd = racewayWidthOf(e), L = Math.min(48, state.widthTiles);
+    var x = Math.max(0, Math.min(state.widthTiles - L, Math.round(t.fx - L / 2)));
+    var y = Math.max(0, Math.min(state.heightTiles - wd, Math.round(t.fy - wd / 2)));
+    return { cid: e.id, o: 'h', gridCell: [x, y], len: L, widthIn: wd };
+  }
+  function dropRacewayAt(e, clientX, clientY) {
+    var run = racewayDropRun(e, clientX, clientY);
+    if (!run) { toast('Out of bounds.'); return; }
+    var res = deps.room.addRaceway(state, { cid: e.id, gridCell: run.gridCell, o: run.o, len: run.len,
+                                             widthIn: run.widthIn, costFt: e.cost });
+    if (res.ok) { select({ kind: 'raceway', rwId: res.raceway.id }); mutated(); }
+    else toast(racewayRefusal(res.reason));
+  }
+  // The right pane's form for a selected raceway.
+  function renderRacewayEditPane() {
+    var r = deps.room.findRaceway(state, ui.selection.rwId);
+    if (!r) { ui.selection = { kind: 'none' }; renderRack(); return; }
+    els.rackLabel.style.borderLeft = '';
+    els.rackLabel.style.paddingLeft = '';
+    els.rackLabel.textContent = racewayName(r);
+    els.rackReadout.textContent = '';
+    els.rackReadout.className = 'hr-readout';
+    var cost = Math.round(deps.room.racewayCost(r));
+    els.rackElev.innerHTML =
+      '<div class="hr-edit-pane">' +
+        '<label class="hr-field"><b>Runs</b><select data-edit-rw="o">' +
+          '<option value="h"' + (r.o === 'h' ? ' selected' : '') + '>East-west</option>' +
+          '<option value="v"' + (r.o === 'v' ? ' selected' : '') + '>North-south</option>' +
+        '</select></label>' +
+        '<label class="hr-field"><b>Length (in)</b><input type="number" min="6" step="1" data-edit-rw="len" value="' + r.len + '"></label>' +
+        '<label class="hr-field"><b>Cost $/ft</b><input type="number" min="0" step="1" data-edit-rw="costFt" value="' + (r.costFt || 0) + '"></label>' +
+        '<p class="hr-note-dim">' + esc(ftIn(r.len)) + ' long and ' + r.widthIn + ' in wide: ' +
+          (cost ? '$' + cost.toLocaleString() + '.' : 'no cost (tray that is already there).') +
+          ' It hangs overhead, so it passes over racks, walls and blocked floor. Drag it to move it; turning it keeps its start corner.</p>' +
+        '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-rw-del="1">Delete</button></div>' +
+      '</div>';
+    els.rackElev.querySelectorAll('[data-edit-rw]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var k = inp.dataset.editRw, patch = {};
+        patch[k] = (k === 'o') ? inp.value : (+inp.value || 0);
+        var res = deps.room.editRaceway(state, ui.selection.rwId, patch);
+        if (!res.ok) toast(racewayRefusal(res.reason));
+        renderRaceways(); renderDetails(); renderRack();
+        if (res.ok) mutated();
+      });
+    });
+    var del = els.rackElev.querySelector('[data-edit-rw-del]');
+    if (del) del.addEventListener('click', removeSelectedRaceway);
+  }
+  function removeSelectedRaceway() {
+    deps.room.removeRaceway(state, ui.selection.rwId);
+    select({ kind: 'none' });
+    mutated();
+  }
+  function showRacewayContextMenu(x, y, id) {
+    closeRackContextMenu();
+    var menu = document.createElement('div');
+    menu.className = 'hr-ctx-menu';
+    menu.innerHTML = '<button data-ctx="rw-delete" class="hr-ctx-danger">Delete</button>';
+    document.body.appendChild(menu);
+    var vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.left = Math.max(0, Math.min(vw - menu.offsetWidth - 4, x)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(vh - menu.offsetHeight - 4, y)) + 'px';
+    menu.addEventListener('click', function (cev) {
+      var b = cev.target.closest('[data-ctx]');
+      if (!b || b.disabled) return;
+      if (b.dataset.ctx === 'rw-delete') { deps.room.removeRaceway(state, id); select({ kind: 'none' }); mutated(); }
+      closeRackContextMenu();
+    });
+    wireCtxClose(menu);
+    ctxMenuEl = menu;
   }
 
   // Drag a placed cool source to a new tile. Snap-to-grid; reject onto
@@ -4091,8 +4339,9 @@
     var equip = Math.round(s.equipCost || 0);
     var cool  = Math.round(s.coolCost  || 0);
     var walls = Math.round(s.wallCost  || 0);   // W1/W2: interior and non-drywall outer walls
+    var rwc   = Math.round(s.racewayCost || 0); // N10: overhead raceways
     var total = Math.round(s.cost || 0);
-    var split = cool > 0 || walls > 0;
+    var split = cool > 0 || walls > 0 || rwc > 0;
     var breakdown = '';
     if (split) {
       breakdown = '<span class="hr-cost-equip" title="Equipment cost">$' +
@@ -4104,6 +4353,10 @@
       if (walls > 0) {
         breakdown += ' + <span class="hr-cost-walls" title="Wall cost">$' +
                        walls.toLocaleString() + '</span>';
+      }
+      if (rwc > 0) {
+        breakdown += ' + <span class="hr-cost-rw" title="Raceway cost">$' +
+                       rwc.toLocaleString() + '</span>';
       }
     }
     if (budget != null) {
@@ -4293,7 +4546,7 @@
     if (ui.armed === 'airflow') return { title: 'Airflow layer', body: airflowHelp() };   // E24
     if (ui.armed === 'add-diffuser') {
       return { title: 'Overhead layer',
-        body: 'Click a tile to place an overhead supply diffuser or return grille. Click a placed unit to edit it in the right pane; right-click to delete.' };
+        body: 'Click a tile to place an overhead supply diffuser or return grille, or pick a raceway (ladder rack, wire basket tray or fiber raceway) and drag across the room to run it. Click a placed unit or raceway to edit it in the right pane; right-click to delete.' };
     }
     if (ui.armed === 'add-floor') {
       return { title: 'Raised Floor layer',
@@ -4394,6 +4647,7 @@
     // Selected cool source / uplink / floor → editable form in this (right) pane.
     if (ui.selection.kind === 'coolSource') { renderCoolEditPane(); return; }
     if (ui.selection.kind === 'uplink')     { renderUplinkEditPane(); return; }
+    if (ui.selection.kind === 'raceway')    { renderRacewayEditPane(); return; }   // N10
     if (ui.selection.kind === 'floor')      { renderRoomEditPane(); return; }
     if (ui.selection.kind === 'racks')      { renderMultiRackPane(); return; }
     // Selected link / connection port (Connections layer). A selected rack
@@ -4534,7 +4788,7 @@
         t = 'Its ' + p.count + ' PDUs carry ' + w + ' together: 80% of each one\'s amps times volts.';
       }
       if (p.unrated) t += ' ' + p.unrated + ' more ' + (p.unrated === 1 ? 'has' : 'have') + ' no rating in name or plug.';
-      if (!capPdu) t += ' Choose From PDUs to cap the rack there.';
+      if (!capPdu) t += ' Choose PDU rating to cap the rack there.';
     }
     return t;
   }
@@ -6130,7 +6384,7 @@
                   '<span class="hr-field-label">Power cap</span>' +
                   '<div class="hr-acq-toggle">' +
                     '<button type="button" class="hr-acq-btn' + (capPdu ? '' : ' hr-on') + '" data-act-det="cap-typed" title="Cap the rack at the Max W typed below.">Typed</button>' +
-                    '<button type="button" class="hr-acq-btn' + (capPdu ? ' hr-on' : '') + '" data-act-det="cap-pdus" title="Cap the rack at what its PDUs can carry: 80% of each one\'s amps x volts.">From PDUs</button>' +
+                    '<button type="button" class="hr-acq-btn' + (capPdu ? ' hr-on' : '') + '" data-act-det="cap-pdus" title="Cap the rack at what its PDUs can carry: 80% of each one\'s amps x volts.">PDU rating</button>' +
                   '</div>' +
                 '</div>';
         html += '<label class="hr-field' + (s.capFromPdus ? ' hr-field-dim' : '') + '">Max W <input type="number" min="500" step="100" data-edit-rack="maxWatts" value="' + r2.maxWatts + '"' +
@@ -6170,6 +6424,22 @@
         ];
         html += '<div class="hr-kv-pairs">';
         for (var cpi = 0; cpi < cp.length; cpi++) html += '<span class="hr-kv-pair"><b>' + cp[cpi][0] + '</b> ' + cp[cpi][1] + '</span>';
+        html += '</div>';
+      }
+    } else if (ui.selection.kind === 'raceway') {   // N10
+      var rwd = deps.room.findRaceway(state, ui.selection.rwId);
+      if (rwd) {
+        html += '<h3 class="hr-h">' + esc(racewayName(rwd)) + '</h3>';
+        var rwp = [
+          ['Start', '(' + rwd.gridCell[0] + ', ' + rwd.gridCell[1] + ')'],
+          ['Runs', rwd.o === 'v' ? 'north-south' : 'east-west'],
+          ['Length', ftIn(rwd.len)],
+          ['Width', rwd.widthIn + ' in'],
+          ['Price', '$' + (rwd.costFt || 0).toLocaleString() + '/ft'],
+          ['Cost', '$' + Math.round(deps.room.racewayCost(rwd)).toLocaleString()]
+        ];
+        html += '<div class="hr-kv-pairs">';
+        for (var rwi = 0; rwi < rwp.length; rwi++) html += '<span class="hr-kv-pair"><b>' + rwp[rwi][0] + '</b> ' + esc(String(rwp[rwi][1])) + '</span>';
         html += '</div>';
       }
     } else if (ui.selection.kind === 'uplink') {
@@ -6217,6 +6487,7 @@
           Math.round(bpa.bypassCfm).toLocaleString() + ' of ' + Math.round(bpa.supplyCfm).toLocaleString() + ' CFM)</span>']);
       }
       pairs.push(['Cost',    '$' + Math.round(rs.cost).toLocaleString()]);
+      if (rs.racewayFeet > 0) pairs.push(['Raceways', ftIn(rs.racewayFeet * 12) + ', $' + Math.round(rs.racewayCost || 0).toLocaleString()]);   // N10
       pairs.push(['Racks',   rs.rackCount + ' (' + rs.deviceCount + ' dev)']);
       if (rs.vmCapacity) pairs.push(['VMs',     rs.vmCapacity]);
       if (rs.gpuCount)   pairs.push(['GPUs',    rs.gpuCount]);
@@ -6496,6 +6767,7 @@
     ui.selection = sel || { kind: 'none' };
     renderRacks(); renderRack(); renderDetails();
     renderCoolSources(); renderConnections();   // refresh selected-symbol highlights
+    renderRaceways();                           // N10
   }
 
   // U1: enter/leave the faculty read-only viewer. Hides the palette + toolbar
@@ -6562,6 +6834,7 @@
 
   function removeSelected() {
     if (ui.selection.kind === 'racks') { removeSelectedRacks(); return; }
+    if (ui.selection.kind === 'raceway') { removeSelectedRaceway(); return; }   // N10
     if (ui.selection.kind === 'coolSource') {       // a selected cooling unit (E22, F32)
       deps.room.removeCoolSource(state, ui.selection.csId);
       select({ kind: 'none' });
@@ -6959,6 +7232,10 @@
   // with the rect in inches (a rack's or in-row cooler's body centered on
   // the pointer, facing north; a cooling unit's or ISP box's 24 in square).
   function placeSpotAt(e, clientX, clientY) {
+    if (e.category === 'raceway') {                  // N10
+      var rr = racewayDropRun(e, clientX, clientY);
+      return rr ? { cell: { x: rr.gridCell[0], y: rr.gridCell[1] }, rect: deps.room.racewayRect(rr) } : null;
+    }
     if (e.category === 'rack' || isInrowEntry(e)) {
       var sz = isInrowEntry(e) ? deps.data.sizeOf(e, true) : deps.room.modelSize(e.id, state);
       var c = pointToStander(clientX, clientY, 'N', sz);
@@ -6989,6 +7266,7 @@
   // the cursor. The active layer decides the kind (the palette only
   // surfaces items for the current layer, so the entry always matches).
   function placePaletteEntryAt(e, clientX, clientY) {
+    if (e.category === 'raceway') { dropRacewayAt(e, clientX, clientY); return; }   // N10
     var spot = placeSpotAt(e, clientX, clientY), cell = spot && spot.cell;
     if (!cell) { toast('Out of bounds.'); return; }
     if (isInrowEntry(e)) { placeInrowAt(e, cell); return; }   // E22

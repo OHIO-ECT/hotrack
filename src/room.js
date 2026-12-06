@@ -106,6 +106,7 @@
       door: opts.door || null,             // null = default (south wall, center)
       coolSources: [],                      // E8: per-tile cool-air sources
       uplinks: [],                          // N1: ISP uplink objects (single upload port)
+      raceways: [],                         // N10: overhead cable pathways (straight runs)
       links: [],                            // N4: directed edges {from, to} (rack OUT → rack IN / ISP)
       generator: opts.generator || null,    // E4: standby generator {capKw, transferSec} | null
       dcUps: opts.dcUps || null,            // E17: room-level UPS {capKw, runtimeMin, cost, watts} | null
@@ -1582,6 +1583,99 @@
     return { ok: false, reason: 'no-fit' };
   }
 
+  // ── raceways (N10) ────────────────────────────────────────────────────
+  //
+  // Overhead cable pathways: ladder rack, wire basket tray and fiber
+  // raceway, placed on the Overhead layer. Each record is one straight run
+  // from its top-left corner `gridCell`, `len` inches long, running east
+  // ('h') or south ('v'), `widthIn` wide, priced at `costFt` dollars a foot
+  // (0 for tray that is already there). It hangs overhead, so it passes over
+  // racks, walls and blocked floor: the only rule is that it stays inside
+  // the room. Runs may cross and meet (a T or a cross is two runs). `cid`
+  // is its catalog row, which gives its look in 2D and 3D.
+  var RACEWAY_DEFAULTS = { widthIn: 12, costFt: 0, minLen: 6 };
+  function racewayRect(r) {
+    var x = r.gridCell[0], y = r.gridCell[1];
+    var w = (r.widthIn > 0) ? r.widthIn : RACEWAY_DEFAULTS.widthIn;
+    return r.o === 'v' ? [x, y, x + w, y + r.len] : [x, y, x + r.len, y + w];
+  }
+  function racewayFeet(r) { return (r && r.len > 0) ? r.len / 12 : 0; }
+  function racewayCost(r) { return racewayFeet(r) * Math.max(0, +r.costFt || 0); }
+  function createRaceway(opts) {
+    opts = opts || {};
+    return {
+      id: opts.id || nextId('rw'),
+      cid: opts.cid || null,
+      gridCell: opts.gridCell ? [opts.gridCell[0] | 0, opts.gridCell[1] | 0] : [0, 0],
+      o: opts.o === 'v' ? 'v' : 'h',
+      len: Math.max(1, opts.len | 0),
+      widthIn: (opts.widthIn > 0) ? opts.widthIn | 0 : RACEWAY_DEFAULTS.widthIn,
+      costFt: Math.max(0, Math.round((+opts.costFt || 0) * 100) / 100)
+    };
+  }
+  function findRaceway(room, id) {
+    var rs = room.raceways || [];
+    for (var i = 0; i < rs.length; i++) if (rs[i].id === id) return rs[i];
+    return null;
+  }
+  // The same run already there: the same rectangle, so a second one would
+  // only double the price.
+  function racewayDuplicate(room, r, exceptId) {
+    var rc = racewayRect(r), rs = room.raceways || [];
+    for (var i = 0; i < rs.length; i++) {
+      if (exceptId && rs[i].id === exceptId) continue;
+      var q = racewayRect(rs[i]);
+      if (q[0] === rc[0] && q[1] === rc[1] && q[2] === rc[2] && q[3] === rc[3]) return true;
+    }
+    return false;
+  }
+  function racewayFits(room, r, exceptId) {
+    if (r.len < RACEWAY_DEFAULTS.minLen) return { ok: false, reason: 'short' };
+    if (!rectInRoom(room, racewayRect(r))) return { ok: false, reason: 'out-of-bounds' };
+    if (racewayDuplicate(room, r, exceptId)) return { ok: false, reason: 'occupied' };
+    return { ok: true };
+  }
+  function addRaceway(room, opts) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var r = createRaceway(opts);
+    var fit = racewayFits(room, r);
+    if (!fit.ok) return fit;
+    if (!room.raceways) room.raceways = [];
+    room.raceways.push(r);
+    return { ok: true, raceway: r };
+  }
+  function removeRaceway(room, id) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var rs = room.raceways || [];
+    for (var i = 0; i < rs.length; i++) {
+      if (rs[i].id === id) { rs.splice(i, 1); return { ok: true }; }
+    }
+    return { ok: false };
+  }
+  function moveRaceway(room, id, gridCell) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var r = findRaceway(room, id);
+    if (!r) return { ok: false };
+    var nx = createRaceway({ id: r.id, cid: r.cid, gridCell: gridCell, o: r.o, len: r.len, widthIn: r.widthIn, costFt: r.costFt });
+    var fit = racewayFits(room, nx, id);
+    if (!fit.ok) return fit;
+    r.gridCell = nx.gridCell;
+    return { ok: true };
+  }
+  // Length, direction (turned about its start corner) and price a foot.
+  function editRaceway(room, id, patch) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    var r = findRaceway(room, id);
+    if (!r || !patch) return { ok: false };
+    var nx = createRaceway({ id: r.id, cid: r.cid, gridCell: r.gridCell,
+      o: patch.o != null ? patch.o : r.o, len: patch.len != null ? patch.len : r.len,
+      widthIn: r.widthIn, costFt: patch.costFt != null ? patch.costFt : r.costFt });
+    var fit = racewayFits(room, nx, id);
+    if (!fit.ok) return fit;
+    r.o = nx.o; r.len = nx.len; r.costFt = nx.costFt;
+    return { ok: true };
+  }
+
   // ── connections layer (N2) ────────────────────────────────────────────
   //
   // ISP "Uplink" objects (single upload port) + DIRECTED links. A link
@@ -1938,6 +2032,10 @@
     if (room.coolSources && room.coolSources.length) {
       room.coolSources = room.coolSources.filter(function (c) { return rectInRoom(room, coolRect(c)); });
     }
+    // N10: and any raceway a shrink left past a wall.
+    if (room.raceways && room.raceways.length) {
+      room.raceways = room.raceways.filter(function (r) { return rectInRoom(room, racewayRect(r)); });
+    }
     // Drop uplinks now out of bounds, plus any links touching dropped
     // uplinks or dropped racks.
     if (room.uplinks && room.uplinks.length) {
@@ -2033,6 +2131,16 @@
     COOL_DEFAULTS: COOL_DEFAULTS,
     RETURN_DEFAULTS: RETURN_DEFAULTS,
     DC_UPS_DEFAULTS: DC_UPS_DEFAULTS,
+    // N10: overhead raceways
+    addRaceway: addRaceway,
+    removeRaceway: removeRaceway,
+    moveRaceway: moveRaceway,
+    editRaceway: editRaceway,
+    findRaceway: findRaceway,
+    racewayRect: racewayRect,
+    racewayFeet: racewayFeet,
+    racewayCost: racewayCost,
+    RACEWAY_DEFAULTS: RACEWAY_DEFAULTS,
     addUplink: addUplink,
     removeUplink: removeUplink,
     moveUplink: moveUplink,

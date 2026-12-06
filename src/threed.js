@@ -437,6 +437,11 @@
     function onSquare(o) { var c = copy(o); c.gridCell = [o.gridCell[0] * ts, o.gridCell[1] * ts]; return c; }
     w.coolSources = (st.coolSources || []).map(onSquare);
     w.uplinks = (st.uplinks || []).map(onSquare);
+    w.raceways = (st.raceways || []).map(function (r) {   // N10
+      var c = copy(r);
+      c._box = box(RM.racewayRect(r));
+      return c;
+    });
     w._doors = RM.perimeterDoors(st).map(function (d) { return { wall: d.wall, pos: d.pos * ts, flip: d.flip }; });
     w.door = w._doors[0] || null; w.extraDoors = w._doors.slice(1);
     w.walls = RM.wallRuns(st).map(function (r) {
@@ -463,6 +468,56 @@
     var m = 0, rk = st.racks || [];
     for (var i = 0; i < rk.length; i++) m = Math.max(m, (rk[i].rackUnits || 48) * UNIT_H);
     return Math.max(1.0, m + 0.6);
+  }
+
+  // N10: a raceway's look from its catalog row: 'ladder', 'basket' or 'fiber'.
+  function racewayLookOf(rw, st) {
+    var e = (rw.cid && NS.data) ? NS.data.getEntry(rw.cid, st.customCatalog) : null, ab = (e && e.abilities) || [];
+    return ab.indexOf('fiber') >= 0 ? 'fiber' : ab.indexOf('basket') >= 0 ? 'basket' : 'ladder';
+  }
+  // N10: one raceway in world units, its rungs (or tray floor) topping out at
+  // yTop. A ladder rack is two side rails with a rung every 9 in; a wire
+  // basket tray is 2 in deep zinc wire, a cross wire every 4 in; a fiber
+  // raceway is a yellow channel.
+  function pushRaceway(P, N, C, rw, look, yTop) {
+    var b = rw._box;
+    if (!b) return;
+    var alongX = rw.o !== 'v';
+    var A0 = alongX ? b.x0 : b.z0, A1 = alongX ? b.x1 : b.z1;
+    var C0 = alongX ? b.z0 : b.x0, C1 = alongX ? b.z1 : b.x1;
+    function seg(a0, a1, c0, c1, y0, y1, col) {
+      if (alongX) pushBox(P, N, C, a0, y0, c0, a1, y1, c1, col);
+      else        pushBox(P, N, C, c0, y0, a0, c1, y1, a1, col);
+    }
+    var len = A1 - A0, k, s;
+    if (look === 'fiber') {
+      var yel = [0.96, 0.78, 0.12], ft = 0.012, fh = 0.125;
+      seg(A0, A1, C0, C1, yTop - ft, yTop, yel);
+      seg(A0, A1, C0, C0 + ft, yTop - ft, yTop + fh, yel);
+      seg(A0, A1, C1 - ft, C1, yTop - ft, yTop + fh, yel);
+    } else if (look === 'basket') {
+      var zn = [0.74, 0.76, 0.78], wt = 0.009, hb = 2 / 24, bs = 4 / 24;
+      for (k = 1; k <= 3; k++) {
+        var cc = C0 + (C1 - C0) * k / 4;
+        seg(A0, A1, cc - wt / 2, cc + wt / 2, yTop - wt, yTop, zn);
+      }
+      seg(A0, A1, C0, C0 + wt, yTop + hb - wt, yTop + hb, zn);
+      seg(A0, A1, C1 - wt, C1, yTop + hb - wt, yTop + hb, zn);
+      for (s = A0 + bs / 2; s < A1; s += bs) {
+        seg(s - wt / 2, s + wt / 2, C0, C1, yTop - wt, yTop, zn);
+        seg(s - wt / 2, s + wt / 2, C0, C0 + wt, yTop - wt, yTop + hb, zn);
+        seg(s - wt / 2, s + wt / 2, C1 - wt, C1, yTop - wt, yTop + hb, zn);
+      }
+    } else {
+      var rail = [0.40, 0.41, 0.43], rt = 0.02, rh = 1.5 / 24, rs = 9 / 24;
+      seg(A0, A1, C0, C0 + rt, yTop - rh / 2, yTop + rh / 2, rail);
+      seg(A0, A1, C1 - rt, C1, yTop - rh / 2, yTop + rh / 2, rail);
+      var n = Math.max(1, Math.floor(len / rs)), off = (len - (n - 1) * rs) / 2;
+      for (k = 0; k < n; k++) {
+        s = A0 + off + k * rs;
+        seg(s - 0.01, s + 0.01, C0 + rt, C1 - rt, yTop - 0.02, yTop, rail);
+      }
+    }
   }
 
   // Pack pushed arrays into a mesh-arrays object with one uniform alpha.
@@ -796,9 +851,17 @@
     // Overhead structure: thin cable-tray / ceiling-grid beams running the
     // length of the room near ceiling height - reads as data-hall structure
     // without occluding the orbit-from-above view (no solid ceiling plane).
+    // N10: a room with raceways shows them instead, hung so the cables (at
+    // the tallest rack's top + 0.5) lie on them. They are content, never
+    // faded: open ladder and wire hide little from above.
     var cP = [], cN = [], cC = [];
-    var beamCol = [0.19, 0.21, 0.23], byy = ceilH - 0.05, bt = 0.02;
-    for (var bx = 3; bx <= W - 2; bx += 5) pushBox(cP,cN,cC, bx-bt, byy, 0.3, bx+bt, byy+bt, H-0.3, beamCol);
+    var rws = st.raceways || [];
+    if (rws.length) {
+      for (var rwi = 0; rwi < rws.length; rwi++) pushRaceway(P, N, C, rws[rwi], racewayLookOf(rws[rwi], st), ceilH - 0.16);
+    } else {
+      var beamCol = [0.19, 0.21, 0.23], byy = ceilH - 0.05, bt = 0.02;
+      for (var bx = 3; bx <= W - 2; bx += 5) pushBox(cP,cN,cC, bx-bt, byy, 0.3, bx+bt, byy+bt, H-0.3, beamCol);
+    }
 
     return {
       content: meshArrays(P,N,C, 1),

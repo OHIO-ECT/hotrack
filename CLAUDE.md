@@ -89,8 +89,12 @@ Excel/Google Sheets and that's it - nothing to hand-sync.
 - Two tiers: `default` (~20 generic teaching entries + cooling/uplink)
   and `extended` (~45 vendor-specific entries: Dell, HPE, Cisco, Arista,
   Juniper, NetApp, Pure, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo,
-  QNAP, Tripp Lite, Vertiv, Ubiquiti, Netgate). The Ubiquiti rows are the
-  switches ECT's UniFi controller reports (SC13). Rows with no rack-unit job of their own
+  QNAP, Tripp Lite, Vertiv, Ubiquiti, Netgate, Chatsworth, Cablofil,
+  Panduit). The Ubiquiti rows are the
+  switches ECT's UniFi controller reports (SC13). Raceway rows (category
+  `raceway`, layer `overhead`, N10) are priced by the foot: `cost_usd` is
+  dollars a foot, `width_in` the tray width, and `abilities` holds
+  `ladder`, `basket` or `fiber` for the look. Rows with no rack-unit job of their own
   (blanking panels, shelves, battery packs) are category `other`: they take
   space and cost but draw nothing. `cfm` belongs to cooling rows only, and
   `model` holds a real model name or nothing (F34). The default tier fills
@@ -333,6 +337,8 @@ Room state:
   uplinks: [ { id, gridCell, maxBps, cost, watts, costMo,   // N4/N7: an ISP, UPLINK_IN (24 in) square; "up"
                 kind?: 'site', name, media, demandBps } ],  // N9: a remote site, SITE_IN (8 in, SC14); k 's', n, md 'f', d
   links: [ { from, to } ],            // a rack's or site's OUT to a rack's IN or an ISP; one OUT each; "ln"
+  raceways: [ { id, cid, gridCell, o: 'h'|'v', len, widthIn, costFt } ],   // N10: overhead runs, len in east
+                                      //     ('h') or south ('v') from gridCell; $ a foot; "rw"
   coolSources: [ { id, kind: 'overhead'|'floor'|'inrow', role, gridCell, cfm, supplyTempF, cost, watts,
                    orientation?, widthIn?, depthIn? } ],   // E8/E16; E22: 'inrow' stands in the row facing
                                       //     `orientation`, widthIn x depthIn (CFG3, "sz"); "cs"
@@ -422,6 +428,15 @@ direction on the pfSense LAN link (GoldenEye's `heat.sqlite` on mirror,
 each client placed at its site by the UniFi capture, on access ports
 only), 0.1 to 23.5 Mbps. The UniFi capture lists pfSense's own MAC too
 (last on a Scripps 230D uplink port), so leave it out of any per-site count.
+Since SC17 each layout carries its plan's raceways on the Overhead layer
+(whole inches, 12 in wide): the new ladder rack as the Chatsworth
+10250-712 at $20 a foot, above the middle of each row's racks and on to
+the east wall (in the 011-only layouts with a south leg to the wall
+penetration into 009; in the Combined ones on over the lockers to the
+room's east edge, where the plan's leg through the wall is one run), and
+in the Combined layouts 009's and 007's existing wire-basket tray as
+`raceway-basket-12` at no cost. Plan tray outside a layout's room is left
+out. The ISP box's center sits on the east leg's center line.
 
 **Remote sites (N9).** A remote site is a `room.uplinks` record with
 `kind: 'site'` (`room.isSite`): another room or building on the network.

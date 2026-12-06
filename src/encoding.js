@@ -224,6 +224,18 @@
         return o;
       });
     }
+    // N10: overhead raceways as { c: catalog id, g: [x, y], l: length, o: 'v'
+    // (east-west elided), w: width (12 elided), f: dollars a foot (0 elided) }.
+    if (state.raceways && state.raceways.length) {
+      out.rw = state.raceways.map(function (r) {
+        var o = { g: [r.gridCell[0] | 0, r.gridCell[1] | 0], l: r.len | 0 };
+        if (r.cid) o.c = r.cid;
+        if (r.o === 'v') o.o = 'v';
+        if ((r.widthIn | 0) !== room.RACEWAY_DEFAULTS.widthIn) o.w = r.widthIn | 0;
+        if (+r.costFt) o.f = +r.costFt;
+        return o;
+      });
+    }
     if (state.links && state.links.length) {
       var rIdx = {}; (state.racks || []).forEach(function (r, i) { rIdx[r.id] = i; });
       var uIdx = {}; (state.uplinks || []).forEach(function (u, i) { uIdx[u.id] = i; });
@@ -468,7 +480,14 @@
         return rec;
       }) : [],
       uplinks: [],
-      links: []
+      links: [],
+      // N10: overhead raceways (fresh ids; none in older codes).
+      raceways: s.rw ? s.rw.map(function (r) {
+        return { id: room.nextId('rw'), cid: (typeof r.c === 'string') ? r.c : null,
+                 gridCell: [r.g[0] | 0, r.g[1] | 0], o: r.o === 'v' ? 'v' : 'h',
+                 len: Math.max(1, r.l | 0), widthIn: (r.w > 0) ? r.w | 0 : room.RACEWAY_DEFAULTS.widthIn,
+                 costFt: Math.max(0, +r.f || 0) };
+      }) : []
     };
     if (s.r && s.r.length) {
       for (var i = 0; i < s.r.length; i++) st.racks.push(rehydrateRack(s.r[i]));
@@ -629,6 +648,16 @@
       };
       if (wallKey(re) !== wallKey(state)) {
         console.warn('[hotrack] selfCheck walls mismatch');
+        return false;
+      }
+      // N10: the raceways come back in the same places, kinds and prices.
+      var rwKey = function (st) {
+        return (st.raceways || []).map(function (r) {
+          return (r.cid || '') + '@' + room.racewayRect(r).join(',') + '$' + (r.costFt || 0);
+        }).join(' ');
+      };
+      if (rwKey(re) !== rwKey(state)) {
+        console.warn('[hotrack] selfCheck raceways mismatch');
         return false;
       }
       // W2: outer wall types.

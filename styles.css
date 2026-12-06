@@ -1234,6 +1234,23 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-disabled {
 .hr-cool-mode .hr-door-svg  { pointer-events: none; }
 .hr-cool-mode .hr-rack-elev .hr-rack-strip { pointer-events: none; opacity: 0.55; }
 
+/* N10: overhead raceways. Shown on the Overhead layer, where they are run,
+   picked and dragged, and faded and inert under the Connections layer's
+   links. Drawn like the floor plans: a dashed outline over a light fill,
+   rungs across a ladder rack. */
+.hr-room-rw { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; display: none;
+  --hr-rw-rung: rgba(180, 101, 4, 0.55); }
+.hr-cool-mode-overhead .hr-room-rw { display: block; }
+.hr-conn-mode .hr-room-rw { display: block; opacity: 0.4; }
+.hr-rw { position: absolute; box-sizing: border-box; border: 1.5px dashed; pointer-events: auto; cursor: grab; }
+.hr-conn-mode .hr-rw { pointer-events: none; }
+.hr-rw-ladder { border-color: #b46504; background-color: rgba(255, 224, 178, 0.55); }
+.hr-rw-basket { border-color: #666666; background-color: rgba(237, 237, 237, 0.55); }
+.hr-rw-fiber  { border-color: #b08a00; background-color: rgba(255, 214, 10, 0.5); }
+.hr-rw-sel { outline: 2px solid var(--hr-accent); outline-offset: 1px; }
+.hr-rw-preview { pointer-events: none; opacity: 0.75; }
+.hr-cost-rw   { color: #b46504; font-weight: 600; }   /* N10: raceway cost */
+
 /* N1: Connections layer. Hide the heat overlays, dim the racks to a
    backdrop, and surface the #hr-room-conn overlay for uplinks + links.
    Racks stay clickable (they're link endpoints) - the room pointerdown

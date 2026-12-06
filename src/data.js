@@ -20,7 +20,7 @@
   'use strict';
 
   var CATEGORIES = [
-    'server', 'switch', 'firewall', 'nas', 'gpu', 'ups', 'pdu', 'cablemgmt', 'cooling', 'isp', 'site', 'other'
+    'server', 'switch', 'firewall', 'nas', 'gpu', 'ups', 'pdu', 'cablemgmt', 'cooling', 'raceway', 'isp', 'site', 'other'
   ];
 
   // The catalog is loaded at boot from files/catalog.csv (the single
