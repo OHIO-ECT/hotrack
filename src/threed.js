@@ -193,6 +193,23 @@
     // UI18: a cable manager in the rack tidies the run - the raceway collapses
     // to one tight lane and the PDU landings cluster, instead of fanning out.
     var tidy = devs.some(function (d) { return d.e && d.e.category === 'cablemgmt'; });
+    if (pdu.rail) {
+      // R6: a PDU on a side rail: each PSU's cable runs across the back to
+      // the rail at its own device's height.
+      var tRail = (pdu.w - wlo) / wspan, ln = 0;
+      devs.forEach(function (d) {
+        if (d.e && (d.e.category === 'cablemgmt' || d.e.category === 'pdu')) return;
+        var spec = NS.data.rearSpec(d.e);
+        var cnt = spec && spec.kind === 'psu' ? Math.min(spec.psus || 2, 4) : 1;
+        for (var c = 0; c < cnt; c++) {
+          var y = yCenter(d) + (c - (cnt - 1) / 2) * UNIT_H * 0.25;
+          var depth = 0.025 + (ln++ % 6) * 0.004;
+          var a = pt(0.25 + rearHash(d.cid + 'a' + c) * 0.5, y, depth), b = pt(tRail, y, depth);
+          pushPipe(P,N,C, a[0],a[1],a[2], b[0],b[1],b[2], r, seg, POWER_CAB);
+        }
+      });
+      return;
+    }
     var yPdu = yCenter(pdu), lane = 0, off = 0.025, raceBase = 0.06;
     devs.forEach(function (d) {
       if (d === pdu || (d.e && d.e.category === 'cablemgmt')) return;   // PDU is the hub; managers carry no power
@@ -685,6 +702,29 @@
           pushDeviceFace(P,N,C, o, band, by0, by1, ent);  // procedural face for everything else
         }
         pushDeviceRearFace(P,N,C, o, band, by0, by1, ent);  // UI13: power-side detail on the open back
+      }
+      // R6: side-rail gear stands upright in the rear corners, in the gap
+      // between the devices and the side of the frame: a 0U PDU or cable
+      // manager the height of the rack's U space. Left and right are as seen
+      // from the front. A PDU there is the hub for the rear power cables
+      // when no PDU sits in a U slot.
+      var rls = r.rails || [];
+      for (var ri = 0; ri < rls.length; ri++) {
+        var rs = rls[ri];
+        if (!rs || !rs.cid) continue;
+        var rent = NS.data.getEntry(rs.cid, st.customCatalog);
+        if (!rent) continue;
+        var zAx = (o === 'N' || o === 'S');
+        var wlo = zAx ? x0 : z0, whi = zAx ? x1 : z1;
+        var lowSide = (ri === 0) === (o === 'N' || o === 'E');      // the front's left is the low side for N and E
+        var wa = lowSide ? wlo + 0.008 : whi - 0.05, wb = wa + 0.042;
+        var rear = (o === 'N') ? z0 : (o === 'S') ? z1 : (o === 'E') ? x1 : x0;
+        var inw = (o === 'N' || o === 'W') ? 1 : -1;
+        var da = Math.min(rear + inw * 0.03, rear + inw * 0.30), db = Math.max(rear + inw * 0.03, rear + inw * 0.30);
+        var yTop = Math.min(rh - 0.03, (slots.length || 42) * UNIT_H);
+        if (zAx) pushBox(P,N,C, wa, 0.04, da, wb, yTop, db, catRgb(rent.category));
+        else     pushBox(P,N,C, da, 0.04, wa, db, yTop, wb, catRgb(rent.category));
+        if (rent.category === 'pdu' && !rackPdu) rackPdu = { rail: true, w: (wa + wb) / 2, e: rent, cid: rs.cid };
       }
       // Front bezel: metallic mounting rails framing the open (cold) face,
       // so devices sit recessed inside a rack frame like real gear. Posts at

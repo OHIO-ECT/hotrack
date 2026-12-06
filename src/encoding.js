@@ -32,6 +32,7 @@
     if (r.orientation && r.orientation !== 'N') out.o = r.orientation;
     if (r.rackUnits && r.rackUnits !== D.rackUnits) out.u = r.rackUnits;
     if (r.maxWatts != null && r.maxWatts !== D.maxWatts) out.mw = r.maxWatts;
+    if (r.capFromPdus) out.cp = 1;                          // R7: cap follows the PDUs
     if (r.label) out.label = r.label;
     if (r.description) out.dsc = r.description;
     if (r.color) out.c = r.color;
@@ -51,6 +52,14 @@
         slots.push(entry);
       }
     }
+    // R6: a side rail's device rides in the same list with u -1 (left) or -2 (right).
+    (r.rails || []).forEach(function (s, ri) {
+      if (!s || !s.cid) return;
+      var entry = { u: -1 - ri, cid: s.cid };
+      if (s.locked) entry.l = 1;
+      if (s.rent) entry.r = 1;
+      slots.push(entry);
+    });
     if (slots.length) out.s = slots;
     return out;
   }
@@ -149,13 +158,14 @@
       // rehydrate - so encode it as a positional [rackIndex, slotU] ref. Done
       // here (not in stripRack) because it needs to index every rack at once.
       var devLoc = Object.create(null);
+      var recsOf = function (rk) { return (rk.slots || []).concat(rk.rails || []); };   // R6
       state.racks.forEach(function (rk, ri) {
-        (rk.slots || []).forEach(function (sl) {
+        recsOf(rk).forEach(function (sl) {
           if (sl && sl.deviceId) devLoc[sl.deviceId] = [ri, sl.u | 0];
         });
       });
       state.racks.forEach(function (rk, ri) {
-        (rk.slots || []).forEach(function (sl) {
+        recsOf(rk).forEach(function (sl) {
           if (!sl || !sl.cid || !sl.feedUps) return;
           var ref = devLoc[sl.feedUps];
           if (!ref) return;                                  // stale feed -> dropped
@@ -348,15 +358,16 @@
     var rackUnits = r.u || D.rackUnits;
     var slots = new Array(rackUnits);
     for (var i = 0; i < rackUnits; i++) slots[i] = null;
+    var rails = [null, null];                  // R6: u -1 is the left rail, -2 the right
     if (r.s) {
       for (var k = 0; k < r.s.length; k++) {
         var s = r.s[k];
-        if (s && s.cid != null && s.u >= 0 && s.u < rackUnits) {
+        if (s && s.cid != null && ((s.u >= 0 && s.u < rackUnits) || s.u === -1 || s.u === -2)) {
           var rec = { u: s.u, deviceId: room.nextId('d'), cid: s.cid };
           if (s.l) rec.locked = true;
           if (s.r) rec.rent = true;            // E12: leased
           if (s.fu && s.fu.length === 2) rec._feedRef = [s.fu[0] | 0, s.fu[1] | 0];  // E18: resolved post-build
-          slots[s.u] = rec;
+          if (s.u < 0) rails[-s.u - 1] = rec; else slots[s.u] = rec;
         }
       }
     }
@@ -377,13 +388,15 @@
       orientation: r.o || 'N',
       rackUnits: rackUnits,
       maxWatts: (r.mw != null) ? r.mw : D.maxWatts,
+      capFromPdus: !!r.cp,                      // R7
       // E12: rack-frame pricing (catalog default when elided).
       cost: (r.cost != null) ? r.cost : D.rackCost,
       rentUsdMo: (r.rmo != null) ? r.rmo : D.rackRentUsdMo,
       rent: !!r.rent,
       portIn:  (r.pi && r.pi.length === 2) ? [+r.pi[0], +r.pi[1]] : null,
       portOut: (r.po && r.po.length === 2) ? [+r.po[0], +r.po[1]] : null,
-      slots: slots
+      slots: slots,
+      rails: rails
     };
   }
 
@@ -463,12 +476,13 @@
     // E18: resolve each PDU's positional power-feed ref to the (fresh) UPS
     // deviceId now sitting at [rackIndex, slotU]. Done after every rack exists.
     for (var ri = 0; ri < st.racks.length; ri++) {
-      var rslots = st.racks[ri].slots || [];
+      var rslots = (st.racks[ri].slots || []).concat(st.racks[ri].rails || []);   // R6
       for (var su = 0; su < rslots.length; su++) {
         var rec2 = rslots[su];
         if (!rec2 || !rec2._feedRef) continue;
         var tr = st.racks[rec2._feedRef[0]];
-        var tgt = tr && tr.slots[rec2._feedRef[1]];
+        var fi = rec2._feedRef[1];
+        var tgt = tr && (fi < 0 ? (tr.rails || [])[-fi - 1] : tr.slots[fi]);
         if (tgt && tgt.deviceId) rec2.feedUps = tgt.deviceId;
         delete rec2._feedRef;
       }

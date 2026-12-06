@@ -98,7 +98,7 @@
       var keep = deps.room.findRack(newState, prevSel.rackId);
       if (keep) {
         if (prevSel.kind === 'device') {
-          var sl = keep.slots[prevSel.uStart];
+          var sl = deps.room.slotAt(keep, prevSel.uStart);   // R6: or a side rail
           if (sl && sl.cid) {
             ui.selection = { kind: 'device', rackId: keep.id, uStart: prevSel.uStart };
           } else {
@@ -255,7 +255,7 @@
             '<button type="button" class="hr-addcustom-badge" data-act="add-custom" ' +
                     'title="Add a custom device to the catalog">Add</button>' +
             '<button type="button" class="hr-extcat-badge" data-act="toggle-extended-cat" ' +
-                    'title="Show vendor-specific catalog (Dell, HPE, Cisco, NVIDIA, APC, …)" ' +
+                    'title="Show the vendor catalog (Dell, HPE, Cisco, NVIDIA, APC and more)" ' +
                     'aria-pressed="false">Extended</button>' +
           '</div>' +
           '<div class="hr-palette-filter">' +
@@ -309,8 +309,13 @@
         '<div id="hr-toasts" class="hr-toasts" aria-live="polite"></div>' +
       '</section>' +
       '<div id="hr-divider-h" class="hr-divider hr-divider-h" role="separator" aria-orientation="horizontal" title="Drag to resize"></div>' +
+      // UI34: #hr-bot is display: contents, so its panes sit in #hr-app's
+      // grid: the Detail pane (the rack elevation and the edit forms) right
+      // of the room, and the details pane across the whole bottom. Each
+      // folds away with a Preen-style arrow (data-fold).
       '<section id="hr-bot" class="hr-pane-row">' +
-        '<div id="hr-rack" class="hr-pane hr-pane-rack" aria-label="Rack elevation">' +
+        '<div id="hr-divider-v" class="hr-divider hr-divider-v" role="separator" aria-orientation="vertical" title="Drag to resize"></div>' +
+        '<div id="hr-rack" class="hr-pane hr-pane-rack" aria-label="Detail">' +
           '<div class="hr-toolbar">' +
             '<span id="hr-rack-label" class="hr-rack-label">No rack selected</span>' +
             '<span class="hr-spacer"></span>' +
@@ -318,11 +323,14 @@
             '<button data-act="rack-back">Back</button>' +
             '<button data-act="rack-zoom-fit" title="Fit rack width to pane">Fit</button>' +
             '<span id="hr-rack-readout" class="hr-readout"></span>' +
+            '<button type="button" class="hr-pane-toggle" data-fold="detail" title="Hide the Detail pane" aria-label="Hide the Detail pane" aria-expanded="true">&#9656;</button>' +
           '</div>' +
           '<div id="hr-rack-elev" class="hr-rack-elev"></div>' +
         '</div>' +
-        '<div id="hr-divider-v" class="hr-divider hr-divider-v" role="separator" aria-orientation="vertical" title="Drag to resize"></div>' +
-        '<div id="hr-details" class="hr-pane hr-pane-details" aria-label="Selection details"></div>' +
+        '<div id="hr-bottom" class="hr-pane hr-pane-bottom">' +
+          '<button type="button" class="hr-pane-toggle" data-fold="bottom" title="Hide the bottom pane" aria-label="Hide the bottom pane" aria-expanded="true">&#9662;</button>' +
+          '<div id="hr-details" class="hr-pane-details" aria-label="Selection details"></div>' +
+        '</div>' +
       '</section>';
   }
 
@@ -344,6 +352,7 @@
     if (extBtn && NS.menu && NS.menu.extendedEnabled && NS.menu.extendedEnabled()) {
       extBtn.classList.add('on');
       extBtn.setAttribute('aria-pressed', 'true');
+      if (NS.menu.extendedTitle) extBtn.title = NS.menu.extendedTitle(true);   // UI33
     }
     els.top           = $('hr-top');
     els.heat          = $('hr-heat');
@@ -434,7 +443,7 @@
       if (ui.armed === 'draw-walls') { startWallDraw(ev); return; }
       if (ui.armed === 'add-doors')  { toggleDoorAt(ev); return; }
       // E24: the Airflow layer only shows the air; a click does nothing.
-      if (ui.armed === 'airflow') { select({ kind: 'none' }); return; }
+      if (ui.armed === 'airflow') { startFloorPan(ev, function () { select({ kind: 'none' }); }); return; }   // UI35
       var layer = currentLayer();
       // N7: the ISP demarc box is visible + draggable on every non-conn
       // layer. Left-click selects (Gbps + monthly cost edit in the right
@@ -515,7 +524,7 @@
             renderRack();
             mutated();
           } else {
-            toast(rackFitMessage(res.reason));
+            toast(rackFitMessage(res.reason, res));
           }
         }
       } else if (ui.armed === 'add-diffuser' || ui.armed === 'add-floor') {
@@ -527,9 +536,12 @@
         } else if (!cv || cv.category !== 'cooling') {
           // No default drop: the user must arm a specific cooling item from the
           // Equipment palette first (user request 2026-06-03). A bare click just
-          // clears the selection and points them at the palette.
-          select({ kind: 'none' });
-          toast('Pick a cooling item from the Equipment palette, then click a tile to place it.');
+          // clears the selection and points them at the palette; UI35: a drag
+          // pans the room instead.
+          startFloorPan(ev, function () {
+            select({ kind: 'none' });
+            toast('Pick a cooling item from the Equipment palette, then click a tile to place it.');
+          });
         } else {
           var copts = { cfm: cv.cfm, supplyTempF: cv.supplyTempF, cost: cv.cost, watts: cv.watts,
                         role: (cv.role === 'return') ? 'return' : 'supply' };
@@ -548,10 +560,13 @@
           }
         }
       } else {
-        // Rack layer: left-drag on empty floor rubber-band-selects racks; a
-        // bare click (no drag) clears. Other layers just clear on click.
-        if (layer === 'rack') startMarquee(ev);
-        else select({ kind: 'none' });
+        // Rack layer (UI35): a left drag on empty floor pans the room and
+        // Shift+drag rubber-band-selects racks (Ctrl+Shift adds to the
+        // selection); a bare click (no drag) clears. Other layers just clear.
+        if (layer === 'rack') {
+          if (ev.shiftKey) startMarquee(ev);
+          else startFloorPan(ev, function () { select({ kind: 'none' }); });
+        } else select({ kind: 'none' });
       }
     });
 
@@ -636,6 +651,7 @@
         // empty slot drops the whole queue starting at this U.
         if (ui.paletteQueue.length) {
           ev.preventDefault();
+          if (deps.room.isRailU(+slot.dataset.u)) { toast('Drag one 0U device onto a side rail.'); return; }   // R6
           dropPaletteQueueAt(slot.dataset.rackId, +slot.dataset.u);
           return;
         }
@@ -704,6 +720,8 @@
       // U1: read-only viewer - rotate/delete keys are inert (Escape still works).
       if (ui.viewOnly && (ev.key === 'r' || ev.key === 'R' || ev.key === 'Delete' || ev.key === 'Backspace')) return;
       if (ev.key === 'r' || ev.key === 'R') { rotateSelectedRack(); return; }
+      // The room's Fit button promises "(0)" in its tooltip.
+      if (ev.key === '0' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { setZoom(1); ev.preventDefault(); return; }
       if (ev.key === 'Delete' || ev.key === 'Backspace') {
         // N1: in the Connections layer, Delete removes the selected link.
         if (ui.armed === 'connections' && ui.selection.kind === 'link') {
@@ -796,17 +814,58 @@
       }
     }, { passive: false });
 
-    // Resizable dividers (horizontal split between top/bottom, vertical
-    // split between rack/details). CSS reads --hr-split-v and --hr-split-h
-    // from #hr-app and #hr-bot respectively.
+    // Resizable dividers: the horizontal one sets the top row's height
+    // (--hr-split-v), the vertical one the Detail pane's width (--hr-detail-w,
+    // UI34), both on #hr-app.
     wireDivider(els.dividerH, 'v');
     wireDivider(els.dividerV, 'h');
+    wireFolds();                                  // UI34
 
     initPalettePrefs();
     wirePalettePin();
     wirePaletteResize();
     wirePaletteFilter();
   }
+
+  // ── UI34: fold the Detail and bottom panes ──────────────────────────
+  // Preen's arrows: a small square button at the pane's top right, a right
+  // arrow on the Detail pane (folding it to a strip at the right edge,
+  // mirrored while folded) and a down arrow on the bottom pane (folding it
+  // to a bar, turned over while folded). Sticky, like every pref.
+  var FOLD_KEYS = { detail: 'hotrack.detailFolded', bottom: 'hotrack.bottomFolded' };
+  var FOLD_NAMES = { detail: 'the Detail pane', bottom: 'the bottom pane' };
+  function paneFolded(which) { return !!(els.app && els.app.classList.contains('hr-' + which + '-folded')); }
+  function setFold(which, on, persist, quiet) {
+    if (!els.app || !FOLD_KEYS[which]) return;
+    els.app.classList.toggle('hr-' + which + '-folded', !!on);
+    var btn = els.app.querySelector('[data-fold="' + which + '"]');
+    if (btn) {
+      btn.title = (on ? 'Show ' : 'Hide ') + FOLD_NAMES[which];
+      btn.setAttribute('aria-label', btn.title);
+      btn.setAttribute('aria-expanded', on ? 'false' : 'true');
+    }
+    if (persist !== false) {
+      try { localStorage.setItem(FOLD_KEYS[which], on ? '1' : '0'); } catch (e) {}
+    }
+    if (!quiet) { renderRoom(); renderRack(); }
+  }
+  function wireFolds() {
+    els.app.querySelectorAll('[data-fold]').forEach(function (b) {
+      b.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setFold(b.dataset.fold, !paneFolded(b.dataset.fold), true);
+      });
+      b.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    });
+    Object.keys(FOLD_KEYS).forEach(function (w) {
+      var on = false;
+      try { on = localStorage.getItem(FOLD_KEYS[w]) === '1'; } catch (e) {}
+      if (on) setFold(w, true, false, true);
+    });
+  }
+  // Clear All Local Data: both panes open again.
+  function resetPanes() { setFold('detail', false, false); setFold('bottom', false, false); }
 
   // ── palette: pin open + resize width (UI8, UI9) ───────────────────────
 
@@ -842,6 +901,7 @@
 
   function setPalettePinned(on, persist) {
     els.palette.classList.toggle('hr-palette-pinned', !!on);
+    if (els.app) els.app.classList.toggle('hr-pal-pinned', !!on);   // UI34: the panes start right of it
     if (els.palettePin) {
       els.palettePin.classList.toggle('on', !!on);
       els.palettePin.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -853,7 +913,8 @@
 
   function setPaletteWidth(w, persist) {
     w = Math.max(PAL_MIN_W, Math.min(PAL_MAX_W, w | 0));
-    els.palette.style.setProperty('--hr-palette-w', w + 'px');
+    // UI34: on #hr-app, so the pinned palette's gutter reads it too.
+    (els.app || els.palette).style.setProperty('--hr-palette-w', w + 'px');
     if (persist !== false) {
       try { localStorage.setItem(PAL_WIDTH_KEY, String(w)); } catch (e) {}
     }
@@ -866,6 +927,7 @@
       ev.stopPropagation();
       var on = !els.palette.classList.contains('hr-palette-pinned');
       setPalettePinned(on, true);
+      renderRoom(); renderRack();                 // UI34: the panes move over
     });
 
     // "Add" opens the Add Custom Device modal (handled by the menu dispatch). The
@@ -970,6 +1032,43 @@
     }
     els.paletteResize.addEventListener('pointerup', release);
     els.paletteResize.addEventListener('pointercancel', release);
+  }
+
+  // UI35: a left drag that starts on open floor pans the room view, the
+  // hand closing while it moves (the open hand shows over pannable floor,
+  // .hr-room-pannable). Past the 4px click threshold it scrolls the pane by
+  // the pointer's travel; a release short of it is a click, and runs
+  // `onClick` (clear the selection, and so on).
+  function startFloorPan(ev, onClick) {
+    var view = els.roomView;
+    var st = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY,
+               sl: view.scrollLeft, stp: view.scrollTop, moved: false };
+    ev.preventDefault();                          // no text selection while dragging
+    function move(e) {
+      if (e.pointerId !== st.id) return;
+      if (!st.moved && Math.abs(e.clientX - st.sx) <= 4 && Math.abs(e.clientY - st.sy) <= 4) return;
+      if (!st.moved) { st.moved = true; view.classList.add('hr-room-panning'); }
+      view.scrollLeft = st.sl - (e.clientX - st.sx);
+      view.scrollTop  = st.stp - (e.clientY - st.sy);
+    }
+    function up(e) {
+      if (e.pointerId !== st.id) return;
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      view.classList.remove('hr-room-panning');
+      if (!st.moved && e.type === 'pointerup' && onClick) onClick();
+    }
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  }
+  // Whether a left drag on open floor pans (UI35): on the Racks, cooling and
+  // Airflow layers when no tool or stamp is armed.
+  function floorPannable() {
+    if (ui.placeEntry) return false;
+    return ui.armed == null || ui.armed === 'airflow' ||
+           ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
   }
 
   // Right-click (button 2) or middle-click (button 1) and drag inside the
@@ -1157,7 +1256,7 @@
         var ac = (cell.cx != null && pointToStander(cell.cx, cell.cy, 'N', deps.room.modelSize(null, state))) || cell;
         var res = deps.room.addRack(state, [ac.x, ac.y], 'N');
         if (res.ok) { select({ kind: 'rack', rackId: res.rack.id }); renderRoom(); renderRack(); mutated(); }
-        else toast(rackFitMessage(res.reason));
+        else toast(rackFitMessage(res.reason, res));
       } else if (b.dataset.ctx === 'paste-here' && rackClipboard) {
         // pasteRackAt calls mutated() (F11)
         pasteRackAt((cell.cx != null && pointToStander(cell.cx, cell.cy, pasteOrientation(), pasteSize())) || cell);
@@ -1282,7 +1381,7 @@
     // Check the whole footprint before pasting (the back tile too), so a
     // paste can't overlap a rack, cross a wall or land on a blocked tile.
     var fit = pasteFits(cell.x, cell.y);
-    if (!fit.ok) { toast(rackFitMessage(fit.reason)); return; }
+    if (!fit.ok) { toast(rackFitMessage(fit.reason, fit)); return; }
     // R5 + F28: the copy keeps the frame model, its price and lease, the
     // buy/lease choice, color and description (the label re-numbers).
     var newRack = deps.room.createRack({
@@ -1292,6 +1391,7 @@
       customCatalog: state.customCatalog,
       rackUnits: src.rackUnits,
       maxWatts: src.maxWatts,
+      capFromPdus: !!src.capFromPdus,   // R7
       cost: src.cost,
       rentUsdMo: src.rentUsdMo,
       rent: src.rent,
@@ -1309,6 +1409,13 @@
         newRack.slots[i] = rec;
       }
     }
+    (src.rails || []).forEach(function (s, ri) {       // R6: and its side rails
+      if (!s || !s.cid) return;
+      var rec = { u: s.u, deviceId: deps.room.nextId('d'), cid: s.cid };
+      if (s.locked) rec.locked = true;
+      if (s.rent) rec.rent = true;
+      newRack.rails[ri] = rec;
+    });
     state.racks.push(newRack);
     select({ kind: 'rack', rackId: newRack.id });
     renderRoom(); renderRack(); renderDetails();
@@ -1327,7 +1434,7 @@
     closeRackContextMenu();
     var r = deps.room.findRack(state, rackId);
     if (!r) return;
-    var sl = r.slots[uStart];
+    var sl = deps.room.slotAt(r, uStart);
     if (!sl || !sl.cid) return;
     var locked = !!sl.locked;
     var menu = document.createElement('div');
@@ -1388,7 +1495,7 @@
 
   function handleDeviceCtx(action, rackId, uStart) {
     var r = deps.room.findRack(state, rackId);
-    var sl = r && r.slots[uStart];
+    var sl = r && deps.room.slotAt(r, uStart);
     if (!r || !sl || !sl.cid) return;
     if (action === 'edit-dev-props') {
       showEditPropertiesModal(rackId, uStart);
@@ -1443,6 +1550,8 @@
       renderRack(); renderDetails(); mutated();
     } else if (res.reason === 'overlap') {
       toast('Not enough room here.');
+    } else if (railRefusal(res.reason)) {
+      toast(railRefusal(res.reason));                                  // R6
     }
   }
 
@@ -1467,7 +1576,7 @@
   function showEditPropertiesModal(rackId, uStart) {
     if (!NS.menu || !NS.menu.showModal) return;
     var r = deps.room.findRack(state, rackId);
-    var sl = r ? r.slots[uStart] : null;
+    var sl = r ? deps.room.slotAt(r, uStart) : null;
     if (!sl || !sl.cid) return;
     if (sl.locked) { toast('Device is locked - unlock first.'); return; }
     var entry = deps.data.getEntry(sl.cid, state.customCatalog);
@@ -1514,11 +1623,14 @@
     }).join('');
     return [
       '<h2>Edit Properties</h2>',
-      '<p class="hr-muted">Rack ' + esc(rackLabel) + ' &middot; U' + (uStart + 1) + '</p>',
+      '<p class="hr-muted">' + esc(rackTitle(rackLabel)) + ' &middot; ' +
+        (deps.room.isRailU(uStart) ? railName(uStart) : 'U' + (uStart + 1)) + '</p>',
       '<p class="hr-muted">' + srcNote + '</p>',
       '<label class="hr-field"><b>Name</b>     <input id="hr-ep-name"  value="' + esc(e.name || '') + '"></label>',
       '<label class="hr-field"><b>Category</b> <select id="hr-ep-cat">' + catOpts + '</select></label>',
-      '<label class="hr-field"><b>U size</b>   <input type="number" min="1" max="20" id="hr-ep-u" value="' + (e.u || 1) + '"></label>',
+      // A 0U device keeps 0 (it used to save as 1U); one on a side rail (R6) can't change.
+      '<label class="hr-field"><b>U size</b>   <input type="number" min="0" max="20" id="hr-ep-u" value="' + (e.u != null ? e.u : 1) + '"' +
+        (deps.room.isRailU(uStart) ? ' disabled title="A device on a side rail stays 0U"' : '') + '></label>',
       '<label class="hr-field"><b>Cost ($)</b> <input type="number" min="0" id="hr-ep-cost"  value="' + (e.cost  || 0) + '"></label>',
       '<label class="hr-field"><b>Watts</b>    <input type="number" min="0" id="hr-ep-watts" value="' + (e.watts || 0) + '"></label>',
       '<label class="hr-field"><b>Uplink Gbps</b>   <input type="number" min="0" step="0.1" id="hr-ep-up"   value="' + bwUp   + '"></label>',
@@ -1551,7 +1663,7 @@
     var patch = {
       name:        nameVal,                              // empty falls through to the existing name (required field)
       category:    f('hr-ep-cat'),
-      u:           Math.max(1, parseInt(f('hr-ep-u'), 10) || 1),
+      u:           Math.max(0, parseInt(f('hr-ep-u'), 10) || 0),
       cost:        Math.max(0, +f('hr-ep-cost')  || 0),
       watts:       Math.max(0, +f('hr-ep-watts') || 0),
       bwUpBps:     Math.max(0, +f('hr-ep-up')    || 0) * 1e9,
@@ -1604,7 +1716,7 @@
     }
     if (ui.selection.kind === 'device') {
       var rk = selectedRack();
-      var sl = rk && rk.slots[ui.selection.uStart];
+      var sl = rk && deps.room.slotAt(rk, ui.selection.uStart);
       if (!sl || !sl.cid) return false;
       deviceClipboard = { cid: sl.cid, locked: !!sl.locked };
       lastClipboardKind = 'device';
@@ -1838,10 +1950,12 @@
   // every left-click on the room until Esc or its button puts it down.
   function isFloorTool(a) { return a === 'block-tiles' || a === 'draw-walls' || a === 'add-doors'; }
 
-  // Why a rack can't go where it was dropped.
-  function rackFitMessage(reason) {
+  // Why a rack can't go where it was dropped. UX2: `res` is the refusal,
+  // whose `blocked` flag tells blocked floor from past the room's edge.
+  function rackFitMessage(reason, res) {
     if (reason === 'occupied') return 'A rack already sits here.';
     if (reason === 'wall')     return "A rack can't straddle a wall.";
+    if (res && res.blocked)    return "A rack can't stand on blocked floor.";
     return 'Out of bounds.';
   }
 
@@ -2140,11 +2254,12 @@
         pct = Math.max(15, Math.min(85, pct));
         els.app.style.setProperty('--hr-split-v', pct.toFixed(2) + '%');
       } else {
-        // horizontal split: drag changes the width of the rack pane
-        var rect2 = els.botRow.getBoundingClientRect();
-        var pct2 = ((ev.clientX - rect2.left) / rect2.width) * 100;
-        pct2 = Math.max(15, Math.min(85, pct2));
-        els.botRow.style.setProperty('--hr-split-h', pct2.toFixed(2) + '%');
+        // UI34: the vertical divider sets the Detail pane's width, from the
+        // pointer to the app's right edge.
+        var rect2 = els.app.getBoundingClientRect();
+        var pct2 = ((rect2.right - 4 - ev.clientX - 3) / rect2.width) * 100;
+        pct2 = Math.max(15, Math.min(70, pct2));
+        els.app.style.setProperty('--hr-detail-w', pct2.toFixed(2) + '%');
       }
       renderRoom();
       renderRack();
@@ -2253,12 +2368,13 @@
       { orientation: 'N', cfm: e.cfm, supplyTempF: e.supplyTempF, cost: e.cost, watts: e.watts,
         widthIn: sz.w, depthIn: sz.d });
     if (res.ok) { select({ kind: 'coolSource', csId: res.source.id }); mutated(); }
-    else toast(inrowFitMessage(res.reason));
+    else toast(inrowFitMessage(res.reason, res));
     return res.ok;
   }
-  function inrowFitMessage(reason) {
+  function inrowFitMessage(reason, res) {
     if (reason === 'occupied') return 'A rack or cooler already sits here.';
     if (reason === 'wall')     return "A cooler can't straddle a wall.";
+    if (res && res.blocked)    return "A cooler can't stand on blocked floor.";   // UX2
     return 'Out of bounds.';
   }
   // "C1", "C2", ... in the order the in-row coolers were placed.
@@ -3033,6 +3149,8 @@
     if (s.supplyCfm > 0) rows.push(['Supplies', cfm(s.supplyCfm)]);
     if (s.returnCfm > 0) rows.push(['Returns', cfm(s.returnCfm)]);
     if (s.plantCfm > 0) rows.push(['Base cooling', 'about ' + cfm(s.plantCfm) + ', mixed in evenly']);
+    var bpa = deps.engine.bypassAir(state, state), bpPct = Math.round(bpa.frac * 100);   // E23
+    if (bpa.bypassCfm >= 1) rows.push(['Bypass', cfm(bpa.bypassCfm) + ', ' + bpPct + '% of the placed supply']);
     if (rows.length) {
       html += '<span class="hr-air-stats">' + rows.map(function (r) {
         return '<span class="hr-air-row"><b>' + esc(r[0]) + '</b> ' + esc(r[1]) + '</span>';
@@ -3040,8 +3158,12 @@
     }
     var placed = s.coolerCfm + s.supplyCfm, say;
     if (!(s.rackCfm > 0)) say = 'No rack moves any air yet: a rack with no equipment makes no heat and draws none.';
-    else if (placed >= s.rackCfm) say = 'The cooling sends out more air than the racks draw, so the extra goes past them (bypass air).';
-    else if (placed > 0) say = 'The racks draw more air than the cooling sends out, so some of their warm exhaust curls back around to their fronts.';
+    else if (placed >= s.rackCfm) say = 'The cooling sends out more air than the racks draw, so the extra goes past them (bypass air)' +
+      (bpPct > 0 ? ': about ' + bpPct + '% of it.' : '.');
+    else if (placed > 0) {
+      say = 'The racks draw more air than the cooling sends out, so some of their warm exhaust curls back around to their fronts.';
+      if (bpPct >= 10) say += ' Even so, about ' + bpPct + '% of the cooling\'s air goes past racks that draw less than it sends (bypass air).';
+    }
     else say = 'No cooling unit stands on this floor, so the racks breathe the room’s mixed air, some of it their own exhaust.';
     if (s.plantCfm > 0) say += ' The base cooling (Data Center Floor) has no place on the floor, so Hotrack mixes its air in everywhere.';
     return html + '<span class="hr-air-say">' + esc(say) + '</span>';
@@ -3174,6 +3296,7 @@
     // (CFG3: its own width and depth), with the cold strip on its front and
     // the hot strip on its back.
     var ics = state.coolSources || [];
+    var ibp = ics.some(function (q) { return q.kind === 'inrow'; }) ? deps.engine.bypassAir(state, state) : null;   // E23
     for (var ii = 0; ii < ics.length; ii++) {
       var ic = ics[ii];
       if (ic.kind !== 'inrow') continue;
@@ -3182,9 +3305,12 @@
       var itip = 'In-row cooler ' + ilab + ' · ' + ic.cfm + ' CFM @ ' + ic.supplyTempF + '°F · ' +
                  Math.round(deps.engine.coolSourceBtu(ic)).toLocaleString() + ' BTU/hr · $' +
                  (ic.cost || 0).toLocaleString() + ' · ' + (ic.watts || 0) + ' W';
-      html += '<div class="hr-inrow' + (isel ? ' hr-rack-sel' : '') + '" data-cool-id="' + esc(ic.id) + '"' +
+      var ifr = ibp ? (ibp.bySource[ic.id] || 0) : 0, iOn = !!(ibp && ibp.flagged[ic.id]);
+      if (ifr > 0) itip += ' · ' + Math.round(ifr * 100) + '% of the air here bypasses the racks';
+      html += '<div class="hr-inrow' + (isel ? ' hr-rack-sel' : '') + (iOn ? ' hr-cool-bypass' : '') + '" data-cool-id="' + esc(ic.id) + '"' +
               ' title="' + esc(itip) + '"' +
-              ' style="left:' + ipr.x + 'px;top:' + ipr.y + 'px;width:' + ipr.w + 'px;height:' + ipr.h + 'px">' +
+              ' style="left:' + ipr.x + 'px;top:' + ipr.y + 'px;width:' + ipr.w + 'px;height:' + ipr.h + 'px' +
+                (iOn ? ';--byp:' + ifr.toFixed(2) : '') + '">' +
                 '<span class="hr-rack-label-overlay">' + esc(ilab) + '</span>' +
                 '<span class="hr-cold hr-cold-' + oppositeOf(ic.orientation) + '"></span>' +
                 '<span class="hr-hot hr-hot-' + ic.orientation + '"></span>' +
@@ -3231,6 +3357,7 @@
     var inset = 1;
     var size = Math.max(4, gm().COOL_IN * px - inset * 2);   // CFG3: a 24 in square
     var hasInrow = false;
+    var bpa = deps.engine.bypassAir(state, state);            // E23
     for (var i = 0; i < state.coolSources.length; i++) {
       var c = state.coolSources[i];
       if (c.kind === 'inrow') { hasInrow = true; continue; }   // E22: drawn with the racks
@@ -3250,6 +3377,7 @@
                 ' · ' + c.cfm + ' CFM @ ' + c.supplyTempF + '°F · ' +
                 Math.round(deps.engine.coolSourceBtu(c)) + ' BTU/hr · $' +
                 (c.cost || 0).toLocaleString() + ' · ' + (c.watts || 0) + ' W';
+        if (bpa.bySource[c.id] > 0) label += ' · ' + Math.round(bpa.bySource[c.id] * 100) + '% of the air here bypasses the racks';
       }
       // Floor sources render as 2×2 ft squares (one full tile); overhead as
       // round 2 ft Ø circles. Returns get louver lines (air pulled in) over
@@ -3266,10 +3394,12 @@
       var cls = isReturn ? ('hr-cool hr-cool-return-' + c.kind)
                          : ('hr-cool hr-cool-' + c.kind);
       var csSel = (ui.selection.kind === 'coolSource' && ui.selection.csId === c.id) ? ' hr-cool-sel' : '';
-      var svg = '<svg class="' + cls + csSel + '" ' +
+      var bpOn = !isReturn && bpa.flagged[c.id];               // E23: tinted on the cooling layers
+      var svg = '<svg class="' + cls + csSel + (bpOn ? ' hr-cool-bypass' : '') + '" ' +
                 'data-cool-id="' + esc(c.id) + '" ' +
                 'role="button" tabindex="0" title="' + esc(label) + '" ' +
-                'style="left:' + x + 'px;top:' + y + 'px;width:' + size + 'px;height:' + size + 'px" ' +
+                'style="left:' + x + 'px;top:' + y + 'px;width:' + size + 'px;height:' + size + 'px' +
+                  (bpOn ? ';--byp:' + bpa.bySource[c.id].toFixed(2) : '') + '" ' +
                 'viewBox="0 0 ' + size + ' ' + size + '">' +
                   shape +
                 '</svg>';
@@ -3890,7 +4020,15 @@
         ' W + cooling ' + Math.round(pueInfo.coolingW) + ' W (chiller ' +
         Math.round(pueInfo.chillerW) + ' W at COP ' + pueInfo.cop + ' + fans ' +
         Math.round(pueInfo.fanW) + ' W). Over-cooling raises PUE just like under-cooling.';
+      var bpPue = deps.engine.bypassAir(state, state);
+      if (bpPue.fanW >= 1) pueTip += ' Bypass air takes ' + Math.round(bpPue.fanW) + ' W of the fans.';
       line2.push('<span class="' + pueCls + '" title="' + pueTip + '">PUE ' + pv.toFixed(2) + '</span>');
+    }
+    // E23: bypass air, the placed cooling's air that goes past the racks.
+    var bpTok = kpisOn ? deps.engine.bypassAir(state, state) : null;
+    if (bpTok && bpTok.supplyCfm > 0 && bpTok.bypassCfm >= 1) {
+      line2.push('<span class="hr-bypass-token' + (bpTok.frac >= deps.engine.BYPASS_WARN ? ' hr-bypass-bad' : '') +
+        '" title="' + esc(bypassTip(bpTok)) + '">Bypass ' + Math.round(bpTok.frac * 100) + '%</span>');
     }
     var classes = '';
     if (s.powerHeadroom < 0 || s.coolingHeadroom < 0) classes = ' hr-readout-bad';
@@ -4098,6 +4236,7 @@
     els.roomArmed.textContent = msg;
     els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack' || isFloorTool(ui.armed) ||
                                                    ui.connTool === 'uplink');
+    els.roomView.classList.toggle('hr-room-pannable', floorPannable());   // UI35
     // Header Layers badge: 5-state cycle, "Layer - <mode>". The default
     // (and the transient + Rack arm) is the Racks layer.
     var coolOn = ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
@@ -4306,8 +4445,9 @@
     var paneH = Math.max(120, els.rackElev.clientHeight - 16);
     var paneW = Math.max(120, els.rackElev.clientWidth  - 22);
     var fitRowH = Math.max(MIN_ROW_PX, Math.floor(paneH / n));
-    var baseW   = Math.min(520, paneW);                       // natural strip width
     var z = ui.rackZoom;
+    var railW = Math.max(16, Math.min(60, Math.round(22 * z)));   // R6: a side rail's width
+    var baseW   = Math.min(520, paneW - 2 * (railW + 4));          // natural strip width
     var rowH   = Math.round(fitRowH * z);
     var stripW = Math.round(baseW   * z);
     if (rowH < MIN_ROW_PX) rowH = MIN_ROW_PX;
@@ -4354,7 +4494,70 @@
     html += '</div>';
     html += rackCableOverlay(r, n, rowH, stripW, reverse);   // UI14
     html += '</div>';
-    els.rackElev.innerHTML = html;
+    // R6: the two side rails flank the strip, left and right as seen from
+    // the front; the Back view is mirrored, so they swap sides there.
+    var railH = n * rowH + 2;                                // the strip's rows and border
+    var ends = reverse ? [deps.room.RAIL_R, deps.room.RAIL_L] : [deps.room.RAIL_L, deps.room.RAIL_R];
+    els.rackElev.innerHTML = '<div class="hr-rack-row">' + railHtml(r, ends[0], railW, railH) + html +
+                             railHtml(r, ends[1], railW, railH) + '</div>';
+  }
+
+  // R6: one side rail beside the rack strip, with its 0U device (a .hr-dev,
+  // so it selects, drags and right-clicks like one) or an empty drop target
+  // (a .hr-slot whose data-u is the rail's RAIL_L / RAIL_R).
+  function railName(u) { return u === deps.room.RAIL_L ? 'Left rail' : 'Right rail'; }
+
+  // E23: what the bypass figures mean, for the floor pair and the readout.
+  function bypassTip(b) {
+    var thru = Math.max(0, b.supplyCfm - b.bypassCfm);
+    return 'Bypass air: the placed cooling sends ' + Math.round(b.supplyCfm).toLocaleString() + ' CFM, ' +
+      Math.round(thru).toLocaleString() + ' CFM goes through the racks it feeds, and ' +
+      Math.round(b.bypassCfm).toLocaleString() + ' CFM goes past them back to the cooling without carrying their heat' +
+      (b.fanW >= 1 ? ', on about ' + Math.round(b.fanW).toLocaleString() + ' W of fan power' : '') +
+      '. Racks draw about 1 CFM for each 21.6 BTU/hr they make; more supply than that in front of them is bypass.';
+  }
+
+  // R7: the line under a rack's Max W: what its PDUs carry, and which cap
+  // is in force.
+  function pduCapNote(s, capPdu) {
+    var p = s.pdu || { watts: 0, count: 0, list: [], unrated: 0 };
+    var t;
+    if (!p.count) {
+      t = p.unrated ? 'Its PDU names and plugs give no amp or volt rating' : 'No PDU in this rack yet';
+      t += capPdu ? ', so the typed Max W applies.' : '.';
+    } else {
+      var w = p.watts.toLocaleString() + ' W';
+      if (p.count === 1) {
+        var one = p.list[0];
+        t = 'Its PDU carries ' + w + ': 80% of ' + one.amps + ' A at ' + one.volts + ' V' + (one.phase3 ? ' three-phase' : '') + '.';
+      } else {
+        t = 'Its ' + p.count + ' PDUs carry ' + w + ' together: 80% of each one\'s amps times volts.';
+      }
+      if (p.unrated) t += ' ' + p.unrated + ' more ' + (p.unrated === 1 ? 'has' : 'have') + ' no rating in name or plug.';
+      if (!capPdu) t += ' Choose From PDUs to cap the rack there.';
+    }
+    return t;
+  }
+  function railHtml(r, u, w, h) {
+    var dim = 'width:' + w + 'px;height:' + h + 'px';
+    var sl = deps.room.slotAt(r, u);
+    var e = (sl && sl.cid) ? deps.data.getEntry(sl.cid, state.customCatalog) : null;
+    if (e) {
+      var sel = (ui.selection.kind === 'device' && ui.selection.rackId === r.id && ui.selection.uStart === u) ? ' hr-dev-sel' : '';
+      return '<div class="hr-dev hr-rail hr-rail-dev' + (sl.locked ? ' hr-dev-locked' : '') + sel + '" data-rack-id="' + r.id +
+             '" data-u-start="' + u + '" data-u-span="0" style="' + dim + ';background:' + categoryColor(e.category) + '"' +
+             ' title="' + esc(describeEntry(e) + ' (' + railName(u) + ')' + (sl.locked ? ' (locked)' : '')) + '">' +
+             (sl.locked ? '<span class="hr-dev-lock" title="Locked">🔒</span>' : '') +
+             '<span class="hr-rail-name">' + esc(e.model || e.name) + '</span></div>';
+    }
+    return '<div class="hr-slot hr-rail hr-rail-slot" data-rack-id="' + r.id + '" data-u="' + u + '" style="' + dim + '"' +
+           ' title="' + railName(u) + ': drop a 0U PDU or vertical cable manager here"><span class="hr-rail-name">0U</span></div>';
+  }
+  // R6: why a device can't go on a side rail.
+  function railRefusal(reason) {
+    if (reason === 'rail-taken') return 'That rail already holds a device.';
+    if (reason === 'not-0u') return 'Only a 0U PDU or vertical cable manager fits on a side rail.';
+    return null;
   }
 
   // ── UI14: rack-elevation cabling (back-of-rack / power side only) ─────
@@ -4375,8 +4578,18 @@
         if (e) { var d = { u: u, span: e.u || 1, cat: e.category, e: e, cid: sl.cid }; devs.push(d); if (e.category === 'pdu' && !pdu) pdu = d; }
       }
     }
-    if (!devs.length || !pdu) return '';        // need equipment AND a PDU to cable to
+    // R6: with no PDU in a U slot, a PDU on a side rail is the hub. The Back
+    // view is mirrored, so the left rail stands at the right edge there.
+    var railPdu = null;
+    if (!pdu) {
+      [deps.room.RAIL_L, deps.room.RAIL_R].forEach(function (ru) {
+        var rs = deps.room.slotAt(r, ru), re = (rs && rs.cid) ? deps.data.getEntry(rs.cid, state.customCatalog) : null;
+        if (re && re.category === 'pdu' && railPdu == null) railPdu = ru;
+      });
+    }
+    if (!devs.length || (!pdu && railPdu == null)) return '';   // need equipment AND a PDU to cable to
     var H = n * rowH;
+    if (railPdu != null) return railCableOverlay(devs, railPdu, n, rowH, stripW);
     function cy(d) { return (n - d.u - d.span / 2) * rowH; }   // device vertical center (px)
     // Stable pseudo-random in [0,1) from a seed - cables look hand-routed to
     // individual outlets but DON'T jump on re-render (zoom/select re-runs this).
@@ -4422,6 +4635,33 @@
                  '" fill="none" stroke="#d39a3a" stroke-width="1.6" opacity="0.55" stroke-linecap="round"/>';
       });
     }
+    if (!paths) return '';
+    return '<svg class="hr-rack-cables" viewBox="0 0 ' + stripW + ' ' + H + '" width="' + stripW +
+           '" height="' + H + '" preserveAspectRatio="none" aria-hidden="true">' + paths + '</svg>';
+  }
+
+  // R6: Back-view power cables when the PDU stands on a side rail: each
+  // PSU's cable runs across to the rail at its device's height.
+  function railCableOverlay(devs, railU, n, rowH, stripW) {
+    var H = n * rowH, rx = (railU === deps.room.RAIL_L) ? stripW : 0, paths = '';
+    function rnd(seed) {
+      var h = 2166136261;
+      for (var i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return ((h >>> 0) % 100000) / 100000;
+    }
+    devs.forEach(function (d) {
+      if (d.cat === 'cablemgmt' || d.cat === 'pdu') return;   // managers carry no power
+      var spec = deps.data.rearSpec(d.e);
+      var cnt = spec.kind === 'psu' ? Math.min(spec.psus || 2, 4) : 1;
+      var yc = (n - d.u - d.span / 2) * rowH;
+      for (var c = 0; c < cnt; c++) {
+        var y = yc + (c - (cnt - 1) / 2) * Math.min(4, rowH * 0.25);
+        var ox = stripW * (0.15 + rnd(d.cid + 'pa' + c) * 0.7), mid = (ox + rx) / 2;
+        paths += '<path d="M ' + ox.toFixed(1) + ' ' + y.toFixed(1) + ' C ' + mid.toFixed(1) + ' ' + (y + 3).toFixed(1) +
+                 ' ' + mid.toFixed(1) + ' ' + (y + 3).toFixed(1) + ' ' + rx.toFixed(1) + ' ' + y.toFixed(1) +
+                 '" fill="none" stroke="#d39a3a" stroke-width="0.8" opacity="0.75" stroke-linecap="round"/>';
+      }
+    });
     if (!paths) return '';
     return '<svg class="hr-rack-cables" viewBox="0 0 ' + stripW + ' ' + H + '" width="' + stripW +
            '" height="' + H + '" preserveAspectRatio="none" aria-hidden="true">' + paths + '</svg>';
@@ -5591,6 +5831,9 @@
     ROOM_OVER_BUDGET:   'Budget',
     ROOM_HOTSPOT:       'Hotspot',
     UPLINK_OVER:        'Uplink',
+    LINK_OVER:          'Link',
+    COOL_RECIRC:        'Recirculation',
+    COOL_BYPASS:        'Bypass air',       // E23
     RACK_NO_UPLINK:     'No uplink',
     RACK_SWITCH_OVER:   'Switch',
     RACK_NO_UPS:        'No UPS',
@@ -5716,7 +5959,7 @@
     var html = '';
     if (ui.selection.kind === 'device') {
       var r = selectedRack();
-      var sl = r ? r.slots[ui.selection.uStart] : null;
+      var sl = r ? deps.room.slotAt(r, ui.selection.uStart) : null;
       var e  = sl ? deps.data.getEntry(sl.cid, state.customCatalog) : null;
       if (e) {
         var locked = !!(sl && sl.locked);
@@ -5737,6 +5980,7 @@
         // derived from Power, so it stays read-only and tracks edits.
         html += '<div class="hr-kv"><b>Category</b> ' + e.category + '</div>';
         html += '<div class="hr-kv"><b>Size</b> ' + e.u + 'U</div>';
+        if (deps.room.isRailU(ui.selection.uStart)) html += '<div class="hr-kv"><b>Mounted</b> ' + railName(ui.selection.uStart) + '</div>';   // R6
         html += '<div class="hr-kv"><b>Acquisition</b> ' +
                   (rent ? ('Lease - $' + Math.round(rentMo).toLocaleString() + '/mo <span class="hr-note-dim">(opex)</span>')
                         : ('Buy - $' + (e.cost || 0).toLocaleString() + ' <span class="hr-note-dim">(capex)</span>')) +
@@ -5808,13 +6052,13 @@
         // In the Connections layer the left pane documents this rack's
         // links (info); editing rack properties happens in the Racks layer.
         var rlabel = deps.room.labelFor(state, r2);
-        html += '<h3 class="hr-h">Rack ' + esc(rlabel) + ' connections</h3>';
+        html += '<h3 class="hr-h">' + esc(rackTitle(rlabel)) + ' connections</h3>';
         html += connListHtml(r2.id, rlabel);
       } else if (r2) {
         var s = deps.engine.summarizeRack(r2, state);
         var label = deps.room.labelFor(state, r2);
         html += '<div class="hr-detail-h-row">' +
-                  '<h3 class="hr-h">Rack ' + esc(label) + '</h3>' +
+                  '<h3 class="hr-h">' + esc(rackTitle(label)) + '</h3>' +
                   '<div class="hr-detail-actions">' +
                     '<button data-act-det="rotate-rack" title="R">Rotate</button>' +
                     '<button data-act-det="remove-rack">Remove</button>' +
@@ -5879,7 +6123,19 @@
                   rackModelOptionsHtml(r2.modelCid) + '</select></label>';
         html += '<label class="hr-field">Label <input data-edit-rack="label" value="' + esc(r2.label || label) + '"></label>';
         html += '<label class="hr-field">Rack U <input type="number" min="6" max="60" data-edit-rack="rackUnits" value="' + r2.rackUnits + '"></label>';
-        html += '<label class="hr-field">Max W <input type="number" min="500" step="100" data-edit-rack="maxWatts" value="' + r2.maxWatts + '"></label>';
+        // R7: the power cap is typed, or follows the rack's PDUs (80% of
+        // their amps x volts). The typed Max W stays as the fallback.
+        var capPdu = !!r2.capFromPdus;
+        html += '<div class="hr-field hr-field-row">' +
+                  '<span class="hr-field-label">Power cap</span>' +
+                  '<div class="hr-acq-toggle">' +
+                    '<button type="button" class="hr-acq-btn' + (capPdu ? '' : ' hr-on') + '" data-act-det="cap-typed" title="Cap the rack at the Max W typed below.">Typed</button>' +
+                    '<button type="button" class="hr-acq-btn' + (capPdu ? ' hr-on' : '') + '" data-act-det="cap-pdus" title="Cap the rack at what its PDUs can carry: 80% of each one\'s amps x volts.">From PDUs</button>' +
+                  '</div>' +
+                '</div>';
+        html += '<label class="hr-field' + (s.capFromPdus ? ' hr-field-dim' : '') + '">Max W <input type="number" min="500" step="100" data-edit-rack="maxWatts" value="' + r2.maxWatts + '"' +
+                  (s.capFromPdus ? ' title="Not in use while the cap follows the PDUs."' : '') + '></label>';
+        html += '<span class="hr-field-note hr-note-dim" data-role="cap-note">' + esc(pduCapNote(s, capPdu)) + '</span>';
         // E12: rack-frame acquisition (Buy / Lease) + its purchase + lease price.
         html += '<div class="hr-field hr-field-row">' +
                   '<span class="hr-field-label">Acquisition</span>' +
@@ -5953,6 +6209,13 @@
       pairs.push(['Cooling', Math.round(rs.btu) + ' / ' + rs.coolingCap + ' BTU/hr']);
       // F25: what the supply diffusers add on top of the room's own plant.
       if (rs.coolingAdded > 0) pairs.push(['Diffusers', '+' + rs.coolingAdded + ' BTU/hr']);
+      // E23: the placed cooling's air that goes past the racks.
+      var bpa = deps.engine.bypassAir(state, state);
+      if (bpa.supplyCfm > 0) {
+        pairs.push(['Bypass air', '<span class="hr-bypass-pair' + (bpa.frac >= deps.engine.BYPASS_WARN ? ' hr-bypass-bad' : '') +
+          '" title="' + esc(bypassTip(bpa)) + '">' + Math.round(bpa.frac * 100) + '% (' +
+          Math.round(bpa.bypassCfm).toLocaleString() + ' of ' + Math.round(bpa.supplyCfm).toLocaleString() + ' CFM)</span>']);
+      }
       pairs.push(['Cost',    '$' + Math.round(rs.cost).toLocaleString()]);
       pairs.push(['Racks',   rs.rackCount + ' (' + rs.deviceCount + ' dev)']);
       if (rs.vmCapacity) pairs.push(['VMs',     rs.vmCapacity]);
@@ -6036,7 +6299,7 @@
           // E12: adding/removing an option bumps Purchase + Rental by
           // delta x the per-option unit price (which itself is editable, and
           // 0 for a free/donated option).
-          var r0 = selectedRack(), sl0 = r0 && r0.slots[ui.selection.uStart];
+          var r0 = selectedRack(), sl0 = r0 && deps.room.slotAt(r0, ui.selection.uStart);
           var e0 = sl0 && deps.data.getEntry(sl0.cid, state.customCatalog);
           var newN = Math.max(0, Math.round(+inp.value || 0));
           var oldN = (e0 && e0[k]) || 0, dN = newN - oldN;
@@ -6063,7 +6326,7 @@
     var VIEW_ONLY_BLOCKED = {
       'rotate-rack': 1, 'remove-rack': 1, 'rotate-racks': 1, 'remove-racks': 1,
       'remove-device': 1, 'lock-device': 1, 'acq-buy': 1, 'acq-lease': 1,
-      'acq-buy-rack': 1, 'acq-lease-rack': 1,
+      'acq-buy-rack': 1, 'acq-lease-rack': 1, 'cap-typed': 1, 'cap-pdus': 1,
       'edit-device-properties': 1, 'rack-desc-edit': 1, 'rack-color-clear': 1
     };
     els.details.querySelectorAll('[data-act-det]').forEach(function (b) {
@@ -6093,6 +6356,11 @@
           if (ui.selection.kind !== 'rack') return;
           deps.room.setRackAcq(state, ui.selection.rackId, a === 'acq-lease-rack');
           renderRack(); renderDetails(); mutated();
+        }
+        if (a === 'cap-typed' || a === 'cap-pdus') {   // R7
+          if (ui.selection.kind !== 'rack') return;
+          deps.room.editRack(state, ui.selection.rackId, { capFromPdus: a === 'cap-pdus' });
+          renderRacks(); renderRack(); renderDetails(); mutated();
         }
         if (a === 'edit-device-properties') {
           if (ui.selection.kind !== 'device') return;
@@ -6399,7 +6667,7 @@
   function startDeviceDrag(rackId, uStart, ev) {
     var r = deps.room.findRack(state, rackId);
     if (!r) return;
-    var sl = r.slots[uStart];
+    var sl = deps.room.slotAt(r, uStart);
     if (!sl || !sl.cid) return;
     if (sl.locked) { toast('Device is locked.'); return; }
     var e = deps.data.getEntry(sl.cid, state.customCatalog);
@@ -6440,12 +6708,13 @@
     }
     return el;
   }
-  // Left-drag on empty floor draws a selection rectangle and selects every
-  // rack it touches on release. Shift keeps the current selection and adds to
-  // it; a bare click (no drag past the threshold) clears.
+  // Shift+drag on empty floor (UI35; a plain drag pans) draws a selection
+  // rectangle and selects every rack it touches on release. Ctrl (or Cmd)
+  // as well keeps the current selection and adds to it; a bare click (no
+  // drag past the threshold) clears.
   function startMarquee(ev) {
     var box = ensureMarqueeEl();
-    var base = ev.shiftKey ? selectedRackIds() : [];
+    var base = (ev.ctrlKey || ev.metaKey) ? selectedRackIds() : [];
     var st = { sx: ev.clientX, sy: ev.clientY, moved: false, rect: null };
     function move(e) {
       if (!st.moved && Math.abs(e.clientX - st.sx) < 4 && Math.abs(e.clientY - st.sy) < 4) return;
@@ -6682,6 +6951,8 @@
     for (var k = 0; k < ghosts.length; k++) ghosts[k].parentNode.removeChild(ghosts[k]);
     var cells = document.querySelectorAll('.hr-cell-hi, .hr-cell-bad');
     for (var j = 0; j < cells.length; j++) cells[j].classList.remove('hr-cell-hi', 'hr-cell-bad');
+    var rails = document.querySelectorAll('.hr-rail-ok, .hr-rail-bad');                 // R6
+    for (var q = 0; q < rails.length; q++) rails[q].classList.remove('hr-rail-ok', 'hr-rail-bad');
   }
 
   // CFG3: where a palette entry would land under the pointer: { cell, rect }
@@ -6725,7 +6996,7 @@
       // R5: drop a rack of this frame model on the tile under the cursor.
       var rres = deps.room.addRack(state, [cell.x, cell.y], 'N', e.id);
       if (rres.ok) { select({ kind: 'rack', rackId: rres.rack.id }); renderRoom(); renderRack(); mutated(); }
-      else toast(rackFitMessage(rres.reason));
+      else toast(rackFitMessage(rres.reason, rres));
       return;
     }
     if (isUplinkEntry(e)) {
@@ -6764,6 +7035,14 @@
       exceptId = ui.drag.deviceId;
     }
     NS._currentCustomCatalog = state.customCatalog;
+    if (deps.room.isRailU(uStart)) {
+      // R6: a side rail lights up whole, green if the dragged device fits.
+      var rl = els.rackElev.querySelector('.hr-rail[data-rack-id="' + rackId + '"][data-u="' + uStart + '"], ' +
+                                          '.hr-rail[data-rack-id="' + rackId + '"][data-u-start="' + uStart + '"]');
+      var okR = deps.room.railFree(r, uStart, ui.drag && ui.drag.entry, exceptId).ok;
+      if (rl) rl.classList.add(okR ? 'hr-rail-ok' : 'hr-rail-bad');
+      return;
+    }
     var free = deps.room.slotsFree(r, uStart, span, exceptId);
     var inner = els.rackElev.querySelector('.hr-rack-strip-inner');
     if (!inner) return;
@@ -6845,7 +7124,7 @@
         } else if (res.reason === 'overlap') {
           toast('No room here.');
         } else {
-          toast('Could not place device.');
+          toast(railRefusal(res.reason) || 'Could not place device.');   // R6
         }
       }
     } else if (d.kind === 'place') {
@@ -6863,6 +7142,9 @@
           renderRack(); renderDetails(); mutated();
         } else if (mres.reason === 'overlap') {
           toast('No room here.');
+        } else if (railRefusal(mres.reason)) {
+          renderRack();
+          toast(railRefusal(mres.reason));                             // R6
         }
       }
     } else if (d.kind === 'door') {
@@ -6883,14 +7165,23 @@
             // Move the whole selected group by the same offset.
             var mg = deps.room.moveRacks(state, d.groupIds, rdd.dx, rdd.dy);
             if (mg.ok && mg.moved) { renderRoom(); mutated(); }
-            else if (mg.reason === 'occupied') toast('Those racks would collide with others.');
-            else if (mg.reason === 'out-of-bounds') toast('That move runs off the floor.');
-            else if (mg.reason === 'wall') toast(rackFitMessage('wall'));
+            else if (!mg.ok && mg.reason !== 'view-only') {
+              // UX2: every refused group move says why, and snaps back.
+              renderRoom();
+              if (mg.reason === 'occupied') toast('Those racks would collide with others.');
+              else if (mg.reason === 'wall') toast(rackFitMessage('wall'));
+              else if (mg.blocked) toast('That move puts a rack on blocked floor.');
+              else toast('That move runs off the floor.');
+            }
           } else {
             var mr = deps.room.moveRack(state, d.rackId, [d.origCell[0] + rdd.dx, d.origCell[1] + rdd.dy]);
             if (mr.ok) { renderRoom(); mutated(); }
-            else if (mr.reason && mr.reason !== 'view-only') { renderRoom(); toast(rackFitMessage(mr.reason)); }
+            else if (mr.reason !== 'view-only') { renderRoom(); toast(rackFitMessage(mr.reason, mr)); }
           }
+        } else {
+          // UX2: dropped off the floor altogether.
+          renderRoom();
+          toast(d.groupIds && d.groupIds.length > 1 ? 'That move runs off the floor.' : 'Out of bounds.');
         }
       } else if (d.groupIds) {
         // A click (no drag) on a rack that was part of a multi-selection
@@ -6912,11 +7203,13 @@
           if (cm.ok) { renderCoolSources(); mutated(); }
           else {
             renderCoolSources();             // snap back
-            if (dIn && cm.reason !== 'view-only') toast(inrowFitMessage(cm.reason));
+            if (dIn && cm.reason !== 'view-only') toast(inrowFitMessage(cm.reason, cm));
             else if (cm.reason === 'occupied') toast('Another same-kind cool source is there.');
+            else if (cm.reason === 'out-of-bounds') toast(cm.blocked ? "A cooling unit can't sit on blocked floor." : 'Out of bounds.');   // UX2
           }
         } else {
           renderCoolSources();
+          if (dcs2) toast('Out of bounds.');   // UX2: dropped off the floor
         }
       } else {
         // click (no move) → select the cool source.
@@ -7009,6 +7302,13 @@
     return i ? f + ' ft ' + i + ' in' : f + ' ft';
   }
 
+  // F46: racks are labeled "Rack 1" by default, so a heading that put "Rack "
+  // in front read "Rack Rack 1". Add the word only when the label lacks it.
+  function rackTitle(label) {
+    label = String(label == null ? '' : label);
+    return /^rack\b/i.test(label) ? label : 'Rack ' + label;
+  }
+
   function esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -7050,6 +7350,8 @@
   }
 
   NS.ui = {
+    resetPanes: resetPanes,           // UI34: unfold the Detail and bottom panes
+    paneFolded: paneFolded,
     mount: mount,
     setState: setState,
     getState: getState,

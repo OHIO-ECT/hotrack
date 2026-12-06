@@ -52,7 +52,7 @@ src/room.js        Hotrack.room     # state model + mutators
 src/encoding.js    Hotrack.encoding # LZ share-code (encode/decode/rehydrate)
 src/scenarios.js   Hotrack.scenarios# built-in library, lockedConstraints
 src/airflow.js     Hotrack.airflow  # E24: air model + particles (Airflow layer)
-src/ui.js          Hotrack.ui       # three-pane DOM, drag/drop, zoom, resize
+src/ui.js          Hotrack.ui       # panes (room, Detail, bottom), drag/drop, zoom, resize
 src/threed.js      Hotrack.threed   # the 3D view (WebGL), opened from the room
 src/iz-about.js    IzAbout          # the standard ECT About box: a byte-for-byte
                                     # copy of the canonical file in Nightshift
@@ -127,10 +127,12 @@ clearing the key (Clear All Local Data) turns it back on.
 
 2. **Reload rule: nothing resets.** Every `localStorage` pref is sticky
    on every browser, Firefox included: `hotrack.theme`, `hotrack.hivis`,
-   `hotrack.hideNotes`, `hotrack.showKpis`, `hotrack.catalogExt` and the
+   `hotrack.hideNotes`, `hotrack.showKpis`, `hotrack.catalogExt`, the
    palette layout (`hotrack.palettePinned`, `hotrack.paletteW`,
-   `hotrack.palFilter`). Only "Clear All Local Data" removes them. Firefox
-   used to clear the last four at boot (`menu.resetFFDefaults`, the Izzy
+   `hotrack.palFilter`) and the folded panes (`hotrack.detailFolded`,
+   `hotrack.bottomFolded`, UI34). Only "Clear All Local Data" removes them
+   (it also unfolds both panes, `ui.resetPanes`). Firefox used to clear
+   the Extended toggle and the palette layout at boot (`menu.resetFFDefaults`, the Izzy
    umbrella's rule); the user dropped that on 2026-12-06 ("q3 - 2", UI37),
    so don't bring it back. Boot must never touch `location.hash`:
    `encoding.applyHashIfPresent()` reads it. Don't add
@@ -198,9 +200,21 @@ Don't reverse these without asking:
 - **Clear All Local Data renders in red** (`.hr-menu-danger`).
 - **Wheel = zoom** (no Ctrl modifier) on the overhead room pane.
 - **Rack pane: wheel = scroll, not zoom.** Plain wheel scrolls the rack
-  up/down; Ctrl+wheel or Shift+wheel scrolls side-to-side. Zoom lives on
-  the toolbar +/-/Fit buttons. (Reversed the old wheel-zoom-on-rack rule,
+  up/down; Ctrl+wheel or Shift+wheel scrolls side-to-side. The toolbar has
+  Fit only (no +/- buttons). (Reversed the old wheel-zoom-on-rack rule,
   user request 2026-05-29.)
+- **A left drag on open floor pans the room; Shift+drag draws the
+  selection box** (UI35, user 2026-12-06: "a left mouse click and pull
+  should make the mouse icon grip and let the user move the map canvas
+  around"). Ctrl+Shift+drag adds to the selection. Open hand over
+  pannable floor, closed while panning; a click under 4 px still clears.
+- **Pane layout (UI34, user 2026-12-06, modeled on Preen):** the room top
+  left, the **Detail pane** (`#hr-rack`: the rack elevation, the edit
+  forms, the layer panels) on the right of the top row, and the details
+  (`#hr-details`, inside `#hr-bottom`) across the whole bottom. Both fold
+  with Preen's arrows (&#9656; and &#9662;) and stay folded across
+  reloads. A pinned Equipment palette pushes all the panes right of it;
+  otherwise Equipment is untouched (user: "Leave Equipment alone").
 - **Rack "Fit" fits WIDTH, not height.** `rack-zoom-fit` calls
   `rackFitWidthZoom()` so the strip fills the pane width; a tall rack then
   scrolls vertically via the wheel. (Was `setRackZoom(1)` = fit-to-height.)
@@ -286,7 +300,8 @@ Don't reverse these without asking:
 - Every localStorage key is sticky (survives a ctrl+shift+r on every
   browser; cleared only by "Clear All Local Data"): `hotrack.theme`,
   `hotrack.hivis`, `hotrack.hideNotes`, `hotrack.showKpis`,
-  `hotrack.catalogExt` and the palette-layout keys (UI37).
+  `hotrack.catalogExt`, the palette-layout keys (UI37) and the pane
+  folds (UI34).
 
 ## State shapes (canonical)
 
@@ -301,8 +316,11 @@ Room state:
     {
       id, modelCid,                   // R5: frame model (a `rack` catalog id); share code "m"
       label, gridCell: [x, y], orientation, rackUnits, maxWatts,   // gridCell: its front row; size from its model
+      capFromPdus?,                   // R7: cap at the PDUs' rating (80% of amps x volts) not maxWatts; "cp": 1
       cost, rentUsdMo, rent,          // seeded from the model, then editable
-      slots: [null | { u, deviceId, cid, locked? } ...]   // sparse
+      slots: [null | { u, deviceId, cid, locked? } ...],  // sparse
+      rails: [left | null, right | null]   // R6: 0U PDUs and cable managers, as seen from the front;
+                                      //     addressed as U -1 (RAIL_L) / -2 (RAIL_R) via room.slotAt
     }
   ],
   customCatalog: [],                  // rides inside the share code
@@ -313,7 +331,7 @@ Room state:
   door: null | { wall, pos, flip? },  // the first outer door (null = south, centered); "d", flip "f" (W4)
   extraDoors: [ { wall, pos, flip? } ],  // W3: the other outer doors; "xd" ([wall, pos, 1] when flipped)
   uplinks: [ { id, gridCell, maxBps, cost, watts, costMo,   // N4/N7: an ISP, UPLINK_IN (24 in) square; "up"
-                kind?: 'site', name, media, demandBps } ],  // N9: a remote site, SITE_IN (10 in); k 's', n, md 'f', d
+                kind?: 'site', name, media, demandBps } ],  // N9: a remote site, SITE_IN (8 in, SC14); k 's', n, md 'f', d
   links: [ { from, to } ],            // a rack's or site's OUT to a rack's IN or an ISP; one OUT each; "ln"
   coolSources: [ { id, kind: 'overhead'|'floor'|'inrow', role, gridCell, cfm, supplyTempF, cost, watts,
                    orientation?, widthIn?, depthIn? } ],   // E8/E16; E22: 'inrow' stands in the row facing
@@ -378,7 +396,9 @@ copied and deleted on the Racks layer. The seven SCHN 011 layouts place
 each Vertiv CRD30 as one (regenerated with the scratch `gen-schn.html`).
 Since CFG3 every AR3150 (30 x 41 in) and CRD30 (12 x 43 in) stands where
 the floor plans draw it, at its real size; since SC7 each rack holds the
-DC-BOM budget's kit (UPS, battery pack, PDU, cable managers, shelf), and
+DC-BOM budget's kit (UPS, battery pack, PDU, cable managers, shelf; since
+R6 the AP8841 PDU on the left side rail and the AR7580A cable manager on
+the right), and
 since SC5 the user's load (a ToR, five 1 kW servers and a 3 kW AI server),
 about 8.6 kW against the UPS and PDU's 4.8 kW, so every layout opens with
 RACK_UPS_OVER warnings on purpose (the user kept the SRT5K so they stay,
@@ -393,14 +413,16 @@ Combined 009-011, Facing East, Combined 007-011. Since SC13 they follow
 the real network (from the UniFi controller): the ISP links only to Rack 1,
 whose Netgate 8200 MAX (pfSense) sits at U42 over the UniFi Enterprise
 Campus 48 PoE core at U41, with its load one U lower; Racks 2 to 4 have an
-ECS-48-PoE ToR and link into Rack 1, and so do five remote sites (SCHN 002,
-004 and 006 on 10G copper, RTVC 229 on 1G fiber, Scripps 230D on 10G
-fiber), stacked by the east wall. The sites send no traffic until given some.
+ECS-48-PoE ToR and link into Rack 1, and so do seven remote sites (SCHN
+002, 004, 006 and, since SC14, 009 on 10G copper; SCHN 362 (SC14) and
+Scripps 230D on 10G fiber; RTVC 229 on 1G fiber), stacked in one column by
+the east wall, which is why SITE_IN is 8 in. The sites send no traffic
+until given some.
 
 **Remote sites (N9).** A remote site is a `room.uplinks` record with
 `kind: 'site'` (`room.isSite`): another room or building on the network.
 It has an OUT port and no IN, so it links into a rack and is never a link
-target (`addLink` says `'to-site'`). Its box is `G.SITE_IN` (10 in), so
+target (`addLink` says `'to-site'`). Its box is `G.SITE_IN` (8 in since SC14, 10 before), so
 `room.uplinkSize(u)` gives the size wherever a box is placed, moved, hit or
 drawn. `engine.connInfo` adds its `demandBps` at the rack it feeds and
 returns it under `sites[id]`; `uplinks[]` lists ISPs only, and a site whose
@@ -416,9 +438,12 @@ from `airflow.model` (6 in cells, a potential flow: racks move
 front, supplies and returns over their 24 in squares, the base plant mixed
 in evenly) as particles on `#hr-air`, colored on a per-room temperature
 scale, with the CFM rows and one verdict (bypass, recirculation, no
-cooling) in the details pane. 3D has an Airflow toggle, on when 3D opens
-from this layer. It is a picture only: no findings, and the heat map and
-totals don't read it. The plan can't show air over the rack tops, so an
+cooling) in the Detail pane. 3D has an Airflow toggle, on when 3D opens
+from this layer. `airflow.js` is a picture only: it raises no findings,
+and the heat map and totals don't read it. The bypass finding
+(`COOL_BYPASS`, E23) and the bypass readouts and tint come from
+`engine.bypassAir`, which pools each supply with the racks whose fronts
+it feeds and counts its CFM past their draw. The plan can't show air over the rack tops, so an
 overhead return draws around the row ends. Details in the maintainer docs.
 
 Share-code payload (pre-compression):

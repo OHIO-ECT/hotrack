@@ -610,11 +610,15 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 
 /* ── main grid ─────────────────────────────────────────────── */
 
+/* UI34: the room with the Detail pane (rack elevation, edit forms) on its
+   right, and the details pane across the whole bottom. Column 1 is the
+   palette's gutter: its tab, or the whole palette while pinned, so the
+   panes start right of it. */
 .hr-app {
   flex: 1 1 auto;
   display: grid;
-  grid-template-rows: var(--hr-split-v, 62%) 6px 1fr;
-  grid-template-columns: 0fr 1fr;
+  grid-template-rows: var(--hr-split-v, 62%) 6px minmax(0, 1fr);
+  grid-template-columns: 0fr minmax(0, 1fr) 6px var(--hr-detail-w, 32%);
   min-height: 0;
   position: relative;
   background: var(--hr-bg);
@@ -625,11 +629,16 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   grid-row: 1 / span 3;
   grid-column: 1;
 }
+.hr-app.hr-pal-pinned::before { width: var(--hr-palette-w, 280px); }
+.hr-app.hr-detail-folded { grid-template-columns: 0fr minmax(0, 1fr) 0 30px; }
+.hr-app.hr-bottom-folded { grid-template-rows: minmax(0, 1fr) 0 30px; }
+.hr-app.hr-detail-folded .hr-divider-v,
+.hr-app.hr-bottom-folded .hr-divider-h { display: none; }
 
 /* Boot states: shown in #hr-app before the UI mounts (catalog fetch). */
 .hr-boot-loading, .hr-boot-error {
   grid-row: 1 / span 3;
-  grid-column: 1 / span 2;
+  grid-column: 1 / span 4;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -657,22 +666,39 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
 }
 .hr-pane-top {
   grid-row: 1; grid-column: 2;
-  margin: 4px 4px 0 4px;
+  margin: 4px 0 0 4px;
 }
 .hr-divider-h {
-  grid-row: 2; grid-column: 2;
+  grid-row: 2; grid-column: 2 / span 3;
   margin: 0 4px;
 }
-.hr-pane-row {
-  grid-row: 3; grid-column: 2;
-  display: grid;
-  grid-template-columns: var(--hr-split-h, 35%) 6px 1fr;
-  margin: 0 4px 4px 4px;
-  min-height: 0;
+.hr-pane-row { display: contents; }
+.hr-divider-v    { grid-row: 1; grid-column: 3; margin-top: 4px; }
+.hr-pane-rack    { grid-row: 1; grid-column: 4; margin: 4px 4px 0 0; }
+.hr-pane-bottom  { grid-row: 3; grid-column: 2 / span 3; margin: 0 4px 4px 4px; position: relative; }
+/* UI34: Preen's fold arrows (its .pane-toggle). */
+.hr-pane-toggle {
+  flex: 0 0 auto;
+  width: 24px; height: 24px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-accent);
+  border-radius: 4px;
+  font-size: 0.9rem; line-height: 1;
+  cursor: pointer;
 }
-.hr-pane-details { grid-column: 1; grid-row: 1; }
-.hr-divider-v    { grid-column: 2; grid-row: 1; }
-.hr-pane-rack    { grid-column: 3; grid-row: 1; }
+.hr-pane-toggle:hover { border-color: var(--hr-accent); }
+.hr-pane-bottom > .hr-pane-toggle { position: absolute; top: 3px; right: 8px; z-index: 6; }
+.hr-pane-rack .hr-pane-toggle { margin-left: 2px; }
+.hr-detail-folded .hr-pane-rack .hr-pane-toggle { transform: scaleX(-1); margin: 0; }
+.hr-detail-folded .hr-pane-rack > :not(.hr-toolbar),
+.hr-detail-folded .hr-pane-rack .hr-toolbar > :not(.hr-pane-toggle) { display: none; }
+.hr-detail-folded .hr-pane-rack .hr-toolbar { justify-content: center; padding: 3px 0; border-bottom: 0; background: transparent; }
+.hr-detail-folded .hr-pane-rack { background: var(--hr-panel); }
+.hr-bottom-folded .hr-pane-bottom > .hr-pane-toggle { transform: rotate(180deg); }
+.hr-bottom-folded .hr-pane-bottom > :not(.hr-pane-toggle) { display: none; }
+.hr-bottom-folded .hr-pane-bottom { background: var(--hr-panel); }
 
 .hr-divider {
   background: var(--hr-line);
@@ -705,7 +731,7 @@ textarea.hr-builder-input { font-family: ui-monospace, "SF Mono", Consolas, mono
   opacity: 0.5;
 }
 .hr-pane-rack    { min-height: 0; }
-.hr-pane-details { min-height: 0; overflow: auto; padding: 8px 12px; }
+.hr-pane-details { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 40px 8px 12px; }
 
 /* ── toolbars ──────────────────────────────────────────────── */
 
@@ -1170,6 +1196,11 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-disabled {
 }
 .hr-room-armed, .hr-room-view.hr-room-armed { cursor: crosshair; }
 .hr-room-view.hr-room-panning { cursor: grabbing; }
+/* UI35: a left drag on open floor pans the room; the open hand shows over
+   the floor while it can, and the closed hand everywhere while it does. */
+.hr-room-view.hr-room-pannable .hr-room { cursor: grab; }
+.hr-room-view.hr-room-panning,
+.hr-room-view.hr-room-panning * { cursor: grabbing !important; }
 .hr-heat, .hr-room-grid, .hr-room-walls, .hr-room-cool, .hr-room-racks, .hr-room-aisle {
   position: absolute; inset: 0;
 }
@@ -1740,6 +1771,48 @@ html[data-theme="dark"] .hr-blocked {
   min-width: 0;
 }
 .hr-dev:active { cursor: grabbing; }
+/* R6: the side rails flank the rack strip, each holding one 0U PDU or
+   vertical cable manager; the name runs up the rail. */
+.hr-rack-row {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0 auto;
+  width: max-content;
+  min-width: 100%;
+}
+.hr-rack-row > .hr-rack-strip { margin: 0; }
+.hr-rail {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  writing-mode: vertical-rl;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;              /* the name starts at the top, where it shows */
+  padding: 10px 0;
+  gap: 4px;
+  overflow: hidden;
+  border-radius: 3px;
+  font-size: 0.68rem;
+}
+.hr-rail-slot {
+  border: 1px dashed var(--hr-line);
+  background: var(--hr-surface);
+  color: var(--hr-ink-muted);
+  cursor: copy;
+}
+.hr-rail-dev {
+  border: 1px solid rgba(0,0,0,0.30);
+  color: #fff;
+  cursor: grab;
+}
+.hr-rail-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
+.hr-rail-dev .hr-rail-name { text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+.hr-rail-ok  { box-shadow: inset 0 0 0 2px rgb(0, 200, 120); background: rgba(0, 200, 120, 0.18); }
+.hr-rail-bad { box-shadow: inset 0 0 0 2px rgb(255, 60, 60); background: rgba(255, 60, 60, 0.20); }
+.hr-cool-mode .hr-rack-elev .hr-rail,
+.hr-conn-mode .hr-rack-elev .hr-rail { pointer-events: none; opacity: 0.55; }
 /* UI9: procedural SVG face layer sits behind the text overlays. Text
    gets a soft shadow so it stays legible against detailed faces. */
 .hr-dev-face {
@@ -2773,3 +2846,20 @@ html.hr-3d-active, html.hr-3d-active body { overflow: hidden; }
   color: #fff; background: var(--hr-accent, #00694e); border: 1px solid rgba(255,255,255,0.35);
 }
 .hr-3d-fallback-btn:hover { filter: brightness(1.12); }
+
+/* E23: supply whose air mostly goes past the racks (bypass air), tinted
+   amber on the cooling and Airflow layers, more amber for more bypass
+   (--byp, its pool's bypass share). */
+.hr-cool-mode .hr-cool.hr-cool-bypass,
+.hr-air-mode .hr-cool.hr-cool-bypass { color: color-mix(in srgb, #f0a020 calc(50% + var(--byp, 0.5) * 50%), #3aa6e3); }
+.hr-cool-mode .hr-cool.hr-cool-bypass > *,
+.hr-air-mode .hr-cool.hr-cool-bypass > * { stroke: #a35f00; stroke-width: 1.4; stroke-dasharray: 3 2; }
+.hr-cool-mode .hr-inrow.hr-cool-bypass,
+.hr-air-mode .hr-inrow.hr-cool-bypass {
+  border-color: #f0a020;
+  border-style: dashed;
+  background: color-mix(in srgb, #a35f00 calc(50% + var(--byp, 0.5) * 50%), #1f5f7a);
+}
+.hr-bypass-bad { color: #a35f00; font-weight: 600; }
+html[data-theme="dark"] .hr-bypass-bad { color: #f0a020; }
+@media (prefers-color-scheme: dark) { html[data-theme="auto"] .hr-bypass-bad { color: #f0a020; } }

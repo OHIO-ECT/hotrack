@@ -117,6 +117,11 @@
 
   var extendedOn = true;
   function extendedEnabled() { return extendedOn; }
+  // UI33: the tooltip says what a click will do, so it follows the state.
+  function extendedTitle(on) {
+    return on ? 'Hide the vendor catalog (Dell, HPE, Cisco, NVIDIA, APC and more)'
+              : 'Show the vendor catalog (Dell, HPE, Cisco, NVIDIA, APC and more)';
+  }
   function refreshExtendedBadge() {
     // The toggle now lives in the palette header. Both the badge text
     // and the parent's on-class are updated so CSS can style "on" state.
@@ -126,6 +131,7 @@
     if (b) {
       b.classList.toggle('on', extendedOn);
       b.setAttribute('aria-pressed', extendedOn ? 'true' : 'false');
+      b.title = extendedTitle(extendedOn);
     }
   }
   function applyExtended(on) {
@@ -165,6 +171,7 @@
       for (var i = 0; i < fl.length; i++) fl[i].classList.remove('open');
       restoreLibraryToGroup();
     }
+    fitMenu();
   }
 
   // When the user picks "Library" inside the Scenarios group,
@@ -396,6 +403,19 @@
     fly.style.top = '';
     fly.style.maxHeight = '';
     fly.style.overflowY = '';
+    fly.style.position = '';
+    fly.style.right = '';
+    // UI32: while the menu itself scrolls, its overflow would clip a flyout
+    // placed beside it, so the flyout is fixed to the window instead, in
+    // the same spot: 6px left of its row, its top 6px above the row's.
+    var menu = $('hr-menu');
+    var host = fly.parentElement;
+    if (menu && menu.classList.contains('hr-menu-scroll') && host && menu.contains(fly)) {
+      var hr = host.getBoundingClientRect();
+      fly.style.position = 'fixed';
+      fly.style.right = (document.documentElement.clientWidth - hr.left + 6) + 'px';
+      fly.style.top = (hr.top - 6) + 'px';
+    }
     var r = fly.getBoundingClientRect();
     if (!r.height) return;                                   // not showing
     var avail = window.innerHeight - 2 * FLY_MARGIN;
@@ -410,6 +430,38 @@
     }
     var lift = Math.min(r.bottom - (window.innerHeight - FLY_MARGIN), r.top - FLY_MARGIN);
     if (lift > 0) fly.style.top = ((parseFloat(getComputedStyle(fly).top) || 0) - lift) + 'px';
+  }
+
+  // UI32: in a short window the menu's own list ran off the bottom. Cap it
+  // at the window less FLY_MARGIN and let it scroll; fitFlyout then fixes
+  // its flyouts to the window so the scrolling box doesn't clip them, and
+  // a scroll or a resize moves any open flyout along with its row.
+  function fitMenu() {
+    var m = $('hr-menu');
+    if (!m) return;
+    m.style.maxHeight = '';
+    m.style.overflowY = '';
+    m.classList.remove('hr-menu-scroll');
+    if (m.classList.contains('open')) {
+      var r = m.getBoundingClientRect();
+      var avail = window.innerHeight - FLY_MARGIN - r.top;
+      if (r.height > avail) {
+        var cs = getComputedStyle(m);
+        var chrome = cs.boxSizing === 'border-box' ? 0 :
+          parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) +
+          parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+        m.style.maxHeight = Math.max(120, avail - chrome) + 'px';
+        m.style.overflowY = 'auto';
+        m.classList.add('hr-menu-scroll');
+      }
+    }
+    refitOpenFlyouts();
+  }
+  function refitOpenFlyouts() {
+    var m = $('hr-menu');
+    if (!m) return;
+    var fl = m.querySelectorAll('.hr-flyout.open');
+    for (var i = 0; i < fl.length; i++) fitFlyout(fl[i]);
   }
 
   function buildMenu() {
@@ -501,7 +553,7 @@
   function showTcoModal(years) {
     menuOpen(false);
     var st = NS.ui.getState();
-    showModal(tcoModalHtml(NS.engine.tco(st, st, years > 0 ? years : 3)), true);   // full-screen
+    showModal(tcoModalHtml(NS.engine.tco(st, st, years > 0 ? years : 3), st), true);   // full-screen
   }
   function tcoUsd(n) { return '$' + Math.round(n || 0).toLocaleString(); }
 
@@ -558,13 +610,25 @@
     return '<table class="hr-tco-table"><thead><tr><th>Year</th><th>Opex</th><th>Cumulative</th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
-  function tcoModalHtml(t) {
+  // E23: the yearly power bill for the fans pushing bypass air, at the
+  // build's marginal electricity rate. 0 with no bypass or no power cost.
+  function bypassUsdYr(st) {
+    if (!st || !NS.engine.bypassAir) return { fanW: 0, usd: 0, frac: 0 };
+    var b = NS.engine.bypassAir(st, st), sum = NS.engine.summarizeRoom(st, st);
+    var rate = (sum.powerCost && sum.powerCost.marginalUsdPerKwh) || 0;
+    return { fanW: b.fanW, usd: b.fanW * 8.76 * rate, frac: b.frac, supplyCfm: b.supplyCfm, bypassCfm: b.bypassCfm };
+  }
+  function tcoModalHtml(t, st) {
+    var bpu = bypassUsdYr(st);
     function hbtn(n) { return '<button type="button" class="hr-tco-hbtn' + (t.years === n ? ' hr-on' : '') + '" data-act="tco-horizon:' + n + '">' + n + ' yr</button>'; }
     var figs = '<div class="hr-tco-figs">' +
         '<span><b>Capex</b> ' + tcoUsd(t.capex) + '</span>' +
         '<span><b>Opex / yr</b> ' + tcoUsd(t.opexPerYear) + '</span>' +
         '<span><b>' + t.years + '-yr TCO</b> ' + tcoUsd(t.total) + '</span>' +
         (isFinite(t.crossoverYears) ? '<span><b>Opex = capex at</b> yr ' + (Math.round(t.crossoverYears * 10) / 10) + '</span>' : '') +
+        (bpu.usd >= 1 ? '<span title="The fans of the placed cooling spend about ' + Math.round(bpu.fanW).toLocaleString() +
+          ' W pushing air that goes past the racks (bypass air), at the build\'s marginal electricity rate."><b>Bypass fans / yr</b> ' +
+          tcoUsd(bpu.usd) + '</span>' : '') +
       '</div>';
     var body = t.total > 0
       ? '<div class="hr-tco-grid">' +
@@ -693,6 +757,7 @@
          (rez.genUndersized ? ' ⚠ too small' : rez.genTransferGap ? ' ⚠ transfer gap' : ''))
       : 'none';
     var dcTxt = rez.hasDcUps ? pwrKw(rez.dcUpsCapW) : 'none';
+    var bpw = bypassUsdYr(st);   // E23
     var figs = '<div class="hr-tco-figs">' +
         '<span><b>Backup</b> ' + tierTxt + '</span>' +
         '<span><b>Protected</b> ' + pwrW(rez.protectedW) + ' / ' + pwrW(rez.totalEquipW) + '</span>' +
@@ -700,6 +765,8 @@
         '<span><b>Generator</b> ' + genTxt + '</span>' +
         '<span><b>Room UPS</b> ' + dcTxt + '</span>' +
         (rez.feedCount > 0 ? '<span><b>PDU feeds</b> ' + rez.feedCount + '</span>' : '') +
+        (bpw.supplyCfm > 0 ? '<span title="The placed cooling\'s air that goes past the racks instead of through them, and the fan power spent on it."><b>Bypass air</b> ' +
+          Math.round(bpw.frac * 100) + '% · ' + pwrW(bpw.fanW) + ' of fans</span>' : '') +
       '</div>';
     var body = rez.totalEquipW > 0
       ? '<div class="hr-tco-grid">' +
@@ -1843,7 +1910,10 @@
         localStorage.removeItem('hotrack.palettePinned');
         localStorage.removeItem('hotrack.paletteW');
         localStorage.removeItem('hotrack.palFilter');
+        localStorage.removeItem('hotrack.detailFolded');   // UI34
+        localStorage.removeItem('hotrack.bottomFolded');
       } catch (e) {}
+      if (NS.ui && NS.ui.resetPanes) NS.ui.resetPanes();
       applyHideNotes(false);   // reflect the cleared toggle in the open menu
       applyShowKpis(false);    // KPIs default OFF
       applyExtended(true);     // UI30: Extended defaults ON
@@ -1927,6 +1997,10 @@
     // 'open' class), and each Scenarios dropdown category as the pointer
     // enters it (those open on :hover).
     var menuEl = $('hr-menu');
+    if (menuEl) {                                   // UI32
+      menuEl.addEventListener('scroll', refitOpenFlyouts);
+      window.addEventListener('resize', function () { if (menuEl.classList.contains('open')) fitMenu(); });
+    }
     if (menuEl && typeof MutationObserver === 'function') {
       new MutationObserver(function (muts) {
         for (var i = 0; i < muts.length; i++) {
@@ -1991,6 +2065,7 @@
     setTheme: setTheme,
     toggleHiVis: toggleHiVis,
     extendedEnabled: extendedEnabled,
+    extendedTitle: extendedTitle,        // UI33
     toggleExtended: toggleExtended,
     showModal: showModal,
     closeModal: closeModal,

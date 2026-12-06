@@ -7,7 +7,8 @@
  *     widthTiles, heightTiles,     // CFG3: a tile is 1 inch, so these are inches
  *     coolingBtu, powerWatts,
  *     racks: [ { id, modelCid, label, gridCell:[x,y], orientation, rackUnits, maxWatts,
- *                slots: [ {u, deviceId, cid} | null ] } ],   // R5: modelCid = frame model
+ *                slots: [ {u, deviceId, cid} | null ],        // R5: modelCid = frame model
+ *                rails: [ {u, deviceId, cid} | null ] x 2 } ],  // R6: left, right side rails
  *     customCatalog: [...],
  *     scenario: null | { id, locked:{...} },
  *     blocked: [ [x, y, w, h], ... ]  // F26/CFG3: non-floor rectangles inside the room
@@ -59,7 +60,7 @@
   // Blocked floor is a list of [x, y, w, h] rectangles; walls stay one record
   // per tile edge.
   var G = (NS.data && NS.data.GEOM) || { TILE_IN: 1, REAR_CLEAR_IN: 12, RACK_W_IN: 24, RACK_D_IN: 36,
-    INROW_W_IN: 12, INROW_D_IN: 36, COOL_IN: 24, UPLINK_IN: 24, SITE_IN: 10, DOOR_IN: 36, HEAT_CELL_IN: 12 };
+    INROW_W_IN: 12, INROW_D_IN: 36, COOL_IN: 24, UPLINK_IN: 24, SITE_IN: 8, DOOR_IN: 36, HEAT_CELL_IN: 12 };
   function rectOf(x, y, w, h) { return [x, y, x + w, y + h]; }
   function rectsOverlap(a, b) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }
   function rectHas(r, x, y) { return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]; }
@@ -219,6 +220,7 @@
       orientation: opts.orientation || 'N',
       rackUnits: u,
       maxWatts: (opts.maxWatts != null) ? opts.maxWatts : DEFAULTS.maxWatts,
+      capFromPdus: !!opts.capFromPdus,     // R7: cap at the PDUs' rating instead of maxWatts
       // E12-style acquisition for the rack frame: cost = purchase (capex),
       // rentUsdMo = monthly lease (opex), rent = leased when true (default buy).
       cost: rackCost,
@@ -228,7 +230,8 @@
       // null = use the orientation-derived default position.
       portIn: opts.portIn || null,
       portOut: opts.portOut || null,
-      slots: slots
+      slots: slots,
+      rails: [null, null]                  // R6: left and right side rails (0U gear)
     };
   }
 
@@ -299,7 +302,7 @@
     return isInrow(c) ? inrowRectAt(c.gridCell, c.orientation, inrowSize(c)) : blockRect(c.gridCell, G.COOL_IN);
   }
   // N9: an ISP box is UPLINK_IN square, a remote site SITE_IN.
-  function uplinkSize(u) { return (u && u.kind === 'site') ? (G.SITE_IN || 10) : G.UPLINK_IN; }
+  function uplinkSize(u) { return (u && u.kind === 'site') ? (G.SITE_IN || 8) : G.UPLINK_IN; }
   function uplinkRect(u) { return blockRect(u.gridCell, uplinkSize(u)); }
   // The in-row cooler standing on (x, y), or null.
   function inrowAt(room, x, y, exceptId) {
@@ -348,7 +351,9 @@
   // every other rack and in-row cooler (`except` skips ids), and not across
   // an interior wall.
   function rectFits(room, rc, except) {
-    if (!rectPlaceable(room, rc)) return { ok: false, reason: 'out-of-bounds' };
+    // UX2: `blocked` says the footprint is inside the room but on blocked
+    // floor, so the UI can say which (the reason stays 'out-of-bounds').
+    if (!rectPlaceable(room, rc)) return { ok: false, reason: 'out-of-bounds', blocked: rectInRoom(room, rc) };
     var st = standers(room, except);
     for (var i = 0; i < st.length; i++) if (rectsOverlap(st[i].rect, rc)) return { ok: false, reason: 'occupied' };
     if (wallThrough(room, rc)) return { ok: false, reason: 'wall' };
@@ -911,7 +916,7 @@
     if (modelCid && !rackModelEntry(modelCid, room.customCatalog)) return { ok: false, reason: 'not-a-rack' };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     var fit = footprintFits(room, [x, y], orientation || 'N', null, modelCid);
-    if (!fit.ok) return { ok: false, reason: fit.reason };
+    if (!fit.ok) return { ok: false, reason: fit.reason, blocked: !!fit.blocked };
     var r = createRack({ gridCell: [x, y], orientation: orientation || 'N',
                          modelCid: modelCid || null, customCatalog: room.customCatalog });
     room.racks.push(r);
@@ -964,7 +969,7 @@
     if (!r) return { ok: false };
     var x = gridCell[0] | 0, y = gridCell[1] | 0;
     var fit = footprintFits(room, [x, y], r.orientation, rackId);
-    if (!fit.ok) return { ok: false, reason: fit.reason };
+    if (!fit.ok) return { ok: false, reason: fit.reason, blocked: !!fit.blocked };
     r.gridCell = [x, y];
     return { ok: true };
   }
@@ -988,7 +993,7 @@
       // Clear of every rack not moving with us and every in-row cooler (E22);
       // W1: not across an interior wall.
       var fit = rectFits(room, orientRect([nx, ny], r.orientation, s.w, s.d + G.REAR_CLEAR_IN), moving);
-      if (!fit.ok) return { ok: false, reason: fit.reason };
+      if (!fit.ok) return { ok: false, reason: fit.reason, blocked: !!fit.blocked };
       targets.push({ r: r, cell: [nx, ny] });
     }
     return { ok: true, moved: !(dx === 0 && dy === 0), targets: targets };
@@ -1058,6 +1063,7 @@
     if (patch.description != null) r.description = String(patch.description);
     if (patch.color !== undefined) r.color = patch.color || null;
     if (patch.maxWatts != null) r.maxWatts = patch.maxWatts | 0;
+    if (patch.capFromPdus != null) r.capFromPdus = !!patch.capFromPdus;   // R7
     if (patch.cost != null) r.cost = Math.max(0, patch.cost | 0);              // E12: rack purchase price
     if (patch.rentUsdMo != null) r.rentUsdMo = Math.max(0, patch.rentUsdMo | 0); // E12: rack monthly lease
     if (patch.rackUnits != null) {
@@ -1099,6 +1105,40 @@
     return true;
   }
 
+  // R6: a rack has two side rails (index 0 left, 1 right, seen from the
+  // front), each holding one 0U PDU or 0U vertical cable manager without
+  // taking a U. A rail is addressed where a U would be, as RAIL_L (-1) or
+  // RAIL_R (-2), and its record carries that as `u`, like a slot's. Its
+  // device still draws power, costs, leases, locks and (a PDU) takes a UPS
+  // feed exactly as in a U slot. A 0U device may still sit in a U slot.
+  var RAIL_L = -1, RAIL_R = -2;
+  function isRailU(u) { return u === RAIL_L || u === RAIL_R; }
+  function railable(entry) {
+    return !!entry && (entry.u | 0) === 0 && (entry.category === 'pdu' || entry.category === 'cablemgmt');
+  }
+  // The record at U `u` (a slot) or on rail RAIL_L / RAIL_R, or null.
+  function slotAt(rack, u) {
+    if (!rack) return null;
+    if (isRailU(u)) return (rack.rails && rack.rails[-u - 1]) || null;
+    return (rack.slots && rack.slots[u]) || null;
+  }
+  function setSlotAt(rack, u, rec) {
+    if (isRailU(u)) {
+      if (!rack.rails) rack.rails = [null, null];
+      rack.rails[-u - 1] = rec;
+    } else {
+      rack.slots[u] = rec;
+    }
+  }
+  // Whether `entry` can go on rail u: a 0U PDU or cable manager, and the
+  // rail empty or holding `exceptId` (the device being moved).
+  function railFree(rack, u, entry, exceptId) {
+    if (!railable(entry)) return { ok: false, reason: 'not-0u' };
+    var cur = slotAt(rack, u);
+    if (cur && cur.cid && cur.deviceId !== exceptId) return { ok: false, reason: 'rail-taken' };
+    return { ok: true };
+  }
+
   // Place a fresh device. Caller must look up the catalog entry.
   // `opts.locked` (default false) marks the device as pinned in place;
   // moveDevice and removeDevice both refuse to act on a locked slot.
@@ -1115,7 +1155,10 @@
     if (!r) return { ok: false, reason: 'no-rack' };
     if (!entry) return { ok: false, reason: 'no-entry' };
     NS._currentCustomCatalog = room.customCatalog;
-    if (!slotsFree(r, uStart, entry.u || 1)) {
+    if (isRailU(uStart)) {                               // R6: a side rail
+      var rf = railFree(r, uStart, entry);
+      if (!rf.ok) return rf;
+    } else if (!slotsFree(r, uStart, entry.u || 1)) {
       return { ok: false, reason: 'overlap' };
     }
     if (NS.data && NS.data.isBuiltin && !NS.data.isBuiltin(entry.id)) {
@@ -1129,7 +1172,7 @@
     }
     var rec = { u: uStart, deviceId: nextId('d'), cid: entry.id };
     if (opts && opts.locked) rec.locked = true;
-    r.slots[uStart] = rec;
+    setSlotAt(r, uStart, rec);
     return { ok: true, deviceId: rec.deviceId };
   }
 
@@ -1138,7 +1181,7 @@
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
-    var sl = r.slots[uStart];
+    var sl = slotAt(r, uStart);
     if (!sl || !sl.cid) return { ok: false, reason: 'no-slot' };
     if (on == null) on = !sl.locked;
     if (on) sl.locked = true; else delete sl.locked;
@@ -1153,7 +1196,7 @@
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
-    var sl = r.slots[uStart];
+    var sl = slotAt(r, uStart);
     if (!sl || !sl.cid) return { ok: false, reason: 'no-slot' };
     if (rent == null) rent = !sl.rent;
     if (rent) sl.rent = true; else delete sl.rent;
@@ -1168,7 +1211,7 @@
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
-    var sl = r.slots[uStart];
+    var sl = slotAt(r, uStart);
     if (!sl || !sl.cid) return { ok: false, reason: 'no-slot' };
     if (upsDeviceId) sl.feedUps = upsDeviceId; else delete sl.feedUps;
     return { ok: true, feedUps: sl.feedUps || null };
@@ -1206,11 +1249,22 @@
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false, reason: 'no-rack' };
-    var sl = r.slots[uStart];
+    var sl = slotAt(r, uStart);
     if (!sl || !sl.cid) return { ok: false, reason: 'no-slot' };
     if (sl.locked) return { ok: false, reason: 'locked' };
     var entry = NS.data.getEntry(sl.cid, room.customCatalog);
     if (!entry) return { ok: false, reason: 'no-entry' };
+    if (isRailU(uStart) && patch) {
+      // R6: a device on a side rail stays a 0U PDU or cable manager.
+      if (patch.category != null && patch.category !== 'pdu' && patch.category !== 'cablemgmt') {
+        return { ok: false, reason: 'rail' };
+      }
+      if (patch.u != null) {
+        var p2 = {};
+        for (var pk in patch) if (pk !== 'u') p2[pk] = patch[pk];
+        patch = p2;
+      }
+    }
 
     var newU = (patch && patch.u != null) ? Math.max(1, patch.u | 0) : (entry.u || 1);
     if (newU !== (entry.u || 1)) {
@@ -1287,6 +1341,8 @@
       var s = rack.slots[i];
       if (s && s.deviceId === deviceId) return s;
     }
+    var rl = rack.rails || [];                            // R6
+    for (var j = 0; j < rl.length; j++) if (rl[j] && rl[j].deviceId === deviceId) return rl[j];
     return null;
   }
 
@@ -1295,22 +1351,25 @@
     var fr = findRack(room, fromRackId);
     var tr = findRack(room, toRackId);
     if (!fr || !tr) return { ok: false, reason: 'no-rack' };
-    var slot = fr.slots[fromU];
+    var slot = slotAt(fr, fromU);
     if (!slot || !slot.cid) return { ok: false, reason: 'no-slot' };
     if (slot.locked) return { ok: false, reason: 'locked' };
     var entry = NS.data.getEntry(slot.cid, room.customCatalog);
     if (!entry) return { ok: false, reason: 'no-entry' };
     NS._currentCustomCatalog = room.customCatalog;
     if (fromRackId === toRackId && fromU === toU) return { ok: true, noop: true };
-    if (!slotsFree(tr, toU, entry.u || 1, slot.deviceId)) {
+    if (isRailU(toU)) {                                   // R6: onto a side rail
+      var rf = railFree(tr, toU, entry, slot.deviceId);
+      if (!rf.ok) return rf;
+    } else if (!slotsFree(tr, toU, entry.u || 1, slot.deviceId)) {
       return { ok: false, reason: 'overlap' };
     }
-    fr.slots[fromU] = null;
+    setSlotAt(fr, fromU, null);
     var rec = { u: toU, deviceId: slot.deviceId, cid: slot.cid };
     if (slot.locked) rec.locked = true;        // preserve lock across moves
     if (slot.rent) rec.rent = true;            // preserve lease across moves
     if (slot.feedUps) rec.feedUps = slot.feedUps;   // E18: preserve PDU power feed
-    tr.slots[toU] = rec;
+    setSlotAt(tr, toU, rec);
     return { ok: true };
   }
 
@@ -1318,9 +1377,9 @@
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
     if (!r) return { ok: false };
-    var sl = r.slots[uStart];
+    var sl = slotAt(r, uStart);
     if (sl && sl.locked) return { ok: false, reason: 'locked' };
-    r.slots[uStart] = null;
+    setSlotAt(r, uStart, null);
     return { ok: true };
   }
 
@@ -1414,7 +1473,7 @@
   // and `taken(rc)` false.
   function blockFits(room, gridCell, taken, size) {
     var rc = blockRect(gridCell, size || G.COOL_IN);
-    if (!rectPlaceable(room, rc)) return { ok: false, reason: 'out-of-bounds' };
+    if (!rectPlaceable(room, rc)) return { ok: false, reason: 'out-of-bounds', blocked: rectInRoom(room, rc) };   // UX2
     if (taken(rc)) return { ok: false, reason: 'occupied' };
     return { ok: true };
   }
@@ -1952,6 +2011,12 @@
     setPduFeed: setPduFeed,
     editDeviceProperties: editDeviceProperties,
     findSlot: findSlot,
+    slotAt: slotAt,                    // R6: a U slot's record, or a side rail's
+    railFree: railFree,
+    railable: railable,
+    isRailU: isRailU,
+    RAIL_L: RAIL_L,
+    RAIL_R: RAIL_R,
     slotsFree: slotsFree,
     addCustomCatalog: addCustomCatalog,
     removeCustomCatalog: removeCustomCatalog,

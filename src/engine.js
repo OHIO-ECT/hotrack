@@ -29,6 +29,31 @@
 
   // ---- per-rack summary ------------------------------------------------
 
+  // R6: every device record in a rack, its U slots then its two side rails.
+  function rackRecords(rack) {
+    var out = [];
+    if (!rack) return out;
+    var sl = rack.slots || [], rl = rack.rails || [];
+    for (var i = 0; i < sl.length; i++) if (sl[i] && sl[i].cid) out.push(sl[i]);
+    for (var j = 0; j < rl.length; j++) if (rl[j] && rl[j].cid) out.push(rl[j]);
+    return out;
+  }
+
+  // R7: what the rack's PDUs can carry: the sum of their continuous ratings
+  // (80% of amps x volts, data.pduRating), slots and side rails alike.
+  // `list` is each rated PDU's rating; `unrated` counts PDUs whose name and
+  // plug give none.
+  function rackPduCap(rack, catalog) {
+    var recs = rackRecords(rack), w = 0, list = [], unrated = 0;
+    for (var i = 0; i < recs.length; i++) {
+      var e = recs[i] && recs[i].cid && data.getEntry(recs[i].cid, catalog && catalog.customCatalog);
+      if (!e || e.category !== 'pdu') continue;
+      var rt = data.pduRating(e);
+      if (rt) { w += rt.watts; list.push(rt); } else unrated++;
+    }
+    return { watts: w, count: list.length, list: list, unrated: unrated };
+  }
+
   function summarizeRack(rack, catalog) {
     var uUsed = 0, watts = 0, btu = 0;
     var bwUp = 0, bwDn = 0;
@@ -37,9 +62,13 @@
     var deviceCount = 0;
     // E3: UPS runtime accumulators (this rack's own UPS units).
     var upsCount = 0, upsCapW = 0, upsEnergyWmin = 0, protectedW = 0, criticalCount = 0;
-    var slots = rack && rack.slots ? rack.slots : [];
+    var slots = rackRecords(rack);                 // R6: the side rails count too
     var uMax = (rack && rack.rackUnits) || 48;
-    var maxW = (rack && rack.maxWatts) || 10000;
+    // R7: a rack set to follow its PDUs is capped at their rating; with no
+    // rated PDU (or set to Typed) the typed Max W applies.
+    var pduCap = rackPduCap(rack, catalog);
+    var capFromPdus = !!(rack && rack.capFromPdus) && pduCap.watts > 0;
+    var maxW = capFromPdus ? pduCap.watts : ((rack && rack.maxWatts) || 10000);
 
     for (var i = 0; i < slots.length; i++) {
       var s = slots[i];
@@ -86,6 +115,7 @@
     return {
       uUsed: uUsed, uMax: uMax,
       watts: watts, maxWatts: maxW, btu: btu,
+      pdu: pduCap, capFromPdus: capFromPdus,          // R7
       bwUpBps: bwUp, bwDownBps: bwDn,
       abilities: abilities,
       vmCapacity: vmCapacity, gpuCount: gpuCount, storageTB: storageTB,
@@ -208,7 +238,7 @@
         out.push({ severity: 'error', code: 'RACK_OVER_WATTS',
           location: { kind: 'rack', rackId: r.id },
           message: label + ' draws ' + Math.round(s.watts) +
-            ' W (max ' + s.maxWatts + ').' });
+            ' W (max ' + s.maxWatts + (s.capFromPdus ? ', its PDUs\' rating' : '') + ').' });
       }
       // E3/E18: UPS coverage. A rack is "backed" if its critical load is carried
       // by its own UPS, by a PDU feed from a UPS in another rack, or by the room
@@ -277,6 +307,26 @@
         message: 'Cold supply exceeds return capacity - about ' +
           Math.round((1 - ccap.returnedFrac) * 100) +
           '% of the cold air recirculates (no cooling). Add or enlarge return vents.' });
+    }
+    // E23: supply air that goes past the racks it serves (bypass air).
+    var bpa = bypassAir(room, cat), loose = { n: 0, cfm: 0 };
+    for (var bpi = 0; bpi < bpa.pools.length; bpi++) {
+      var bp = bpa.pools[bpi];
+      if (!bp.racks.length) { loose.n++; loose.cfm += bp.supplyCfm; continue; }
+      if (bp.frac < BYPASS_WARN || bp.bypassCfm < BYPASS_MIN_CFM) continue;
+      out.push({ severity: 'warn', code: 'COOL_BYPASS',
+        location: { kind: 'rack', rackId: bp.racks[0] },
+        message: Math.round(bp.frac * 100) + '% of ' + (bp.row ? bp.label + '\'s supply air' : 'the supply air at ' + bp.label) +
+          ' bypasses the equipment: the cooling there sends ' + Math.round(bp.supplyCfm).toLocaleString() +
+          ' CFM and ' + (bp.racks.length === 1 ? 'the rack draws ' : 'the racks draw ') +
+          (bp.rackCfm >= 0.5 ? Math.round(bp.rackCfm).toLocaleString() + '.' : 'none.') });
+    }
+    if (loose.n && loose.cfm >= BYPASS_MIN_CFM) {
+      out.push({ severity: 'warn', code: 'COOL_BYPASS',
+        location: { kind: 'room' },
+        message: (loose.n === 1 ? 'A supply feeds no rack\'s front, so all ' : loose.n + ' supplies feed no rack\'s front, so all ') +
+          Math.round(loose.cfm).toLocaleString() + ' CFM of ' + (loose.n === 1 ? 'its' : 'their') +
+          ' air bypasses the equipment. Supply belongs on the cold aisle, in front of the racks.' });
     }
     var budget = room.scenario && room.scenario.locked && room.scenario.locked.budgetUsd;
     if (budget != null && rs.cost > budget) {
@@ -423,7 +473,7 @@
   function rackNetBw(rack, catalog) {
     var cat = catalog || rack;
     var cap = 0, demandRaw = 0;
-    var slots = rack && rack.slots ? rack.slots : [];
+    var slots = rackRecords(rack);                 // R6
     for (var i = 0; i < slots.length; i++) {
       var s = slots[i];
       if (!s || !s.cid) continue;
@@ -1005,6 +1055,147 @@
              supCfm: supCfm, retCfm: retCfm, returnedFrac: frac };
   }
 
+  // E23: bypass air. Each placed supply feeds the racks whose fronts it
+  // reaches: a floor tile or ceiling diffuser on a rack's intake tiles feeds
+  // that rack, a floor tile under an open-bottom rack feeds it (F24), and an
+  // in-row cooler feeds the racks whose fronts sit within INROW_REACH of its
+  // own (E22). A supply on a hot tile feeds none, as in getCoolSourceCells.
+  // Supplies that feed a common rack pool together, as a cold aisle does,
+  // and a pool's air beyond what its racks draw (btu / (1.08 x 20) CFM each,
+  // as the Airflow layer moves them) goes past them: bypass. A supply that
+  // feeds no rack is all bypass. The base plant has no place on the floor,
+  // so it is left out. Work is on the coarse room, like the heat model.
+  //   { supplyCfm, rackCfm, bypassCfm, frac, fanW, pools: [{ supplies,
+  //     racks, label, row, supplyCfm, rackCfm, bypassCfm, frac, fanW }],
+  //     bySource: { coolSourceId: the share of its pool's air that bypasses },
+  //     flagged: { coolSourceId: true when its pool raises the finding } }
+  // `rackCfm` is every rack's draw; `fanW` the supply fan power spent on the
+  // bypass air (each pool's fans times its bypass share).
+  var BYPASS_WARN = 0.3;          // a pool that sends this share past its racks gets a finding
+  var BYPASS_MIN_CFM = 100;       // ... when that is at least this much air
+  function bypassAir(room, catalog) {
+    catalog = catalog || room;
+    var c = coarseRoom(room), k = gridK(c);
+    var racks = c.racks || [], srcRacks = room.racks || [];
+    var rackCfm = [], intake = Object.create(null), under = Object.create(null), hot = Object.create(null);
+    var i, a, j, t, totRack = 0;
+    var lanesOf = [];
+    for (i = 0; i < racks.length; i++) {
+      var rc = summarizeRack(srcRacks[i], catalog).btu / (1.08 * HOT_AISLE_PROXY_F);
+      rackCfm.push(rc); totRack += rc;
+      var lanes = rackLanes(racks[i], k);
+      lanesOf.push(lanes);
+      for (a = 0; a < lanes.length; a++) {
+        for (j = 0; j < k; j++) {
+          t = lanes[a].intake[j]; (intake[t.x + ',' + t.y] = intake[t.x + ',' + t.y] || []).push(i);
+          t = lanes[a].under[j];  under[t.x + ',' + t.y] = i;
+          t = lanes[a].exhaust[j]; hot[t.x + ',' + t.y] = true;
+        }
+      }
+    }
+    var cs = c.coolSources || [], sup = [];
+    for (i = 0; i < cs.length; i++) {
+      var s = cs[i];
+      if (s.role === 'return' || !((s.cfm | 0) > 0)) continue;
+      var fed = Object.create(null);
+      if (s.kind === 'inrow') {
+        var ref = rackLanes({ gridCell: s.gridCell, orientation: s.orientation }, k)[0].intake[0];
+        for (var r = 0; r < racks.length; r++) {
+          var d = 1e9;
+          for (a = 0; a < lanesOf[r].length; a++) {
+            for (j = 0; j < k; j++) {
+              t = lanesOf[r][a].intake[j];
+              d = Math.min(d, Math.abs(t.x - ref.x) + Math.abs(t.y - ref.y));
+            }
+          }
+          if (d / k <= INROW_REACH) fed[r] = true;
+        }
+      } else {
+        // On a rack's intake (or under it), a supply's air also spreads
+        // along the cold aisle to the racks beside: any rack whose intake
+        // lies within one 2 ft run of it.
+        var tiles = [], onFront = false;
+        for (var sb = 0; sb < k * k; sb++) {
+          var tx = (s.gridCell[0] | 0) + (sb % k), ty = (s.gridCell[1] | 0) + ((sb / k) | 0), key = tx + ',' + ty;
+          if (hot[key]) continue;
+          tiles.push([tx, ty]);
+          if (intake[key]) onFront = true;
+          if (s.kind === 'floor' && under[key] != null) { fed[under[key]] = true; onFront = true; }
+        }
+        for (var r2 = 0; onFront && r2 < racks.length; r2++) {
+          for (a = 0; a < lanesOf[r2].length && !fed[r2]; a++) {
+            for (j = 0; j < k && !fed[r2]; j++) {
+              t = lanesOf[r2][a].intake[j];
+              for (var tq = 0; tq < tiles.length; tq++) {
+                if (Math.abs(t.x - tiles[tq][0]) + Math.abs(t.y - tiles[tq][1]) <= k) { fed[r2] = true; break; }
+              }
+            }
+          }
+        }
+      }
+      sup.push({ id: s.id, cfm: s.cfm | 0, watts: s.watts || 0,
+                 racks: Object.keys(fed).map(Number) });
+    }
+    // Pool the supplies that share a rack.
+    var parent = [], owner = Object.create(null);
+    function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+    for (i = 0; i < sup.length; i++) parent.push(i);
+    for (i = 0; i < sup.length; i++) {
+      for (a = 0; a < sup[i].racks.length; a++) {
+        var ri = sup[i].racks[a];
+        if (owner[ri] == null) owner[ri] = i;
+        else parent[find(i)] = find(owner[ri]);
+      }
+    }
+    var byRoot = Object.create(null), pools = [];
+    for (i = 0; i < sup.length; i++) {
+      var root = find(i), p = byRoot[root];
+      if (!p) { p = byRoot[root] = { supplies: [], idx: Object.create(null), supplyCfm: 0, fanW0: 0 }; pools.push(p); }
+      p.supplies.push(sup[i].id); p.supplyCfm += sup[i].cfm; p.fanW0 += sup[i].watts;
+      for (a = 0; a < sup[i].racks.length; a++) p.idx[sup[i].racks[a]] = true;
+    }
+    var out = { supplyCfm: 0, rackCfm: totRack, bypassCfm: 0, frac: 0, fanW: 0, pools: [],
+                bySource: Object.create(null), flagged: Object.create(null) };
+    for (i = 0; i < pools.length; i++) {
+      p = pools[i];
+      var idx = Object.keys(p.idx).map(Number).sort(function (x, y) { return x - y; });
+      var drawn = 0;
+      for (a = 0; a < idx.length; a++) drawn += rackCfm[idx[a]];
+      var byp = Math.max(0, p.supplyCfm - drawn), fr = p.supplyCfm > 0 ? byp / p.supplyCfm : 0;
+      var nm = poolName(idx.map(function (n) { return srcRacks[n]; }), idx);
+      var pool = { supplies: p.supplies, racks: idx.map(function (n) { return srcRacks[n].id; }),
+                   label: nm.label, row: nm.row, supplyCfm: p.supplyCfm, rackCfm: drawn,
+                   bypassCfm: byp, frac: fr, fanW: p.fanW0 * fr };
+      out.pools.push(pool);
+      out.supplyCfm += p.supplyCfm; out.bypassCfm += byp; out.fanW += pool.fanW;
+      // `flagged`: the supplies of a pool that raises a COOL_BYPASS finding.
+      var warn = fr >= BYPASS_WARN && byp >= BYPASS_MIN_CFM;
+      for (a = 0; a < p.supplies.length; a++) {
+        out.bySource[p.supplies[a]] = fr;
+        if (warn) out.flagged[p.supplies[a]] = true;
+      }
+    }
+    out.frac = out.supplyCfm > 0 ? out.bypassCfm / out.supplyCfm : 0;
+    return out;
+  }
+  // E23: what to call a pool's racks. Racks labeled with the same one or
+  // two letters and a number (A1, A2, A3) are "Row A"; otherwise their
+  // labels (or R1, R2 by position, as the findings name them), up to four,
+  // or the first three and a count.
+  function poolName(rs, idx) {
+    var labels = rs.map(function (r, n) { return r.label || ('R' + (idx[n] + 1)); });
+    var pre = null, row = rs.length > 1;
+    for (var n = 0; n < rs.length && row; n++) {
+      var m = rs[n].label && /^([A-Za-z]{1,2})[- ]?\d+$/.exec(String(rs[n].label).trim());
+      if (!m || (pre != null && m[1].toUpperCase() !== pre)) row = false;
+      else pre = m[1].toUpperCase();
+    }
+    if (row) return { label: 'Row ' + pre, row: true };
+    if (labels.length > 4) return { label: labels.slice(0, 3).join(', ') + ' and ' + (labels.length - 3) + ' more', row: false };
+    if (labels.length > 1) return { label: labels.slice(0, -1).join(', ') + ' and ' + labels[labels.length - 1], row: false };
+    return { label: labels[0] || '', row: false };
+  }
+
   // Baseline cost of cooling the (empty) room to its desired temp.
   // Scales with floor area and how far below the uncooled-ambient
   // baseline (90°F) the target sits - colder + bigger ⇒ pricier. At
@@ -1261,7 +1452,7 @@
     var byId = Object.create(null);
     var rackLoad = [], rackCrit = [], pduFeeds = [];   // pduFeeds: {rackIdx, upsId}
     for (var i = 0; i < racks.length; i++) {
-      var slots = racks[i].slots || [];
+      var slots = rackRecords(racks[i]);           // R6: a rail PDU's feed counts
       var load = 0, crit = false;
       for (var j = 0; j < slots.length; j++) {
         var sl = slots[j];
@@ -1910,6 +2101,10 @@
   }
 
   NS.engine = {
+    rackRecords: rackRecords,          // R6: a rack's slot and side-rail records
+    rackPduCap: rackPduCap,            // R7: what a rack's PDUs can carry
+    bypassAir: bypassAir,              // E23: supply air that goes past the racks
+    BYPASS_WARN: BYPASS_WARN,
     summarizeRack: summarizeRack,
     summarizeRoom: summarizeRoom,
     validateBuild: findings,

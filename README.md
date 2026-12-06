@@ -26,7 +26,8 @@ server.
 1. **Place racks** on the overhead room view (`+ Rack`, click a tile).
    Rotate with `R`. Drag to reposition.
 2. **Drag equipment** from the left-edge palette into U slots on the
-   rack elevation pane below. Built-in default tier covers generic
+   rack elevation in the Detail pane at the right (0U PDUs and cable
+   managers can go on its side rails). Built-in default tier covers generic
    teaching items (1U server, 4U GPU pod, 2U NAS, …). Click the
    **Extended** badge at the top of the palette to fold in 50
    real-vendor items (Dell, HPE, Cisco, Arista, Juniper, NetApp,

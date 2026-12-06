@@ -118,7 +118,7 @@
     INROW_W_IN: 12, INROW_D_IN: 36,
     COOL_IN: 24,
     UPLINK_IN: 24,
-    SITE_IN: 10,
+    SITE_IN: 8,
     DOOR_IN: 36,
     HEAT_CELL_IN: 12
   };
@@ -361,6 +361,33 @@
     return { kind: 'pdu', c13: c13, c19: c19, input: e.plugStyle || '', horiz: false, lcd: lcd };
   }
 
+  // R7: a PDU's rated input, read from its name ("30A 208V") or, failing
+  // that, its plug: NEMA L6-30 is 30 A at 208 V, 5-20 or L5-20 is 20 A at
+  // 120 V, IEC 60309 32A is 32 A at 230 V. Three-phase plugs (L15, L21, L22)
+  // carry the square root of 3 more. `watts` is the continuous load the
+  // electrical code allows on the circuit: 80% of amps x volts. null when
+  // neither the name nor the plug gives a rating.
+  var NEMA_VOLTS = { 5: 120, 6: 208, 14: 240, 15: 208, 21: 208, 22: 400 };
+  var NEMA_3PH = { 15: 1, 21: 1, 22: 1 };
+  function pduRating(e) {
+    if (!e || e.category !== 'pdu') return null;
+    var n = (e.name || '') + ' ' + (e.model || '');
+    var plug = String(e.plugStyle || '').toUpperCase();
+    var amps = 0, volts = 0, phase3 = false, m;
+    if ((m = /60309\D*?(\d+)\s*A/.exec(plug))) { amps = +m[1]; volts = 230; }
+    else if ((m = /(?:NEMA\s*)?\b(L?)(\d{1,2})-(\d{2})/.exec(plug))) {
+      var cfg = +m[2];
+      amps = +m[3];
+      volts = NEMA_VOLTS[cfg] || 0;
+      phase3 = !!NEMA_3PH[cfg];
+    }
+    if ((m = /\b(\d+(?:\.\d+)?)\s*A\b/.exec(n))) amps = +m[1];
+    if ((m = /\b(\d{3})\s*V\b/i.exec(n))) volts = +m[1];
+    if (!(amps > 0) || !(volts > 0)) return null;
+    var va = amps * volts * (phase3 ? Math.sqrt(3) : 1);
+    return { amps: amps, volts: volts, phase3: phase3, va: Math.round(va), watts: Math.round(va * 0.8) };
+  }
+
   // Pretty BTU = watts * 3.412 unless overridden.
   function btuOf(entry) {
     if (!entry) return 0;
@@ -431,6 +458,7 @@
     getEntry: getEntry,
     faceSpec: faceSpec,
     rearSpec: rearSpec,
+    pduRating: pduRating,            // R7: a PDU's amps, volts and 80% continuous watts
     btuOf: btuOf,
     rentOf: rentOf,
     optionUnit: optionUnit,
