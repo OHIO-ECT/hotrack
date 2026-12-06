@@ -181,7 +181,7 @@ console.log(Hotrack.encoding.encodePayload({}, st));   // paste this into the st
 
 <h2 id="troubleshooting">Troubleshooting and gotchas</h2>
 <ul>
-  <li><strong>Firefox resets the palette layout and the Extended toggle on reload.</strong> By design - the Izzy umbrella requires that pages start at defaults on reload. The build on screen stays (a reload in the same tab brings it back, scenario and all), URL-fragment loads (<code>index.html#code</code>) still work, and the theme, high-visibility, hide-notes and KPI preferences are kept.</li>
+  <li><strong>A reload keeps everything, on every browser.</strong> The build on screen comes back (a reload in the same tab brings it back, scenario and all), URL-fragment loads (<code>index.html#code</code>) still work, and the theme, high visibility, hide notes, KPIs, Extended toggle and palette layout are all kept. Settings → Clear All Local Data resets the preferences.</li>
   <li><strong>Very large share codes</strong> (large rooms with many devices and custom catalog entries) can exceed ~8,000 characters, which some chat tools refuse as a URL. Hand out the bare code in chat in that case; the Load Code modal accepts either.</li>
   <li><strong>Custom-device id collisions</strong> are resolved by overwrite, most-recent-wins. Namespace your ids (e.g. <code>dellr650</code>, <code>hpe-dl380g11</code>) to keep distinct.</li>
   <li><strong>Lock state persists in the code.</strong> If you forget to unlock something before exporting a "blank" starter, students inherit the lock. Double-check before distributing.</li>

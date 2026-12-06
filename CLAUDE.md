@@ -51,7 +51,9 @@ src/engine.js      Hotrack.engine   # pure: summarize, validate, heat field
 src/room.js        Hotrack.room     # state model + mutators
 src/encoding.js    Hotrack.encoding # LZ share-code (encode/decode/rehydrate)
 src/scenarios.js   Hotrack.scenarios# built-in library, lockedConstraints
+src/airflow.js     Hotrack.airflow  # E24: air model + particles (Airflow layer)
 src/ui.js          Hotrack.ui       # three-pane DOM, drag/drop, zoom, resize
+src/threed.js      Hotrack.threed   # the 3D view (WebGL), opened from the room
 src/iz-about.js    IzAbout          # the standard ECT About box: a byte-for-byte
                                     # copy of the canonical file in Nightshift
                                     # (OHIO-ECT/nightshift); never edit it here
@@ -60,7 +62,7 @@ src/app.js                          # boot: fetch CSVs, then mount (or boot erro
 ```
 
 Dependency direction is strict: data → engine → room → encoding/scenarios
-→ ui/menu → app. Never let a lower module reach up.
+→ airflow → ui/threed/menu → app. Never let a lower module reach up.
 
 ## Catalog - single source of truth (`files/catalog.csv`)
 
@@ -105,7 +107,7 @@ so a faculty member loading a student's code that references a Dell
 R650 still resolves the device. The toggle only gates palette display.
 It is ON by default (user 2026-12-05: "Extended should be on by
 default"): only a saved `hotrack.catalogExt` of '0' starts it off, so
-clearing the key (Firefox boot, Clear All Local Data) turns it back on.
+clearing the key (Clear All Local Data) turns it back on.
 
 ## Invariants (do not break)
 
@@ -119,16 +121,15 @@ clearing the key (Firefox boot, Clear All Local Data) turns it back on.
      it; it's how default-elision regressions surface.
    - Locked devices ride as `l: 1` in slot records; omitted when unlocked.
 
-2. **Firefox reset rule.** `menu.resetFFDefaults` clears only the
-   *transient* prefs on Firefox boot: the extended-catalog toggle
-   (`hotrack.catalogExt`) and palette layout (`hotrack.palettePinned`,
-   `hotrack.paletteW`, `hotrack.palFilter`). The *sticky* user prefs -
-   `hotrack.theme`, `hotrack.hivis`, `hotrack.hideNotes` - are
-   deliberately NOT cleared here; they survive a Firefox ctrl+shift+r and
-   are removed only by "Clear All Local Data" (per explicit user request,
-   reversing the original "all prefs reset on FF" behavior). **It must
-   never touch `location.hash`** - `encoding.applyHashIfPresent()` runs
-   AFTER the reset so URL-fragment loads survive. Don't add
+2. **Reload rule: nothing resets.** Every `localStorage` pref is sticky
+   on every browser, Firefox included: `hotrack.theme`, `hotrack.hivis`,
+   `hotrack.hideNotes`, `hotrack.showKpis`, `hotrack.catalogExt` and the
+   palette layout (`hotrack.palettePinned`, `hotrack.paletteW`,
+   `hotrack.palFilter`). Only "Clear All Local Data" removes them. Firefox
+   used to clear the last four at boot (`menu.resetFFDefaults`, the Izzy
+   umbrella's rule); the user dropped that on 2026-12-06 ("q3 - 2", UI37),
+   so don't bring it back. Boot must never touch `location.hash`:
+   `encoding.applyHashIfPresent()` reads it. Don't add
    `location.hash = ''` anywhere in boot.
    **The build survives a reload, Ctrl+Shift+R included, on every
    browser** (UI36, user 2026-12-06: "I don't want the entire app to reset
@@ -278,10 +279,10 @@ Don't reverse these without asking:
   (0,2,2) beats `.ect-nav-menu a.hr-menu-danger` (0,2,1). When adding
   themed overrides, spell them out per-theme or you'll get silent
   overrides. The danger rule in `styles.css` is the cautionary tale.
-- Sticky localStorage keys (survive a Firefox ctrl+shift+r; cleared only
-  by "Clear All Local Data"): `hotrack.theme`, `hotrack.hivis`,
-  `hotrack.hideNotes`. Transient keys (reset on Firefox boot via
-  `resetFFDefaults`): `hotrack.catalogExt` + the palette-layout keys.
+- Every localStorage key is sticky (survives a ctrl+shift+r on every
+  browser; cleared only by "Clear All Local Data"): `hotrack.theme`,
+  `hotrack.hivis`, `hotrack.hideNotes`, `hotrack.showKpis`,
+  `hotrack.catalogExt` and the palette-layout keys (UI37).
 
 ## State shapes (canonical)
 
@@ -382,6 +383,19 @@ they offer 450 Gbps, so UPLINK_OVER fires on purpose too. Since SC12 they carry 
 user's names, in the user's order: Combined 009-011, 011 Single Row, 011
 Twin Rows, 011 Twin Rows, End Cooler, 011 Twin Rows, Split Coolers,
 Combined 009-011, Facing East, Combined 007-011.
+
+**Airflow layer (E24).** The badge cycles Racks, Connections, Overhead,
+Raised Floor, Airflow (`ui.armed` null, `'connections'`, `'add-diffuser'`,
+`'add-floor'`, `'airflow'`). Airflow has no equipment: it draws the air
+from `airflow.model` (6 in cells, a potential flow: racks move
+`btu / (1.08 x 20)` CFM front to back, in-row coolers their `cfm` back to
+front, supplies and returns over their 24 in squares, the base plant mixed
+in evenly) as particles on `#hr-air`, colored on a per-room temperature
+scale, with the CFM rows and one verdict (bypass, recirculation, no
+cooling) in the details pane. 3D has an Airflow toggle, on when 3D opens
+from this layer. It is a picture only: no findings, and the heat map and
+totals don't read it. The plan can't show air over the rack tops, so an
+overhead return draws around the row ends. Details in the maintainer docs.
 
 Share-code payload (pre-compression):
 

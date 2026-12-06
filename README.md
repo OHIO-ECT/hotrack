@@ -67,7 +67,7 @@ Full docs live in [`docs/`](docs/index.html):
   & locks, custom catalog, reviewing student builds.
 - **[docs/maintainer.html](docs/maintainer.html)** - `file://` constraint
   vs. HTTP, module boundaries, share-code schema, heat-diffusion
-  algorithm, the CSV-at-boot catalog loader, Firefox-reset invariant,
+  algorithm, the CSV-at-boot catalog loader, reload rules,
   verification harness.
 
 ## Project files
@@ -84,13 +84,13 @@ Full docs live in [`docs/`](docs/index.html):
 
 Vanilla JS, no build, IIFE modules attached to `window.Hotrack`.
 Classic `<script>` tags loaded in order (`data → engine → room →
-encoding/scenarios → ui/menu → app`). Catalog loads from
+encoding/scenarios → airflow → ui/threed/menu → app`). Catalog loads from
 `files/catalog.csv` at boot via `fetch()`; the embedded default tier in
 `src/data.js` is the offline fallback. Share codes are LZ-String
-compressed JSON (ENE-style). State is never persisted between reloads;
-only the theme and high-visibility preferences live in `localStorage`.
-Firefox is required to reset those two on every reload (Izzy umbrella
-rule). Drag/drop uses Pointer Events, not HTML5 dragstart.
+compressed JSON (ENE-style). A reload keeps the tab's build (saved in
+`sessionStorage`) and every preference (`localStorage`) on every
+browser, Firefox included. Drag/drop uses Pointer Events, not HTML5
+dragstart.
 
 ## Author
 

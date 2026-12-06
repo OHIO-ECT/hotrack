@@ -1217,6 +1217,24 @@ html[data-theme="dark"] .ect-nav-menu a.hr-menu-disabled {
 .hr-conn-mode .hr-door-svg   { pointer-events: none; }
 .hr-conn-mode .hr-rack-elev .hr-rack-strip { pointer-events: none; opacity: 0.55; }
 .hr-conn-svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+/* E24: the Airflow layer. The streaks canvas sits over everything and takes
+   no clicks; the heat map dims, both cooling layers show (faded) so the
+   supplies and returns the air runs between stay in view, and the racks,
+   doors and ISP boxes go inert: the layer only looks. */
+.hr-air { position: absolute; left: 0; top: 0; z-index: 7; pointer-events: none; display: none; }
+.hr-air-mode .hr-air { display: block; }
+.hr-air-mode .hr-heat { opacity: 0.45; }
+.hr-air-mode .hr-room-cool { display: block; opacity: 0.7; }
+.hr-air-mode .hr-rack-tile,
+.hr-air-mode .hr-inrow,
+.hr-air-mode .hr-door-svg,
+.hr-air-mode .hr-demarc { pointer-events: none; }
+.hr-air-legend { display: block; margin: 10px 0 6px; max-width: 320px; }
+.hr-air-bar { display: block; height: 12px; border-radius: 3px; border: 1px solid var(--hr-border, rgba(0,0,0,0.2)); }
+.hr-air-ticks { display: flex; justify-content: space-between; font-size: 0.85em; opacity: 0.85; margin-top: 2px; }
+.hr-air-stats { display: block; margin: 8px 0; }
+.hr-air-row { display: block; line-height: 1.5; }
+.hr-air-say { display: block; margin-top: 6px; }
 .hr-link {
   stroke: #3aa6e3;
   stroke-width: 2.5;
@@ -2228,6 +2246,7 @@ html[data-theme="dark"] .hr-blocked {
 .hr-cool-badge[data-layer="connections"] { background: #6a3fb0; color: #fff; border-color: #583394; }
 .hr-cool-badge[data-layer="overhead"]    { background: #0e8a8a; color: #fff; border-color: #0b7070; }
 .hr-cool-badge[data-layer="floor"]       { background: #9c7d00; color: #fff; border-color: #806600; }
+.hr-cool-badge[data-layer="airflow"]     { background: #2e7d4f; color: #fff; border-color: #24633e; }
 .hr-cool-badge[data-layer]:hover { filter: brightness(1.1); color: #fff; }
 
 /* Header "Scenarios" dropdown button (right of the hamburger).

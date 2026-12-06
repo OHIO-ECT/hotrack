@@ -3,7 +3,7 @@
  *
  * The equipment catalog is the single source of truth in
  * files/catalog.csv, so it MUST load before the UI can render. Order:
- *   1. menu.init()  ── theme + hi-vis + Firefox pref reset + menu chrome.
+ *   1. menu.init()  ── theme + hi-vis + menu chrome.
  *                       Runs first so the loading/error screens are themed
  *                       and the scenario flyout re-renders via
  *                       onScenarioLoad once scenarios.csv arrives.
@@ -90,7 +90,7 @@
     saveBuild();
   }
 
-  // 1. menu chrome (also: theme + Firefox preference reset)
+  // 1. menu chrome (also: theme + hi-vis)
   NS.menu.init();
 
   // 2. loading state while the catalog fetches

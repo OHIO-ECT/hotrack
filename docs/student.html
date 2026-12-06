@@ -32,6 +32,7 @@
       <li><a href="#power-resilience">Power resilience: UPS and generator</a></li>
       <li><a href="#the-heat-map">The heat map</a></li>
       <li><a href="#cooling-and-connections">Cooling and connection layers</a></li>
+      <li><a href="#airflow">The Airflow layer</a></li>
       <li><a href="#undo-redo">Undo and redo</a></li>
       <li><a href="#zoom-and-resize">Zoom and resize</a></li>
       <li><a href="#scenarios">Scenarios</a></li>
@@ -85,7 +86,7 @@
   <li><strong>White</strong> (off): only the generic teaching items are shown - 1U Eco / Standard / High-Density Server, 4U GPU Pod (4x / 8x), 2U / 3U / 4U NAS, 1G / 10G / 100G switches, 3 / 6 / 10 kVA UPS, two PDUs.</li>
   <li><strong>Green</strong> (on, the default; click to turn it off): folds in 29 real-vendor items - Dell PowerEdge R650 / R660 / R750 / R760xa / XE9680; HPE ProLiant DL360 / DL380 Gen11 + Apollo 6500; Lenovo SR630 V3; Supermicro 1029U / 821GE; NVIDIA DGX H100; Cisco Catalyst 9300-48P + Nexus 93180YC-FX3; Arista 7050SX3 + 7060CX-32S; Juniper QFX5120; NetApp AFF C250; Pure FlashArray //X20; Dell PowerStore 500T; QNAP TS-h2490FU; APC Smart-UPS / Symmetra / AP8959 / AP8941; Eaton 9PX / ePDU; Raritan PX3. Vendor entries carry a green chip (<code>Dell</code>, <code>HPE</code>, <code>Cisco</code>, …) next to the name.</li>
 </ul>
-<p>Extended starts on. Turning it off persists across reloads (except on Firefox, which turns it back on at every reload). When you <em>place</em> a vendor device, its full spec is copied into the share code's custom catalog automatically - so a faculty member opening your build later sees the exact device even if they have Extended off, or are running from a USB stick where the vendor catalog can't load.</p>
+<p>Extended starts on. Turning it off persists across reloads. When you <em>place</em> a vendor device, its full spec is copied into the share code's custom catalog automatically - so a faculty member opening your build later sees the exact device even if they have Extended off, or are running from a USB stick where the vendor catalog can't load.</p>
 
 <p>See <a href="faculty.html#custom-catalog">Faculty Guide → Custom catalog</a> for how to add your own device (vendor not on the list, or a teaching-specific variant).</p>
 
@@ -149,9 +150,10 @@
 <blockquote>
   <p>The gradient is a visual proxy, not a CFD model. Don't read absolute tile temperatures from it. Do read the relative concentration of heat against your room's cooling cap (the top readout's BTU number).</p>
 </blockquote>
+<p>A room with enough cooling may show little or no bloom at all. The heat is still there: the air carries it away before it builds up. The <a href="#airflow">Airflow layer</a> shows where it goes.</p>
 
 <h2 id="cooling-and-connections">Cooling and connection layers</h2>
-<p>The <strong>Layer</strong> button in the header cycles the overhead view through four layers: <em>Racks</em>, <em>Connections</em>, <em>Overhead</em>, and <em>Raised Floor</em>. Each layer interacts only with its own objects.</p>
+<p>The <strong>Layer</strong> button in the header cycles the overhead view through five layers: <em>Racks</em>, <em>Connections</em>, <em>Overhead</em>, <em>Raised Floor</em>, and <em>Airflow</em>. Each layer interacts only with its own objects; Airflow has none and only shows how the air moves (see <a href="#airflow">The Airflow layer</a>).</p>
 <ul>
   <li><strong>Cooling is directional - hot aisle / cold aisle.</strong> The <em>Raised Floor</em> and <em>Overhead</em> (ceiling) layers are the two air-delivery systems. On a cooling layer the palette groups its gear as <strong>Raised Floor (Cooling)</strong> or <strong>Ceiling (Cooling)</strong>, and each entry shows its nameplate capacity in BTU/hr right in its name (a return grille shows the heat it <em>drains</em>). The raised-floor perforated tiles, high-flow grate, and active fan tile are the under-floor plenum's supply; the ceiling diffusers are the overhead supply. There are two kinds of unit:
     <ul>
@@ -162,6 +164,19 @@
     <br><strong>Pick a unit from the Equipment palette first, then click a tile to place it</strong> - clicking an empty tile with nothing selected won't drop a default unit. So <em>placement</em> matters: the winning play is blue on the front, orange on the back, near each other. Cooling units copy and paste like any other object (see <a href="#copy-paste">Copy and paste</a>). (A room-level UPS and a generator are set in the Data Center Floor editor; see <a href="#power-resilience">Power resilience</a>.)</li>
   <li><strong>In-row coolers.</strong> An in-row cooler stands in the row like a narrow rack instead of hanging from the ceiling or sitting in the floor, so it lives on the <em>Racks</em> layer, in the palette's <strong>In-Row Cooling</strong> group. Pick one, then click a tile to stand it there (it stays armed so you can place several; Esc puts it down). It blows cold air out its front into the cold aisle, where the racks beside it draw it in, and pulls the same air back in from the hot aisle behind it: a supply and a return in one unit, so its air never recirculates. Face it the same way as its row, blue strip on the cold aisle and orange on the hot aisle: select it and press <strong>R</strong>, or right-click it and choose Rotate. It cools the racks nearest it the most, so stand coolers between racks, not across the room from them. It is 1 ft wide on the 1 ft grid and takes a whole tile on the 2 ft grid, and its fan power counts in the room's power. Drag it to move it; <strong>Delete</strong> removes it.</li>
   <li><strong>Connections.</strong> On the Connections layer, place an <strong>ISP</strong> demarc and draw links from each rack's OUT port up toward it (racks can daisy-chain). The engine flows each rack's north-south traffic up the tree and checks it against the rack's switch capacity and the ISP's rate. Uplinks copy and paste too.</li>
+</ul>
+
+<h2 id="airflow">The Airflow layer</h2>
+<p>The fifth layer, <strong>Airflow</strong>, shows the air moving through the room. Streaks run from the cooling into the racks' fronts, out their backs, and on to the returns and the backs of the in-row coolers. Each streak takes the color of the air it is in: blue for cold, through green and yellow, to red for hot. The scale fits each room, so even a well cooled room shows its warm exhaust; the legend in the details pane gives its degrees.</p>
+<p>That is what the layer is for. When a room has enough cooling, the heat map shows little or no heat, because the air carries it out before it builds up. The streaks show that air at work: cold air drawn into the fronts, warm air pushed out the backs, and the returns and coolers taking it away.</p>
+<ul>
+  <li><strong>What moves the air.</strong> A rack moves air in proportion to its heat, so an empty rack moves none and its streaks go around it. An in-row cooler pulls warm air in its back and blows cold air out its front. A supply tile or diffuser adds its air where it stands; a return takes air away there. Walls, closed doors and blocked floor stop the air.</li>
+  <li><strong>The details pane</strong> lists the air each part moves, in cubic feet a minute (CFM): the racks (and how many of them move any), the in-row coolers, the supplies, the returns, and the room's base cooling. Below the list, one line says what to look for: cooling that sends out more air than the racks draw, so the extra goes past them (<em>bypass air</em>); racks that draw more than the cooling sends, so some of their warm exhaust curls back around to their fronts; or no cooling unit on the floor at all.</li>
+  <li><strong>The base cooling</strong> set in the Data Center Floor editor has no place on the floor, so the layer mixes its air in evenly everywhere. Place supplies, returns and in-row coolers to see the air take a path.</li>
+  <li><strong>Read only.</strong> The layer has no equipment of its own, and clicks on the floor do nothing. Switch layers to change the build; the streaks follow every change.</li>
+  <li><strong>From above.</strong> The overhead view is a floor plan, so it can't show air rising over the tops of the racks. A ceiling return draws its air around the ends of the rows instead.</li>
+  <li><strong>In 3D</strong>, the <strong>Airflow</strong> button in the 3D toolbar shows the same air as moving points: warm air rises toward the ceiling and cold air sinks, and a rack's front or a ceiling return pulls the air to its own height. It is already on when you open 3D from the Airflow layer, and it works alongside the Connections view.</li>
+  <li>With your system set to reduce motion, the layer draws still arrows in place of the moving streaks.</li>
 </ul>
 
 <h2 id="zoom-and-resize">Zoom and resize</h2>
@@ -207,7 +222,7 @@
   <li><strong>High-Visibility Mode</strong> - Settings → High-Visibility Mode. Bumps the base font size and weight and increases contrast.</li>
   <li><strong>Hide Notes</strong> - Settings → Hide Notes suppresses the scenario notes auto-popup.</li>
   <li><strong>Show KPIs</strong> - Settings → Show KPIs adds the operational metric tokens to the top bar (off by default).</li>
-  <li>Theme, high-visibility, hide-notes, and show-KPIs persist across reloads (even a Firefox hard refresh); they're cleared only by Settings → Clear All Local Data.</li>
+  <li>Theme, high-visibility, hide-notes, show-KPIs, Extended and the Equipment palette's pin, width and filter persist across reloads (even a hard refresh); they're cleared only by Settings → Clear All Local Data.</li>
 </ul>
 
 <h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>

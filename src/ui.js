@@ -45,7 +45,7 @@
   var MIN_ROW_PX = 16;
   var MAX_ROW_PX = 48;
 
-  // Equipment palette: pin + width persistence (V9-style reset on Firefox).
+  // Equipment palette: pin + width persistence (sticky on every browser, UI37).
   var PAL_PIN_KEY   = 'hotrack.palettePinned';
   var PAL_WIDTH_KEY = 'hotrack.paletteW';
   var PAL_FILT_KEY  = 'hotrack.palFilter';
@@ -86,6 +86,7 @@
   function applyState(newState) {
     var prevSel = ui.selection;
     state = newState;
+    air.dirty = true;                 // E24: the Airflow layer's model is for the old build
     // Preserve the prior selection across undo/redo (and other restores)
     // when the target still exists. Without this, undoing a device move
     // strips the selection ring and the details pane snaps back to room
@@ -139,6 +140,7 @@
     if (ui.recomputeTimer) clearTimeout(ui.recomputeTimer);
     ui.recomputeTimer = setTimeout(function () {
       ui.recomputeTimer = null;
+      air.dirty = true;               // E24: rebuild the air model with the heat
       ui.heatCache = deps.engine.computeHeatField(state, state);
       ui.lastSummary = deps.engine.summarizeRoom(state, state);
       ui.lastFindings = deps.engine.validateBuild(state, state);
@@ -301,6 +303,7 @@
             '<div id="hr-room-cool-overhead" class="hr-room-cool hr-room-cool-overhead" aria-hidden="true"></div>' +
             '<div id="hr-room-conn" class="hr-room-conn" aria-hidden="true"></div>' +
             '<div id="hr-room-demarc" class="hr-room-demarc" aria-hidden="true"></div>' +
+            '<canvas id="hr-air" class="hr-air" aria-hidden="true"></canvas>' +
           '</div>' +
         '</div>' +
         '<div id="hr-toasts" class="hr-toasts" aria-live="polite"></div>' +
@@ -344,6 +347,7 @@
     }
     els.top           = $('hr-top');
     els.heat          = $('hr-heat');
+    els.air           = $('hr-air');           // E24: the Airflow layer's streaks
     els.roomView      = $('hr-room-view');
     els.room          = $('hr-room');
     els.roomGrid      = $('hr-room-grid');
@@ -429,6 +433,8 @@
       // W1/W3: Draw Walls and Add Doors, armed from the same pane.
       if (ui.armed === 'draw-walls') { startWallDraw(ev); return; }
       if (ui.armed === 'add-doors')  { toggleDoorAt(ev); return; }
+      // E24: the Airflow layer only shows the air; a click does nothing.
+      if (ui.armed === 'airflow') { select({ kind: 'none' }); return; }
       var layer = currentLayer();
       // N7: the ISP demarc box is visible + draggable on every non-conn
       // layer. Left-click selects (Gbps + monthly cost edit in the right
@@ -555,6 +561,7 @@
     // the right pane. Each object is only reachable on its own layer.
     els.room.addEventListener('contextmenu', function (ev) {
       var layer = currentLayer();
+      if (layer === 'airflow') { ev.preventDefault(); return; }   // E24: look only
       // N7: ISP demarc box right-click → select + Delete, on any non-conn
       // layer (the Connections layer handles uplinks via its own branch).
       if (layer !== 'connections') {
@@ -2185,6 +2192,7 @@
     if (ui.armed === 'add-diffuser') return 'overhead';
     if (ui.armed === 'add-floor')    return 'floor';
     if (ui.armed === 'connections')  return 'connections';
+    if (ui.armed === 'airflow')      return 'airflow';     // E24
     return 'rack';
   }
 
@@ -2367,6 +2375,7 @@
     if (!html) {
       var emptyMsg;
       if (filtersActive)        emptyMsg = 'No items match the current filter.';
+      else if (layer === 'airflow') emptyMsg = 'The Airflow layer shows how the air moves and has no equipment of its own. Switch layers to add some.';
       else if (layer !== 'rack') emptyMsg = 'No equipment is tagged for the ' + layer + ' layer yet.';
       else                       emptyMsg = 'No items match this scenario filter.';
       html = '<div class="hr-palette-empty">' + emptyMsg + '</div>';
@@ -2935,6 +2944,90 @@
     renderRacks();
     renderConnections();
     renderTopReadout();
+    syncAir();                        // E24
+  }
+
+  // ── E24: the Airflow layer ───────────────────────────────────────────
+  // airflow.model is rebuilt when the build changes while the layer is up
+  // (air.dirty, set with the heat recompute and on a new build), and its
+  // particles run on a requestAnimationFrame loop that stops when the layer
+  // goes away (and idles while the 3D view covers the page). With reduced
+  // motion asked for, still arrows stand in for the moving streaks.
+  var air = { field: null, sim: null, raf: 0, last: 0, dirty: true, scale: 1 };
+  function airOn() { return ui.armed === 'airflow' && !!NS.airflow; }
+  function reducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+  function syncAir() {
+    if (!els.air || !state) return;
+    if (!airOn()) { stopAir(); return; }
+    // The canvas covers the room; its backing store is capped so a deep
+    // zoom doesn't fade millions of pixels a frame.
+    var px = ui.cellPx || 3, cw = state.widthTiles * px, ch = state.heightTiles * px;
+    var sc = Math.min(1, Math.sqrt(2.4e6 / Math.max(1, cw * ch)));
+    var bw = Math.max(1, Math.round(cw * sc)), bh = Math.max(1, Math.round(ch * sc));
+    els.air.style.width = cw + 'px';
+    els.air.style.height = ch + 'px';
+    if (els.air.width !== bw || els.air.height !== bh) { els.air.width = bw; els.air.height = bh; }
+    air.scale = px * sc;              // canvas pixels an inch
+    if (air.dirty || !air.field) {
+      air.dirty = false;
+      air.field = NS.airflow.model(state, state);
+      if (air.sim) air.sim.setField(air.field); else air.sim = NS.airflow.createSim(air.field);
+    }
+    if (reducedMotion()) {
+      if (air.raf) { cancelAnimationFrame(air.raf); air.raf = 0; }
+      NS.airflow.drawArrows(els.air.getContext('2d'), air.field, air.scale);
+      return;
+    }
+    if (!air.raf) { air.last = 0; air.raf = requestAnimationFrame(airFrame); }
+  }
+  function airFrame(ts) {
+    air.raf = 0;
+    if (!airOn() || !air.sim) return;
+    if (!document.documentElement.classList.contains('hr-3d-active')) {
+      var dt = air.last ? Math.min(0.05, Math.max(0, (ts - air.last) / 1000)) : 1 / 60;
+      air.sim.step(dt);
+      NS.airflow.draw2D(els.air.getContext('2d'), air.sim, air.scale);
+    }
+    air.last = ts;
+    air.raf = requestAnimationFrame(airFrame);
+  }
+  function stopAir() {
+    if (air.raf) { cancelAnimationFrame(air.raf); air.raf = 0; }
+    if (els.air && els.air.width > 1) els.air.getContext('2d').clearRect(0, 0, els.air.width, els.air.height);
+  }
+  // The Airflow layer's panel: what the streaks mean, a colour key, and the
+  // air each part of the build moves.
+  function airflowHelp() {
+    var AF = NS.airflow, f = air.field, s = f && f.stats;
+    function cfm(v) { return Math.round(v).toLocaleString() + ' CFM'; }
+    var html = 'The streaks show where the air goes and how warm it is. Cold air leaves the cooling, each rack pulls it in its front and pushes it out its back about ' +
+      (AF ? AF.RACK_RISE_F : 20) + ' &deg;F warmer, and the returns and in-row coolers take that warm air away. ' +
+      'Moving air is how the heat leaves the room, so a well cooled room shows no heat on the heat map even with hot air behind every rack.';
+    if (!s) return html;
+    // The colour key runs over this room's own air, coldest to warmest.
+    html += '<span class="hr-air-legend"><span class="hr-air-bar" style="background:' + AF.legendGradient() + '"></span>' +
+            '<span class="hr-air-ticks"><span>' + f.tLo + ' &deg;F</span><span>' + Math.round((f.tLo + f.tHi) / 2) +
+            ' &deg;F</span><span>' + f.tHi + ' &deg;F</span></span></span>';
+    var rows = [];
+    if (s.rackCfm > 0) rows.push(['Racks', cfm(s.rackCfm) + ' through ' + s.movingRacks + ' of ' + s.racks + (s.racks === 1 ? ' rack' : ' racks')]);
+    if (s.coolerCfm > 0) rows.push(['In-row coolers', cfm(s.coolerCfm)]);
+    if (s.supplyCfm > 0) rows.push(['Supplies', cfm(s.supplyCfm)]);
+    if (s.returnCfm > 0) rows.push(['Returns', cfm(s.returnCfm)]);
+    if (s.plantCfm > 0) rows.push(['Base cooling', 'about ' + cfm(s.plantCfm) + ', mixed in evenly']);
+    if (rows.length) {
+      html += '<span class="hr-air-stats">' + rows.map(function (r) {
+        return '<span class="hr-air-row"><b>' + esc(r[0]) + '</b> ' + esc(r[1]) + '</span>';
+      }).join('') + '</span>';
+    }
+    var placed = s.coolerCfm + s.supplyCfm, say;
+    if (!(s.rackCfm > 0)) say = 'No rack moves any air yet: a rack with no equipment makes no heat and draws none.';
+    else if (placed >= s.rackCfm) say = 'The cooling sends out more air than the racks draw, so the extra goes past them (bypass air).';
+    else if (placed > 0) say = 'The racks draw more air than the cooling sends out, so some of their warm exhaust curls back around to their fronts.';
+    else say = 'No cooling unit stands on this floor, so the racks breathe the room’s mixed air, some of it their own exhaust.';
+    if (s.plantCfm > 0) say += ' The base cooling (Data Center Floor) has no place on the floor, so Hotrack mixes its air in everywhere.';
+    return html + '<span class="hr-air-say">' + esc(say) + '</span>';
   }
 
   // UI7: paint a translucent highlight over the tiles of each detected
@@ -3957,20 +4050,22 @@
     els.roomArmed.textContent = msg;
     els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack' || isFloorTool(ui.armed) ||
                                                    ui.connTool === 'uplink');
-    // Header Layers badge: 4-state cycle, "Layer - <mode>". The default
+    // Header Layers badge: 5-state cycle, "Layer - <mode>". The default
     // (and the transient + Rack arm) is the Racks layer.
     var coolOn = ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
     var connOn = ui.armed === 'connections';
+    var airOnNow = ui.armed === 'airflow';   // E24
     var coolBadge = document.getElementById('hr-cool-badge');
     if (coolBadge) {
-      coolBadge.classList.toggle('on', coolOn || connOn);
-      coolBadge.setAttribute('aria-pressed', (coolOn || connOn) ? 'true' : 'false');
+      coolBadge.classList.toggle('on', coolOn || connOn || airOnNow);
+      coolBadge.setAttribute('aria-pressed', (coolOn || connOn || airOnNow) ? 'true' : 'false');
       // Each layer gets its own badge color (see styles.css [data-layer]).
-      var layerName = currentLayer();   // rack | connections | overhead | floor
+      var layerName = currentLayer();   // rack | connections | overhead | floor | airflow
       coolBadge.setAttribute('data-layer', layerName);
       if      (ui.armed === 'add-diffuser') coolBadge.textContent = 'Layer - Overhead';
       else if (ui.armed === 'add-floor')    coolBadge.textContent = 'Layer - Raised Floor';
       else if (connOn)                      coolBadge.textContent = 'Layer - Connections';
+      else if (airOnNow)                    coolBadge.textContent = 'Layer - Airflow';
       else                                  coolBadge.textContent = 'Layer - Racks';
     }
     if (els.app) {
@@ -3978,10 +4073,11 @@
       els.app.classList.toggle('hr-cool-mode-floor',    ui.armed === 'add-floor');
       els.app.classList.toggle('hr-cool-mode-overhead', ui.armed === 'add-diffuser');
       els.app.classList.toggle('hr-conn-mode',          connOn);
+      els.app.classList.toggle('hr-air-mode',           airOnNow);
     }
     // + Rack and Rotate are Racks-layer-only; the "+ Uplink" tool only
     // appears inside the Connections layer.
-    var racksLayer = !(coolOn || connOn);
+    var racksLayer = !(coolOn || connOn || airOnNow);
     var addRackBtn = document.querySelector('[data-act="add-rack"]');
     var rotateBtn  = document.querySelector('[data-act="rotate-rack"]');
     if (addRackBtn) addRackBtn.style.display = racksLayer ? '' : 'none';
@@ -3999,6 +4095,7 @@
       if (tb && tb.classList.contains('hr-on') !== (ui.armed === pr[1])) renderRack();
     });
     renderConnections();
+    syncAir();            // E24: start or stop the streaks (before the pane reads its numbers)
     renderRack();         // the rack-elevation (lower-right) pane shows the layer's instructions
     renderHeadroomBars(); // UI12: show/hide the Network bar with the layer
   }
@@ -4006,6 +4103,7 @@
   // For a non-Rack layer, the (inert) rack-elevation pane shows the
   // layer's name + how-to instead of the rack strip. null on Racks.
   function activeLayerInfo() {
+    if (ui.armed === 'airflow') return { title: 'Airflow layer', body: airflowHelp() };   // E24
     if (ui.armed === 'add-diffuser') {
       return { title: 'Overhead layer',
         body: 'Click a tile to place an overhead supply diffuser or return grille. Click a placed unit to edit it in the right pane; right-click to delete.' };
@@ -4023,13 +4121,14 @@
     return null;
   }
 
-  // 4-state Layers cycle: Racks → Connections → Overhead (ceiling) →
-  // Raised Floor (under-floor plenum) → Racks. Leaving connections clears
-  // the uplink sub-tool.
+  // 5-state Layers cycle: Racks → Connections → Overhead (ceiling) →
+  // Raised Floor (under-floor plenum) → Airflow (E24) → Racks. Leaving
+  // connections clears the uplink sub-tool.
   function cycleCoolMode() {
     if (ui.armed === 'connections')       ui.armed = 'add-diffuser';
     else if (ui.armed === 'add-diffuser') ui.armed = 'add-floor';
-    else if (ui.armed === 'add-floor')    ui.armed = null;
+    else if (ui.armed === 'add-floor')    ui.armed = 'airflow';
+    else if (ui.armed === 'airflow')      ui.armed = null;
     else                                  ui.armed = 'connections';
     ui.connTool = null;
     ui.placeEntry = null;                 // the armed variant belongs to the old layer
@@ -6812,6 +6911,7 @@
     toast: toast,
     armPlace: armPlace,
     cycleCoolMode: cycleCoolMode,
+    currentLayer: currentLayer,  // E24: 3D shows the air when opened from the Airflow layer
     setViewOnly: setViewOnly,
     isViewOnly: isViewOnly,
     refreshReadout: refreshReadout,   // Show-KPIs toggle re-renders the top readout

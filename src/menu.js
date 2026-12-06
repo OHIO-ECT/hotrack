@@ -2,11 +2,10 @@
  * Hotrack hamburger menu: theme, hi-vis, hide-header, modals, dispatch.
  *
  * Patterned on subatlas/src/menu.js. User UI prefs (theme, hi-vis,
- * hide-notes) persist to localStorage and are sticky across reloads -
- * including a Firefox ctrl+shift+r - so only "Clear All Local Data"
- * removes them. resetFFDefaults still clears the transient prefs
- * (extended-catalog toggle + palette layout) on Firefox boot;
- * location.hash is never touched.
+ * hide-notes, Extended, the palette layout) persist to localStorage and
+ * are sticky across reloads on every browser, a Firefox ctrl+shift+r
+ * included (UI37: Firefox no longer resets any of them), so only
+ * "Clear All Local Data" removes them. location.hash is never touched.
  */
 (function (NS) {
   'use strict';
@@ -64,9 +63,8 @@
   }
 
   // ── Hide Notes (suppress the scenario notes auto-popup) ──────────────
-  // Sticky across ALL reloads, including a Firefox ctrl+shift+r: unlike
-  // theme/hi-vis this key is deliberately NOT cleared by resetFFDefaults,
-  // so only "Clear All Local Data" removes it.
+  // Sticky across ALL reloads, including a Firefox ctrl+shift+r, so only
+  // "Clear All Local Data" removes it.
 
   var HN_KEY = 'hotrack.hideNotes';
   var hideNotesOn = false;
@@ -90,8 +88,8 @@
   // The top-bar readout's KPI tokens - power $/mo, ISP $/mo, power-cut
   // resilience, 3yr TCO, PUE - are OFF by default to keep the bar short;
   // turning this on adds them back. Sticky like hideNotes: survives a
-  // Firefox ctrl+shift+r (NOT cleared by resetFFDefaults), removed only by
-  // "Clear All Local Data". The UI reads kpisEnabled() in renderTopReadout.
+  // Firefox ctrl+shift+r, removed only by "Clear All Local Data". The UI
+  // reads kpisEnabled() in renderTopReadout.
   var KP_KEY = 'hotrack.showKpis';
   var showKpisOn = false;
   function kpisEnabled() { return showKpisOn; }
@@ -114,8 +112,8 @@
 
   // ── Extended Catalog (vendor-specific entries) ───────────────────────
   // UI30: on by default; only a saved '0' (the user turned it off) starts
-  // it off, so clearing the key (Firefox boot, Clear All Local Data) turns
-  // it back on.
+  // it off, so clearing the key (Clear All Local Data) turns it back on.
+  // Sticky across reloads on every browser (UI37).
 
   var extendedOn = true;
   function extendedEnabled() { return extendedOn; }
@@ -1855,7 +1853,7 @@
     }
     if (act === 'about')      { menuOpen(false); showAbout(); return; }
     if (act === 'modal-close'){ closeModal(); return; }
-    // Cooling badge in the header: 3-state cycle (nothing → overhead → floor → nothing).
+    // Layer badge in the header: Racks → Connections → Overhead → Raised Floor → Airflow (E24).
     if (act === 'cool-cycle') {
       if (NS.ui && NS.ui.cycleCoolMode) NS.ui.cycleCoolMode();
       return;
@@ -1903,24 +1901,11 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  // ── Firefox reset (transient prefs only; never touches location.hash) ─
-  // Theme, hi-vis, and hide-notes are deliberately NOT cleared here - they
-  // are sticky user prefs that survive a Firefox ctrl+shift+r and are only
-  // removed by "Clear All Local Data". Only the extended-catalog toggle and
-  // palette layout reset to defaults on Firefox boot.
-
-  function resetFFDefaults() {
-    if (!/Firefox\//.test(navigator.userAgent)) return;
-    try {
-      localStorage.removeItem(XC_KEY);
-      localStorage.removeItem('hotrack.palettePinned');
-      localStorage.removeItem('hotrack.paletteW');
-      localStorage.removeItem('hotrack.palFilter');
-    } catch (e) {}
-  }
+  // UI37 (user 2026-12-06, "q3 - 2"): Firefox used to clear the Extended
+  // toggle and the palette layout on every boot. It no longer does; every
+  // browser remembers them until "Clear All Local Data".
 
   function init() {
-    resetFFDefaults();
     buildMenu();
     initTheme();
     initHiVis();

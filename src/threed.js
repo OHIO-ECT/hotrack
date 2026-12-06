@@ -1049,19 +1049,101 @@
     else updateMesh(connBeadMesh, arr);
   }
 
-  function tickConn(ts) {
+  // One animation loop serves the 3D10 traffic pulses and the E24 airflow
+  // particles. It runs while either has something to move and renders once
+  // a frame; with both off it stops.
+  function tickAnim(ts) {
     connAnim.raf = 0;
-    if (!showConn) return;            // toggled off mid-flight
-    updateBeadMesh((ts || 0) / 1000);
+    var more = false;
+    if (showConn && connBeads && connBeads.length) { updateBeadMesh((ts || 0) / 1000); more = true; }
+    if (showAir && airSim && airSim.parts.length) {
+      var dt = connAnim.last ? Math.min(0.05, Math.max(0, (ts - connAnim.last) / 1000)) : 1 / 60;
+      airSim.step(dt);
+      airRec += dt;
+      if (airRec >= 0.03) { airRec = 0; airSim.record(); }    // trail points about 30 ms apart
+      more = true;
+    }
+    connAnim.last = ts;
+    if (!more) return;                // toggled off mid-flight
     render();
-    if (connBeads && connBeads.length) connAnim.raf = requestAnimationFrame(tickConn);
+    connAnim.raf = requestAnimationFrame(tickAnim);
   }
+  function startAnim() { if (!connAnim.raf) { connAnim.last = 0; connAnim.raf = requestAnimationFrame(tickAnim); } }
   function startConnAnim() {
     if (!connPaths) buildConnPaths(curState);
     if (!connBeads || !connBeads.length) return;          // nothing wired -> no loop
-    if (!connAnim.raf) connAnim.raf = requestAnimationFrame(tickConn);
+    startAnim();
   }
-  function stopConnAnim() { if (connAnim.raf) { cancelAnimationFrame(connAnim.raf); connAnim.raf = 0; } }
+  function stopConnAnim() {
+    if (showAir && airSim) return;    // the air still needs the loop
+    if (connAnim.raf) { cancelAnimationFrame(connAnim.raf); connAnim.raf = 0; }
+  }
+  function stopAllAnim() { if (connAnim.raf) { cancelAnimationFrame(connAnim.raf); connAnim.raf = 0; } }
+
+  // ── E24: airflow particles ───────────────────────────────────────────
+  // NS.airflow's model and particles, from the real (inch) state, drawn as
+  // round point sprites with short fading trails. A particle's height is a
+  // share of the ceiling; racks reach `rackTop` of it.
+  function startAir() {
+    if (!NS.airflow) return;
+    if (!airSim) {
+      var src = curState._src || curState, ch = roomCeilH(curState), top = 0;
+      (curState.racks || []).forEach(function (r) { top = Math.max(top, (r.rackUnits || 48) * UNIT_H); });
+      airSim = NS.airflow.createSim(NS.airflow.model(src, src), { rackTop: Math.min(0.95, Math.max(0.3, (top || 2.4) / ch)),
+                                                                  density: 3.5, max: 2200 });
+      airRec = 0;
+    }
+    if (airSim.parts.length) startAnim();
+  }
+  // Pack every particle's trail (newest first) into one interleaved
+  // buffer: position, colour, alpha, size (8 floats a point).
+  function airPoints() {
+    var f = airSim.field, ts = curState._ts || 1, ch = roomCeilH(curState), T = airSim.TRAIL;
+    var n = 0, a, p;
+    for (a = 0; a < airSim.parts.length; a++) { p = airSim.parts[a]; if (!(p.inside > 0)) n += p.n; }
+    var out = (airPts && airPts.length >= n * 8) ? airPts : (airPts = new Float32Array(Math.max(64, n * 8 * 1.25) | 0));
+    var o = 0;
+    for (a = 0; a < airSim.parts.length; a++) {
+      p = airSim.parts[a];
+      if (p.inside > 0 || !p.n) continue;
+      // Still air draws nothing, slow air faintly: how far its trail runs.
+      var newest = ((p.hi - 1 + T) % T) * 3, oldest = ((p.hi - p.n + T) % T) * 3;
+      var run = Math.hypot(p.hist[newest] - p.hist[oldest], p.hist[newest + 1] - p.hist[oldest + 1], (p.hist[newest + 2] - p.hist[oldest + 2]) * 100);
+      if (p.n > 2 && run < 0.4) continue;
+      var rgb = NS.airflow.colorRGB(NS.airflow.unitT(f, airSim.tempAt(p.x, p.y)));
+      var fade = Math.min(1, (p.life - p.age) / 0.6, p.age / 0.3, p.n > 2 ? run / 2.5 : 1);
+      for (var k = 0; k < p.n; k++) {
+        var at = ((p.hi - 1 - k + T) % T) * 3, w = 1 - k / T;
+        out[o++] = p.hist[at] * ts; out[o++] = p.hist[at + 2] * ch; out[o++] = p.hist[at + 1] * ts;
+        out[o++] = rgb[0] / 255; out[o++] = rgb[1] / 255; out[o++] = rgb[2] / 255;
+        out[o++] = 0.9 * w * Math.max(0, fade);
+        out[o++] = 0.075 * (0.45 + 0.55 * w);
+      }
+    }
+    return o / 8;
+  }
+  function drawAir(mvp) {
+    if (!airSim || !ptProg) return;
+    var count = airPoints();
+    if (!count) return;
+    gl.useProgram(ptProg);
+    gl.uniformMatrix4fv(ptLoc.mvp, false, mvp);
+    var canvas = overlay.querySelector('.hr-3d-canvas');
+    gl.uniform1f(ptLoc.px, canvas.height / 2 / Math.tan(FOVY / 2));
+    if (!airBuf) { airBuf = gl.createBuffer(); buffers.push(airBuf); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, airBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, airPts.subarray(0, count * 8), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(ptLoc.pos);   gl.vertexAttribPointer(ptLoc.pos, 3, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(ptLoc.col);   gl.vertexAttribPointer(ptLoc.col, 3, gl.FLOAT, false, 32, 12);
+    gl.enableVertexAttribArray(ptLoc.alpha); gl.vertexAttribPointer(ptLoc.alpha, 1, gl.FLOAT, false, 32, 24);
+    gl.enableVertexAttribArray(ptLoc.size);  gl.vertexAttribPointer(ptLoc.size, 1, gl.FLOAT, false, 32, 28);
+    gl.depthMask(false);
+    gl.drawArrays(gl.POINTS, 0, count);
+    gl.depthMask(true);
+    gl.disableVertexAttribArray(ptLoc.pos); gl.disableVertexAttribArray(ptLoc.col);
+    gl.disableVertexAttribArray(ptLoc.alpha); gl.disableVertexAttribArray(ptLoc.size);
+    gl.useProgram(prog);
+  }
 
   // Turn an overlay layer (heat/cooling/conn) on or off: flip the flag, build
   // its cached mesh on first enable, run/stop the conn pulse loop, and sync the
@@ -1078,6 +1160,9 @@
     } else if (k === 'cooling') {
       showCooling = on;
       if (on && !coolMesh) coolMesh = makeMesh(buildCooling(curState));
+    } else if (k === 'air') {
+      showAir = on;                                   // E24
+      if (on) startAir(); else if (!(showConn && connBeads && connBeads.length)) stopAllAnim();
     } else {
       showConn = on;
       if (on && !connMesh) connMesh = makeMesh(buildConn(curState));
@@ -1093,7 +1178,7 @@
     lastView = {
       cam: { mode: cam.mode, az: cam.az, el: cam.el, dist: cam.dist,
              target: cam.target.slice(), eye: cam.eye.slice(), yaw: cam.yaw, pitch: cam.pitch },
-      showHeat: showHeat, showCooling: showCooling, showConn: showConn
+      showHeat: showHeat, showCooling: showCooling, showConn: showConn, showAir: showAir
     };
   }
 
@@ -1118,6 +1203,7 @@
     if (v.showCooling) setOverlay('cooling', true);
     if (v.showConn)    setOverlay('conn', true);
     if (v.showHeat)    setOverlay('heat', true);
+    if (v.showAir)     setOverlay('air', true);
   }
 
   // ── GL plumbing ───────────────────────────────────────────────────────
@@ -1162,6 +1248,17 @@
       'gl_FragColor=vec4(col,outA);' +
     '}';
 
+  // E24: round, soft point sprites for the airflow particles; aSize is a
+  // world size, turned into pixels by the distance (uPx: pixels a unit at
+  // distance one).
+  var PVS = 'attribute vec3 aPos;attribute vec3 aColor;attribute float aAlpha;attribute float aSize;' +
+    'uniform mat4 uMVP;uniform float uPx;varying vec3 vC;varying float vA;' +
+    'void main(){gl_Position=uMVP*vec4(aPos,1.0);gl_PointSize=clamp(aSize*uPx/gl_Position.w,1.5,18.0);vC=aColor;vA=aAlpha;}';
+  var PFS = 'precision mediump float;varying vec3 vC;varying float vA;' +
+    'void main(){vec2 d=gl_PointCoord-vec2(0.5);float r2=dot(d,d);if(r2>0.25)discard;' +
+    'gl_FragColor=vec4(vC,vA*(1.0-smoothstep(0.10,0.25,r2)));}';
+  var FOVY = Math.PI / 3.4;
+
   function compile(gl, type, src) {
     var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
@@ -1195,12 +1292,14 @@
   // dynamic mesh re-uploaded each animation frame. The rAF loop runs ONLY while
   // Connections is on (and a build actually has wired links).
   var connPaths = null, connBeads = null, connBeadMesh = null;
-  var connAnim = { raf: 0 };
+  var connAnim = { raf: 0, last: 0 };
   // 3D11: snapshot of the camera + overlay toggles from the previous 3D
   // session, restored on the next open() so switching 2D<->3D is seamless.
   // Session-scoped (survives close/open within the page; not persisted).
   var lastView = null;
   var curState = null, heatField = null, showHeat = false, showCooling = false, showConn = false;
+  // E24: the airflow particles, their point program and dynamic buffer.
+  var showAir = false, airSim = null, airPts = null, airBuf = null, airRec = 0, ptProg = null, ptLoc = null;
 
   function on(el, ev, fn, opts) { el.addEventListener(ev, fn, opts); listeners.push([el, ev, fn, opts]); }
 
@@ -1227,6 +1326,7 @@
         '<button type="button" class="hr-3d-toggle" data-3d="cooling" aria-pressed="false" title="Show cooling diffusers">Cooling</button>' +
         '<button type="button" class="hr-3d-toggle" data-3d="conn" aria-pressed="false" title="Show connections (ISP + cable runs)">Connections</button>' +
         '<button type="button" class="hr-3d-toggle" data-3d="heat" aria-pressed="false" title="Toggle the heat-field floor overlay">Heat</button>' +
+        '<button type="button" class="hr-3d-toggle" data-3d="air" aria-pressed="false" title="Show how the air moves: cold blue, warm red">Airflow</button>' +
         '<button type="button" class="hr-3d-exit" aria-label="Exit 3D view">Exit 3D</button>' +
       '</div>';
     document.body.appendChild(overlay);
@@ -1249,10 +1349,19 @@
             col: gl.getAttribLocation(prog, 'aColor'), alpha: gl.getAttribLocation(prog, 'aAlpha'),
             uv: gl.getAttribLocation(prog, 'aUV') };
     faceTex = {}; artMeshes = [];   // 3D12: fresh per session (GL context is new)
+    ptProg = gl.createProgram();    // E24: airflow point sprites
+    gl.attachShader(ptProg, compile(gl, gl.VERTEX_SHADER, PVS));
+    gl.attachShader(ptProg, compile(gl, gl.FRAGMENT_SHADER, PFS));
+    gl.linkProgram(ptProg);
+    ptLoc = { pos: gl.getAttribLocation(ptProg, 'aPos'), col: gl.getAttribLocation(ptProg, 'aColor'),
+              alpha: gl.getAttribLocation(ptProg, 'aAlpha'), size: gl.getAttribLocation(ptProg, 'aSize'),
+              mvp: gl.getUniformLocation(ptProg, 'uMVP'), px: gl.getUniformLocation(ptProg, 'uPx') };
+    gl.useProgram(prog);
 
     st = worldState(st);                 // CFG2/CFG3: 2 ft units, from the 1 inch grid
     curState = st;
-    showHeat = showCooling = showConn = false;
+    showHeat = showCooling = showConn = showAir = false;
+    airSim = null; airPts = null; airBuf = null; airRec = 0;   // E24
     heatField = null;   // computed lazily when the heat layer is first shown
     heatMesh = coolMesh = connMesh = null;
     connPaths = connBeads = connBeadMesh = null;
@@ -1284,7 +1393,7 @@
     for (var ti = 0; ti < toggles.length; ti++) {
       on(toggles[ti], 'click', function () {
         var k = this.getAttribute('data-3d');
-        var cur = (k === 'heat') ? showHeat : (k === 'cooling') ? showCooling : showConn;
+        var cur = (k === 'heat') ? showHeat : (k === 'cooling') ? showCooling : (k === 'air') ? showAir : showConn;
         setOverlay(k, !cur);
         render();   // just draw/hide the cached overlay - no rebuild
       });
@@ -1292,6 +1401,8 @@
     // 3D11: re-enter where we left off - restore the camera vantage + which
     // overlays were on, so 2D-edit / 3D-look round-trips don't reset the view.
     applyLastView(st);
+    // E24: opened from the 2D Airflow layer, the air shows here too.
+    if (!showAir && NS.ui && NS.ui.currentLayer && NS.ui.currentLayer() === 'airflow') setOverlay('air', true);
     resize();
     on(window, 'resize', resize);
     render();
@@ -1577,7 +1688,7 @@
     if (!gl || !staticMesh) return;
     var canvas = overlay.querySelector('.hr-3d-canvas');
     var aspect = canvas.width / Math.max(1, canvas.height);
-    var proj = perspective(Math.PI / 3.4, aspect, 0.05, 500);
+    var proj = perspective(FOVY, aspect, 0.05, 500);
     var view = lookAt(eyePos(), lookTarget(), [0, 1, 0]);
     var mvp = mul(proj, view);
     gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMVP'), false, new Float32Array(mvp));
@@ -1628,6 +1739,7 @@
       }
     }
     if (showHeat) drawMesh(heatMesh);
+    if (showAir) drawAir(new Float32Array(mvp));   // E24: after the opaque scene, before the faded structure
 
     // translucent pass: the occluding structure at 25% (drawn last)
     setA(FADE);
@@ -1766,7 +1878,7 @@
     snapshotView();   // 3D11: remember camera + overlay toggles for the next open()
     if (document.pointerLockElement && document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
     locked = false;
-    stopConnAnim();   // 3D10: kill the pulse loop so it can't fire after teardown
+    stopAllAnim();    // 3D10/E24: kill the animation loop so it can't fire after teardown
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     for (var i = 0; i < listeners.length; i++) {
       var L = listeners[i];
@@ -1782,7 +1894,8 @@
     faceTex = {}; artMeshes = []; artQuadData = {};   // 3D12
     connPaths = connBeads = connBeadMesh = null;
     walkAabbs = [];
-    buffers = []; curState = null; heatField = null; showHeat = showCooling = showConn = false;
+    buffers = []; curState = null; heatField = null; showHeat = showCooling = showConn = showAir = false;
+    airSim = null; airPts = null; airBuf = null; ptProg = null; ptLoc = null;   // E24
     document.documentElement.classList.remove('hr-3d-active');
   }
 

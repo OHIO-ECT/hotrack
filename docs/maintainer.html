@@ -11,7 +11,7 @@
 <header class="page-header">
   <a class="back-link" href="index.html">&larr; Documentation index</a>
   <h1>Maintainer Guide</h1>
-  <p class="subtitle">Architecture, module boundaries, share-code schema, heat-diffusion algorithm, theme architecture, Firefox-reset invariant, drag/drop model, and verification harness.</p>
+  <p class="subtitle">Architecture, module boundaries, share-code schema, heat-diffusion algorithm, theme architecture, reload rules, drag/drop model, and verification harness.</p>
 </header>
 
 <nav class="toc" aria-label="Contents">
@@ -34,8 +34,9 @@
       <li><a href="#share-code-schema">Share-code schema (v1)</a></li>
       <li><a href="#floor-grid">Floor grid: 2 ft or 1 ft</a></li>
       <li><a href="#heat-algorithm">Heat-diffusion algorithm</a></li>
+      <li><a href="#airflow-module">airflow - the Airflow layer</a></li>
       <li><a href="#theme-architecture">Theme architecture</a></li>
-      <li><a href="#firefox-reset">Firefox-reset invariant</a></li>
+      <li><a href="#firefox-reset">Reload rules</a></li>
       <li><a href="#drag-drop">Drag/drop model</a></li>
       <li><a href="#pane-resize">Pane resize and zoom</a></li>
       <li><a href="#verification">Verification harness</a></li>
@@ -66,11 +67,14 @@
   lz-string.min.js          (vendored from w:\ene)
   src\
     data.js                 Hotrack.data (catalog + CSV loader)
+    faces.js                Hotrack.faces (FRONT_ART: ids that ship real art)
     engine.js               Hotrack.engine
     room.js                 Hotrack.room
     encoding.js             Hotrack.encoding
     scenarios.js            Hotrack.scenarios
+    airflow.js              Hotrack.airflow (the Airflow layer, E24)
     ui.js                   Hotrack.ui
+    threed.js               Hotrack.threed (the 3D view)
     iz-about.js             IzAbout (the standard ECT About box; a copy of
                             the canonical file in Nightshift, never edited here)
     menu.js                 Hotrack.menu
@@ -88,16 +92,19 @@
 <p>Classic <code>&lt;script&gt;</code> tags at end of <code>&lt;body&gt;</code>, in this order:</p>
 <pre><code>lz-string.min.js
 src/data.js     → Hotrack.data (catalog + loadCsvCatalog)
+src/faces.js    → Hotrack.faces
 src/engine.js   → Hotrack.engine
 src/room.js     → Hotrack.room
 src/encoding.js → Hotrack.encoding
 src/scenarios.js→ Hotrack.scenarios
+src/airflow.js  → Hotrack.airflow (model and particles for the Airflow layer)
 src/ui.js       → Hotrack.ui (subscribes to data.onCatalogLoad)
+src/threed.js   → Hotrack.threed (the 3D view, opened from the room toolbar)
 src/iz-about.js → IzAbout (the standard About box, opened from More ▸ About)
 src/menu.js     → Hotrack.menu
 src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
 </code></pre>
-<p>Dependency direction is strict: <em>data → engine → room → encoding/scenarios → ui/menu → app</em>. Never let a lower module reach up. Encoding may reference <code>Hotrack.room.DEFAULTS</code> at module-load time; everything else is referenced lazily inside functions, so order changes within the same tier are usually safe.</p>
+<p>Dependency direction is strict: <em>data → engine → room → encoding/scenarios → airflow → ui/threed/menu → app</em>. Never let a lower module reach up. Encoding may reference <code>Hotrack.room.DEFAULTS</code> at module-load time; everything else is referenced lazily inside functions, so order changes within the same tier are usually safe.</p>
 
 <h2 id="namespace-and-iife">Namespace and IIFE convention</h2>
 <pre><code>(function (NS) {
@@ -140,7 +147,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
 <p>The CSV parser is intentionally minimal: no quoted-comma handling, no escaping. That works because our data values never contain commas. If you need a value with a comma (an unusual product name, say), either move the comma to a different position or rework the parser to handle quotes.</p>
 <p><strong>The vendor catalog requires HTTP.</strong> Under <code>file://</code> the fetch fails with CORS, the catch handler logs a console warning, and the embedded default-tier fallback stays in effect. <code>EXTENDED_CATALOG</code> stays empty. That is the intended graceful degradation. The primary deployment is <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a> where the fetch works; <code>file://</code> from a USB stick is supported but limited.</p>
 <p>Editing the catalog: open <code>files/catalog.csv</code> in Excel / Google Sheets / any text editor, change or add rows, save. No regen step is needed - the runtime reads the CSV directly. The embedded default-tier in <code>src/data.js</code> should mirror the <code>default</code> rows in the CSV; if you add or change a default-tier item, update both. Vendor-tier (extended) rows live ONLY in the CSV and do not need a JS counterpart.</p>
-<p>The palette's <strong>Extended</strong> badge (top of the equipment list) gates whether the vendor tier appears in the palette. White background = default-tier-only; green = vendor tier folded in, the default (UI30). Persisted in <code>localStorage</code> as <code>hotrack.catalogExt</code>: only <code>'0'</code> (turned off) starts it off, so clearing the key on Firefox reload, like the other accessibility preferences, or with Clear All Local Data turns it back on.</p>
+<p>The palette's <strong>Extended</strong> badge (top of the equipment list) gates whether the vendor tier appears in the palette. White background = default-tier-only; green = vendor tier folded in, the default (UI30). Persisted in <code>localStorage</code> as <code>hotrack.catalogExt</code>: only <code>'0'</code> (turned off) starts it off, so clearing the key with Clear All Local Data turns it back on. It is sticky across reloads on every browser (UI37).</p>
 
 <h2 id="engine-module">engine - pure summarize / validate / heat</h2>
 <p>All functions are pure (no DOM, no globals beyond <code>Hotrack.data</code>):</p>
@@ -189,7 +196,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   <li><code>decode(raw)</code> → <code>{ok, payload}</code> or <code>{ok:false, error, message}</code>. Errors: <code>empty</code>, <code>decompress</code>, <code>json</code>, <code>shape</code>, <code>version</code>.</li>
   <li><code>decodeUrlOrCode(raw)</code> - accepts a bare code or a full URL (extracts the <code>#fragment</code> if present), then routes through <code>decode</code>.</li>
   <li><code>rehydrate(payload)</code> - restores factory defaults and re-expands sparse slot arrays.</li>
-  <li><code>applyHashIfPresent()</code> - called from boot AFTER the Firefox-prefs reset. Decodes <code>location.hash</code>; returns the rehydrated state or <code>null</code>.</li>
+  <li><code>applyHashIfPresent()</code> - called from boot after <code>menu.init()</code>. Decodes <code>location.hash</code>; returns the rehydrated state or <code>null</code>.</li>
   <li><code>setHash(code)</code> / <code>clearHash()</code>, and <code>buildHash()</code> (UI36): the <code>#fragment</code> the build on screen grew from, the page's own at load or whatever <code>setHash</code>/<code>clearHash</code> wrote last. A share code pasted into the address bar of an open tab changes <code>location.hash</code> without loading it, so it is not this one.</li>
   <li><code>selfCheck(state)</code> - encode → decode → shape compare; warns to console on mismatch. Runs at boot.</li>
 </ul>
@@ -211,6 +218,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   <li><strong>Resize handlers</strong> for the H/V dividers (see <a href="#pane-resize">pane resize</a>).</li>
   <li><strong>In-row coolers</strong> (E22) live on the Racks layer: <code>renderRacks</code> draws each as <code>.hr-inrow</code> (one tile by 1.5k, labeled C1, C2 and so on) and <code>renderCoolSources</code> skips them and redraws the racks after a cooling edit. A palette entry for them arms <code>add-rack</code> with <code>ui.placeEntry</code> set (<code>armedInrowEntry</code>); selection is <code>{ kind: 'coolSource', csId }</code>, and R, Delete, drag, copy and paste work as for a rack. In 3D, <code>buildStatic</code> draws each from the real state with <code>inrowBox</code> as a 42U cabinet, blue front and orange back, and walk mode can't pass through it.</li>
   <li><strong>Render functions</strong>: <code>renderPalette</code>, <code>renderRoom</code>, <code>renderGrid</code>, <code>renderHeat</code>, <code>renderWalls</code>, <code>renderRacks</code>, <code>renderRack</code>, <code>renderDetails</code>, <code>renderTopReadout</code>, <code>renderArmed</code>. <code>scheduleRecompute()</code> debounces engine recompute + redraw at ~80 ms.</li>
+  <li><strong>Layers.</strong> <code>ui.armed</code> doubles as the active layer: <code>null</code> is Racks, <code>'connections'</code>, <code>'add-diffuser'</code> is Overhead, <code>'add-floor'</code> is Raised Floor and <code>'airflow'</code> is Airflow (E24). The header badge's <code>cycleCoolMode</code> steps through them in that order, <code>currentLayer()</code> (exported) names the one showing, and <code>applyState</code> returns to Racks. On the Airflow layer a click on the floor only clears the selection and the right-click menu is off.</li>
 </ul>
 
 <h2 id="menu-module">menu - hamburger, theme, modals</h2>
@@ -218,15 +226,14 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
 <p>Internally:</p>
 <ul>
   <li><strong>Theme cycle</strong> - ENE-style. <code>cycleTheme()</code> cycles <code>Auto → Dark → Light → Auto</code>. The state pill on the menu row reflects the current label. Light is the default (<code>DEFAULT_THEME</code>); a stored choice wins.</li>
-  <li><strong>localStorage keys</strong> - <code>hotrack.theme</code>, <code>hotrack.hivis</code>. <strong>No others.</strong></li>
-  <li><strong>resetFFDefaults</strong> - clears those two keys when <code>/Firefox\//.test(navigator.userAgent)</code>. Never touches <code>location.hash</code>.</li>
+  <li><strong>localStorage keys</strong> - <code>hotrack.theme</code>, <code>hotrack.hivis</code>, <code>hotrack.hideNotes</code>, <code>hotrack.showKpis</code>, <code>hotrack.catalogExt</code>, and the palette layout (<code>hotrack.palettePinned</code>, <code>hotrack.paletteW</code>, <code>hotrack.palFilter</code>). All are sticky on every browser; only Clear All Local Data removes them.</li>
   <li><strong>buildMenu()</strong> emits the menu HTML, including a left-popout flyout for Scenario library.</li>
   <li><strong>handleAct(act)</strong> - single dispatcher for every <code>data-act</code> attribute.</li>
 </ul>
 
 <h2 id="app-module">app - boot wiring</h2>
 <pre><code>(function (NS) {
-  NS.menu.init();                                    // 1. theme + hi-vis (FF reset)
+  NS.menu.init();                                    // 1. theme + hi-vis
   // 2. the build this tab saved before a reload (UI36), when it grew from the
   //    URL's own #fragment; else the URL's share code; else an empty room
   var initial = savedBuild() || NS.encoding.applyHashIfPresent() || NS.room.createRoom();
@@ -236,7 +243,7 @@ src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
   });
   if (initial &amp;&amp; initial.racks) NS.encoding.selfCheck(initial);
 })(window.Hotrack = window.Hotrack || {});</code></pre>
-<p>Critical ordering: <code>menu.init()</code> runs <em>first</em> (it includes the Firefox-prefs reset, which must touch localStorage only). <code>applyHashIfPresent()</code> reads <code>location.hash</code> directly, so a URL-fragment load survives the reset.</p>
+<p>Critical ordering: <code>menu.init()</code> runs <em>first</em> so the loading and error screens are themed. Nothing in boot may clear <code>location.hash</code>: <code>applyHashIfPresent()</code> reads it directly.</p>
 <p>Reloads (UI36): after mount, <code>app.js</code> saves the build to <code>sessionStorage</code> (<code>hotrack.session</code>: the share code plus <code>encoding.buildHash()</code>) 400 ms after each change and again on <code>pagehide</code>, so a reload, Ctrl+Shift+R included, brings the same build back under the new code. The save comes back only when its hash matches the URL's at boot (both empty after a scenario load, which clears the hash), so a different share code in the URL still wins. <code>sessionStorage</code> is per tab: a new tab opens the starter room, and the undo history does not survive a reload.</p>
 
 <h2 id="share-code-schema">Share-code schema (v1)</h2>
@@ -327,6 +334,34 @@ return { field: F, max: max(F), W, H }</code></pre>
 <p>Walls (F26, W1, W2): the pseudocode above is the default room. Each side of each tile actually takes one of four modes from <code>wallCoefficients</code>: open floor reads the neighbour; a solid side (outer drywall or block, a blocked tile, a drywall or block interior wall) reads the tile's own value; a glass interior wall mixes <code>pass</code> of the neighbour with the rest of the tile's own value; and a glass or cage outer wall keeps <code>1 - leak</code> of the tile's own value, so heat escapes the room. A cage interior wall (<code>pass</code> 1) is open floor. The loss factor is <code>0.92 + 0.02 * trap</code>, where <code>trap</code> sums each side's type <code>trap</code> (1 for drywall, block and a blocked tile; 0.5 glass; 0 cage), which is the old per-wall count when every wall is drywall.</p>
 <p>The field runs on the room's <code>coarseRoom</code>, the 1 ft grid of CFG2 (k = 2, so each 2 ft pass is k&sup2; = 4 diffusion sub-passes, each keeping the k&sup2;-th root of the pass's loss, with the source added once at the end of each pass; wall <code>pass</code> and <code>leak</code>, <code>ADV_MAX</code> and <code>DRIFT_DECAY</code> are divided by k, the row against a wall takes k times the trap, and the field is multiplied by k&sup2; so a value reads as heat per 2 ft square and <code>HOTSPOT_BTU</code> and <code>HEAT_REF</code> hold). Adaptive cost guard: a coarse room with <code>W*H &gt; 4000 k&sup2;</code> cells drops to 6 passes. The default 18 &times; 16 ft room is 288 cells, well under it.</p>
 
+<h2 id="airflow-module">airflow - the Airflow layer (E24)</h2>
+<p>A room with enough cooling shows no heat on the heat map, which leaves a student asking where the heat went. <code>src/airflow.js</code> draws the air that carries it, on the fifth layer in 2D and behind the <strong>Airflow</strong> button in 3D. It reads the room and the catalog and changes nothing: no findings, no effect on the heat field or the totals.</p>
+<p>Public surface: <code>CELL_IN</code>, <code>RACK_RISE_F</code>, <code>model(room, catalog)</code>, <code>createSim(field, opts)</code>, <code>draw2D(ctx, sim, px, fade)</code>, <code>drawArrows(ctx, field, px)</code>, <code>colorRGB(u)</code>, <code>unitT(field, T)</code>, <code>legendGradient()</code>.</p>
+<h3>The model</h3>
+<ul>
+  <li><strong>Cells.</strong> The inch room is laid out on <code>CELL_IN</code> (6 in) cells. A cell is solid when its center is in a rack body (<code>room.rackBodyRect</code>), an in-row cooler body (<code>room.inrowBodyRect</code>) or blocked floor. An air cell's edge is shut when 3 or more of its 6 inch edges carry a wall; a door counts as closed.</li>
+  <li><strong>Racks.</strong> A rack moves <code>btu / (1.08 &times; RACK_RISE_F)</code> CFM (<code>RACK_RISE_F</code> is 20 F), so an empty rack moves none. Its air runs in lanes across the body, from the open cell in front of its front face to the open cell behind its back face (the orientation names the hot side): the intake cell is a sink, the exhaust cell a source.</li>
+  <li><strong>In-row coolers.</strong> The reverse: the catalog <code>cfm</code> goes in at the back and out the front at <code>supplyTempF</code> (a CRD30 is 3,900 CFM at 51 F).</li>
+  <li><strong>Supplies and returns.</strong> A floor tile or ceiling diffuser acts over the open cells of its 24 in square. One wholly over a rack or cooler acts at that body's faces, a supply at its front and a return at its back (the Heat-Wave floor returns stand under the racks); otherwise one with no open cells grows outward to the nearest open ones.</li>
+  <li><strong>Balance.</strong> Each connected part of the floor gets a uniform source or sink for whatever its placed units leave unbalanced, so every part balances. The base plant (<code>room.coolingBtu</code>, <code>coolingBtu / (1.08 &times; 20)</code> CFM) has no place, so it only mixes its temperature in evenly.</li>
+  <li><strong>Solve.</strong> Successive over-relaxation of <code>&Sigma;(&phi;<sub>n</sub> &minus; &phi;<sub>c</sub>) = q<sub>c</sub></code> over each cell's open faces; the air across a face is <code>&phi;<sub>n</sub> &minus; &phi;<sub>c</sub></code> CFM (<code>fE</code>, <code>fS</code>). Velocity is <code>CFM / 17.5</code> in/s (a face 0.5 ft wide and 7 ft tall). Temperature comes from upwind mixing sweeps, clamped to 45 to 130 F.</li>
+  <li><strong>Color.</strong> Each room gets its own scale, <code>tLo</code> = the coldest air rounded and <code>tHi</code> = the hottest rounded, at least 20 F above <code>tLo</code>. The ramp runs blue, cyan, green, yellow, orange, red, plum, with no white, so streaks show on the light floor.</li>
+  <li><strong>Result.</strong> <code>{ cell, W, H, solid, openE, openS, vx, vy, vmax, T, tLo, tHi, q, fE, fS, lanes, bodies, spawn, moving, &hellip;, stats }</code>, where <code>stats</code> is <code>{ rackCfm, coolerCfm, supplyCfm, returnCfm, plantCfm, movingRacks, racks }</code>. The scenarios solve in 0 to 40 ms.</li>
+</ul>
+<h3>The particles</h3>
+<ul>
+  <li><code>createSim(field, { density, max, rackTop })</code> keeps <code>area &times; density</code> particles (2.5 a square foot in 2D, clamped 150 to 1600; 3.5 and 2200 in 3D). Display speed is compressed around 20 in/s (exponent 0.6, capped at 70) so slow air still visibly moves.</li>
+  <li>A particle reaching a sink is captured with the sink's share of that cell's throughput. Captured at a rack's front or a cooler's back, it crosses hidden in about 0.45 s and comes out the other face; captured at a return, it respawns at a supply, or else in a moving cell weighted by &radic;speed.</li>
+  <li>Each particle carries a height (0 floor to 1 ceiling) for 3D: warm air rises, and a rack's front or a ceiling unit pulls it to its own height. <code>record()</code> keeps a 10 point trail.</li>
+  <li><code>setField(f)</code> swaps in a new solve without restarting the particles, so the streaks follow each edit.</li>
+</ul>
+<h3>Drawing</h3>
+<ul>
+  <li><strong>2D.</strong> <code>ui.js</code> owns a <code>#hr-air</code> canvas over the room (z-index 7, no pointer events, its backing store capped at 2.4 million pixels). <code>syncAir</code> builds or refreshes the field when <code>air.dirty</code> (set by <code>applyState</code> and the recompute timer); <code>airFrame</code> fades the canvas (<code>destination-in</code>, 0.88) and draws each particle's last move as a short segment, binned by color. It idles while the 3D view is open. With <code>prefers-reduced-motion</code> it draws <code>drawArrows</code> once instead. <code>.hr-air-mode</code> dims the heat map, shows the cooling units and makes the racks, coolers, doors and demarc inert. The details pane comes from <code>airflowHelp()</code>: the legend, the CFM rows and one verdict line.</li>
+  <li><strong>3D.</strong> <code>threed.js</code> runs a sim from <code>curState._src</code> with <code>rackTop</code> = the tallest rack over the ceiling. <code>airPoints</code> packs 8 floats a point for the point-sprite program (<code>ptProg</code>), sized by <code>canvas.height / 2 / tan(FOVY / 2)</code>; <code>drawAir</code> runs after the heat overlay. One loop, <code>tickAnim</code>, serves both the Connections beads and the air. The view opens with Airflow on when <code>NS.ui.currentLayer()</code> is <code>'airflow'</code>, and <code>snapshotView</code> keeps the toggle.</li>
+  <li><strong>The 2D limit.</strong> The plan can't route air over the rack tops, so an overhead return pulls its air around the ends of the rows.</li>
+</ul>
+
 <h2 id="theme-architecture">Theme architecture</h2>
 <ul>
   <li><strong>Selector base</strong> - <code>html[data-theme="auto|light|dark"]</code> plus <code>html.hr-hivis</code>. CSS variables defined three times: <code>:root</code> (light), <code>html[data-theme="dark"]</code> (dark), and <code>@media (prefers-color-scheme: dark) html[data-theme="auto"]</code> (auto-when-OS-dark).</li>
@@ -334,8 +369,8 @@ return { field: F, max: max(F), W, H }</code></pre>
   <li><strong>Specificity gotcha</strong> - <code>html[data-theme="dark"] .ect-nav-menu a</code> is 0,2,2; <code>.ect-nav-menu a.hr-menu-danger</code> is only 0,2,1. The danger rule is spelled out per-theme in <code>styles.css</code> so the dark-mode <code>a</code> color doesn't override it. Watch for this when adding themed menu states.</li>
 </ul>
 
-<h2 id="firefox-reset">Firefox-reset invariant</h2>
-<p>The Izzy umbrella requires that page reloads on Firefox reset the app to defaults - non-default Firefox behaviour. The build on screen is not part of that: it comes back from <code>sessionStorage</code> on every browser (UI36, user 2026-12-06: "I want the current scenario to stay loaded and the new code to load"). <code>menu.resetFFDefaults()</code> clears only the <strong>transient</strong> prefs: the extended-catalog toggle (<code>hotrack.catalogExt</code>) and the palette layout (<code>hotrack.palettePinned</code>, <code>hotrack.paletteW</code>, <code>hotrack.palFilter</code>). The <strong>sticky</strong> user prefs - <code>hotrack.theme</code>, <code>hotrack.hivis</code>, <code>hotrack.hideNotes</code>, and <code>hotrack.showKpis</code> - are deliberately NOT cleared here; they survive a Firefox ctrl+shift+r and are removed only by "Clear All Local Data". <strong><code>resetFFDefaults</code> must never touch <code>location.hash</code></strong> - a URL-fragment load (<code>index.html#code</code>) still rebuilds the state because <code>encoding.applyHashIfPresent()</code> reads <code>location.hash</code> directly, after the reset.</p>
+<h2 id="firefox-reset">Reload rules</h2>
+<p>A reload, Ctrl+Shift+R included, keeps everything on every browser. The build on screen comes back from <code>sessionStorage</code> (UI36, user 2026-12-06: "I want the current scenario to stay loaded and the new code to load"). Every preference in <code>localStorage</code> is sticky: the theme, high visibility, hide notes, show KPIs, the Extended toggle (<code>hotrack.catalogExt</code>) and the palette layout (<code>hotrack.palettePinned</code>, <code>hotrack.paletteW</code>, <code>hotrack.palFilter</code>). Only Clear All Local Data removes them. Firefox used to clear the Extended toggle and the palette layout at every boot (the Izzy umbrella's reset rule); the user dropped that for Hotrack on 2026-12-06 (UI37). <strong>Nothing in boot may touch <code>location.hash</code></strong>: a URL-fragment load (<code>index.html#code</code>) rebuilds the state because <code>encoding.applyHashIfPresent()</code> reads it directly.</p>
 
 <h2 id="drag-drop">Drag/drop model</h2>
 <p>Uses Pointer Events, not the HTML5 Drag-and-Drop API. Reason: Firefox <code>dragstart</code> has a long tail of quirks (we hit them in hostbound). One global <code>pointermove</code> listener on <code>document</code> + per-element <code>pointerdown</code> handlers.</p>
