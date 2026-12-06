@@ -350,7 +350,9 @@ racks whose backs sit within reach of its back, nearer racks taking more;
 `coolingCapacity` counts its air as both supply and return. It is drawn
 with the racks in 2D (`.hr-inrow`) and 3D, and placed, dragged, rotated,
 copied and deleted on the Racks layer. The seven SCHN 011 layouts place
-each Vertiv CRD30 as one (regenerated with the scratch `gen-schn.html`),
+each Vertiv CRD30 as one (regenerated with the scratch `gen-schn.html`);
+since SC9 they are on the 1 ft grid, placed from the floor plans' own
+measurements, so each CRD30 is 1 ft wide, half a rack, as it really is;
 and since SC7 each of their racks holds the DC-BOM budget's kit: UPS,
 battery pack, PDU, vertical and horizontal cable managers and a shelf.
 Since SC5 each rack also holds the user's load (a ToR, five 1 kW servers
