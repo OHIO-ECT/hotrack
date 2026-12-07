@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ECT Hotrack - Student Guide</title>
+<title>ECT Hotrack: Student Guide</title>
 <link rel="stylesheet" href="docs.css">
 <link rel="icon" href="../images/ducky-small-canvas-clear-rack.png">
 </head>
@@ -11,238 +11,488 @@
 <header class="page-header">
   <a class="back-link" href="index.html">&larr; Documentation index</a>
   <h1>Student Guide</h1>
-  <p class="subtitle">How to use ECT Hotrack: the three panes, placing racks, dragging equipment, reading the heat map and totals, locking devices, scenarios, and share codes.</p>
+  <p class="subtitle">How to use ECT Hotrack: the screen and its layers, placing racks and equipment, cooling and connections, the readouts and reports, the 3D view, scenarios, and share codes.</p>
 </header>
 
 <nav class="toc" aria-label="Contents">
   <details open>
     <summary>Contents</summary>
     <ul>
-      <li><a href="#the-three-panes">The three panes</a></li>
+      <li><a href="#the-three-panes">The screen</a></li>
+      <li class="toc-sub"><a href="#the-header">The header</a></li>
+      <li class="toc-sub"><a href="#the-menu">The menu</a></li>
       <li><a href="#starting-a-build">Starting a build</a></li>
+      <li><a href="#layers">Layers</a></li>
       <li><a href="#placing-racks">Placing racks</a></li>
+      <li class="toc-sub"><a href="#rack-models">Rack models</a></li>
+      <li class="toc-sub"><a href="#selecting-racks">Selecting several racks</a></li>
       <li><a href="#placing-equipment">Placing equipment</a></li>
+      <li class="toc-sub"><a href="#finding-equipment">Finding equipment in the palette</a></li>
+      <li class="toc-sub"><a href="#side-rails">Side rails</a></li>
       <li class="toc-sub"><a href="#extended-badge">The Extended badge</a></li>
       <li><a href="#moving-and-removing">Moving and removing</a></li>
       <li><a href="#copy-paste">Copy and paste</a></li>
       <li><a href="#locking-equipment">Locking equipment</a></li>
+      <li><a href="#editing-details">Editing racks and devices</a></li>
+      <li class="toc-sub"><a href="#power-cap">A rack's power cap</a></li>
       <li><a href="#reading-the-readouts">Reading the readouts</a></li>
-      <li class="toc-sub"><a href="#kpis">KPIs and Show KPIs</a></li>
+      <li class="toc-sub"><a href="#kpis">KPIs and the Show KPIs toggle</a></li>
+      <li class="toc-sub"><a href="#issues">The Issues list</a></li>
       <li><a href="#cost-over-time">Cost over time: buy vs. lease, opex, TCO</a></li>
       <li><a href="#power-resilience">Power resilience: UPS and generator</a></li>
       <li><a href="#the-heat-map">The heat map</a></li>
-      <li><a href="#cooling-and-connections">Cooling and connection layers</a></li>
+      <li><a href="#cooling-and-connections">Cooling</a></li>
+      <li class="toc-sub"><a href="#supply-and-return">Supplies and returns</a></li>
+      <li class="toc-sub"><a href="#in-row-coolers">In-row coolers</a></li>
+      <li class="toc-sub"><a href="#bypass-air">Bypass air</a></li>
+      <li><a href="#connections">Connections</a></li>
+      <li class="toc-sub"><a href="#the-isp">The ISP</a></li>
+      <li class="toc-sub"><a href="#traffic">How traffic is counted</a></li>
+      <li class="toc-sub"><a href="#remote-sites">Remote sites</a></li>
+      <li class="toc-sub"><a href="#links">Links</a></li>
+      <li><a href="#raceways">Raceways</a></li>
       <li><a href="#airflow">The Airflow layer</a></li>
+      <li><a href="#three-d-view">The 3D view</a></li>
+      <li><a href="#zoom-and-resize">Zoom, pan and resize</a></li>
       <li><a href="#undo-redo">Undo and redo</a></li>
-      <li><a href="#zoom-and-resize">Zoom and resize</a></li>
       <li><a href="#scenarios">Scenarios</a></li>
+      <li class="toc-sub"><a href="#scenario-notes">Scenario notes</a></li>
       <li class="toc-sub"><a href="#acceptance">The acceptance checklist</a></li>
       <li><a href="#share-codes">Share codes</a></li>
       <li><a href="#editing-the-room">Editing the room</a></li>
-      <li><a href="#accessibility">Accessibility</a></li>
-      <li><a href="#keyboard-shortcuts">Keyboard shortcuts</a></li>
+      <li class="toc-sub"><a href="#room-size">Size, power and cooling</a></li>
+      <li class="toc-sub"><a href="#blocked-floor">Blocked floor</a></li>
+      <li class="toc-sub"><a href="#walls">Walls</a></li>
+      <li class="toc-sub"><a href="#doors">Doors</a></li>
+      <li><a href="#accessibility">Accessibility and preferences</a></li>
+      <li><a href="#keyboard-shortcuts">Keyboard and mouse shortcuts</a></li>
     </ul>
   </details>
 </nav>
 
 <main class="doc-body">
 
-<h2 id="the-three-panes">The three panes</h2>
-<p>Hotrack puts three panes around the room:</p>
+<h2 id="the-three-panes">The screen</h2>
+<p>Hotrack has a header across the top, the Equipment palette on the left edge, and three panes:</p>
 <ul>
-  <li><strong>Top pane - overhead room.</strong> The whole room from above on a tile grid. Each rack appears as a small box at its grid cell, labeled <code>R1</code>, <code>R2</code>, and so on. A blue strip on one edge of each rack marks the cold side; the opposite edge is the hot side. The heat-diffusion overlay blooms outward from each rack's hot side.</li>
-  <li><strong>Right pane - Detail.</strong> Beside the room. With a rack selected it shows the rack's elevation: a vertical strip of all its U slots (U1 at the bottom, U48 at the top), with placed devices as colored bars sized by U height and a <em>side rail</em> on each side for 0U gear (see <a href="#placing-equipment">Placing equipment</a>). Toggle between <strong>Front</strong> and <strong>Back</strong> with the buttons in its toolbar. With a cooling unit, an ISP, a link or the floor selected it holds that item's edit form, and on the Racks layer with nothing selected it is the <em>Data Center Floor</em> editor (size, walls, doors, power, cooling, generator).</li>
-  <li><strong>Bottom pane - details.</strong> Across the whole bottom, and context-sensitive. With nothing selected it shows the whole-room overview, the scenario goal, any acceptance checklist, and the Issues list. With a rack selected: that rack's totals plus editable label / rack-U / power cap / Buy-Lease. With a device selected: the device specs, the Buy/Lease acquisition toggle, an inline property editor, and a Lock / Remove action row.</li>
+  <li><strong>Room</strong>, top left. The whole room from above, on a grid with a line every foot. Its toolbar holds <strong>+ Rack</strong> and <strong>Rotate</strong> (Racks layer only), <strong>Remove</strong>, <strong>+ ISP</strong> (Connections layer only) and <strong>Fit</strong>, then the headroom bars and the top readout.</li>
+  <li><strong>Detail</strong>, right of the room. With a rack selected it shows the rack's elevation: every U slot, U1 at the bottom, with a side rail on each side for 0U gear. <strong>Front</strong> and <strong>Back</strong> in its toolbar turn the rack around, and <strong>Fit</strong> fits the rack to the pane's width. With a cooling unit, an ISP, a remote site, a raceway, a link or a port selected, the pane holds that item's edit form. On the Racks layer with nothing selected it is the <a href="#editing-the-room">Data Center Floor</a> editor. On the other layers, with nothing selected, it explains the layer.</li>
+  <li><strong>The bottom pane</strong>, across the whole bottom. It shows the details of what you selected. With nothing selected it is the room overview: the Data Center Floor totals, the scenario's goal, its acceptance checklist and the Issues list. With a rack selected it shows the rack's totals and edit fields. With a device selected it shows the device's specs and edit fields.</li>
 </ul>
-<p>Each of the two panes folds away to give the room more space: click the <strong>&#9656;</strong> at the top right of the Detail pane to fold it to a narrow strip at the right edge, or the <strong>&#9662;</strong> at the top right of the bottom pane to fold it to a bar. Click the arrow again to bring the pane back. A folded pane stays folded across reloads, until Settings &rarr; Clear All Local Data.</p>
-<p>A thin <strong>Equipment</strong> palette lives on the left edge, collapsed by default. Hover it (or any other dock interaction) to expand and see all available device categories. Pin it open with the pin in its header, and the panes move over so they start right of it.</p>
+<p>To give the room more space, fold a pane away. Click <strong>&#9656;</strong> at the right end of the Detail pane's toolbar to fold it to a strip at the right edge, or <strong>&#9662;</strong> at the top right of the bottom pane to fold it to a bar. Click the arrow again to bring the pane back. A folded pane stays folded across reloads, until Settings &rarr; Clear All Local Data.</p>
+<p>The <strong>Equipment</strong> palette sits on the left edge, closed to a tab that reads <strong>Equipment ›</strong>. Hover the tab to open it. Click the pin in its header to keep it open, and the panes move over to start right of it. Drag its right edge to make it wider; that pins it too. See <a href="#placing-equipment">Placing equipment</a>.</p>
+
+<h3 id="the-header">The header</h3>
+<ul>
+  <li><strong>Layer: Racks</strong> is the Layer button. It names the layer showing. See <a href="#layers">Layers</a>.</li>
+  <li>With a scenario loaded, its title shows in the middle of the header, and the browser tab reads <em>ECT Hotrack:</em> followed by the title.</li>
+  <li><strong>Scenarios &#9662;</strong> opens the scenario library. See <a href="#scenarios">Scenarios</a>.</li>
+  <li><strong>&#9776;</strong> opens the menu.</li>
+</ul>
+
+<h3 id="the-menu">The menu</h3>
+<p>The &#9776; button opens these rows. A row with &#9656; opens a flyout beside it.</p>
+<table>
+  <thead><tr><th>Row</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>New Build</td><td>Replaces your build with the empty starter room. See <a href="#starting-a-build">Starting a build</a>.</td></tr>
+    <tr><td>Generate URL/Load State</td><td>Makes a share code for your build, or loads one. See <a href="#share-codes">Share codes</a>.</td></tr>
+    <tr><td>Scenarios &#9656;</td><td>Load Scenario, Scenario Builder, and Library &#9656; with the scenarios by category. See <a href="#scenarios">Scenarios</a>.</td></tr>
+    <tr><td>3D View</td><td>Opens the room in 3D. See <a href="#three-d-view">The 3D view</a>.</td></tr>
+    <tr><td>TCO Report</td><td>The cost of the build over 1, 3 or 5 years. See <a href="#cost-over-time">Cost over time</a>.</td></tr>
+    <tr><td>Power Report</td><td>UPS runtime, power draw and each rack's backup. See <a href="#power-resilience">Power resilience</a>.</td></tr>
+    <tr><td>Dark Mode</td><td>Cycles Auto, Dark and Light. See <a href="#accessibility">Accessibility and preferences</a>.</td></tr>
+    <tr><td>Settings &#9656;</td><td>High-Visibility Mode, Hide Notes, Show KPIs, View-Only Mode, and Clear All Local Data.</td></tr>
+    <tr><td>Undo/Redo &#9656;</td><td>Undo (Ctrl+Z) and Redo (Ctrl+Y), greyed out when there is nothing to undo or redo.</td></tr>
+    <tr><td>Getting Started</td><td>A short introduction to Hotrack.</td></tr>
+    <tr><td>More &#9656;</td><td>Docs opens this documentation in a new tab; About tells you about Hotrack.</td></tr>
+  </tbody>
+</table>
+<p>Esc or a click outside closes the menu.</p>
 
 <h2 id="starting-a-build">Starting a build</h2>
-<p>Open <code>index.html</code>. A fresh room is 9 × 8 tiles (18 × 16 ft if the default 2-ft tile is in effect) with 3 kW of power and 6,000 BTU/hr of cooling. The overhead view is empty except for the room outline and the south-wall door symbol.</p>
-<p>To pick up where someone left off, paste a share code instead - see <a href="#share-codes">Share codes</a>.</p>
+<p>A new tab opens on the starter room: 18 &times; 16 ft, with 3 kW of power, 6,000 BTU/hr of cooling, and one door centered on the south wall. Nothing else stands in it.</p>
+<p>To start from something else, load a <a href="#scenarios">scenario</a> or a <a href="#share-codes">share code</a>. &#9776; &rarr; <strong>New Build</strong> puts the starter room in place of your build. It doesn't ask first, and undo can't bring the old build back, so copy a share code first if you want to keep it.</p>
+
+<h2 id="layers">Layers</h2>
+<p>The room has five layers, and you work on one at a time. The <strong>Layer</strong> button in the header has two parts:</p>
+<ul>
+  <li>Click the name (<strong>Layer: Racks</strong>) to step to the next layer: Racks, Connections, Overhead, Raised Floor, Airflow, and back to Racks.</li>
+  <li>Click the <strong>&#9662;</strong> beside it for a menu of the five layers. Each row shows the layer's color and what lives on it, and the layer showing is checked. Click one to show it. Esc or a click anywhere else closes the menu.</li>
+</ul>
+<table>
+  <thead><tr><th>Layer</th><th>What lives on it</th><th>Palette groups</th></tr></thead>
+  <tbody>
+    <tr><td>Racks</td><td>Racks and the equipment in them, in-row coolers, and the doors</td><td>Racks, Servers, Switches, Firewalls, Storage, GPU, UPS, PDU, Cable Management, In-Row Cooling, ISP, Other</td></tr>
+    <tr><td>Connections</td><td>Links between racks, the ISP and remote sites</td><td>ISP, Remote Sites</td></tr>
+    <tr><td>Overhead</td><td>Ceiling diffusers, return grilles and raceways</td><td>Ceiling (Cooling), Raceways</td></tr>
+    <tr><td>Raised Floor</td><td>Floor diffusers and return grilles</td><td>Raised Floor (Cooling)</td></tr>
+    <tr><td>Airflow</td><td>Where the air goes, and how warm it is</td><td>None: it only shows the air</td></tr>
+  </tbody>
+</table>
+<p>Each layer works only with its own objects; the others stay in view but don't respond. The ISP box is the one exception: you can select and drag it on any layer. Switching layers clears the selection and puts down any palette item you had picked. The Firewalls and Other groups hold only vendor gear, so they show only with <a href="#extended-badge">Extended</a> on.</p>
 
 <h2 id="placing-racks">Placing racks</h2>
 <ol>
-  <li>Click the <strong>+ Rack</strong> button in the top toolbar. The cursor becomes a crosshair and a hint appears: "Click a tile to place a rack."</li>
-  <li>Click any empty grid cell to drop a rack there. The new rack is labelled in order (<code>R1</code>, <code>R2</code>, …) and selected automatically.</li>
-  <li><strong>+ Rack</strong> places the standard 48U rack. For another frame (a vendor rack such as the APC NetShelter SX AR3150, with Extended Catalog on), open the Equipment palette's <em>Racks</em> group: click a model, then click tiles to place as many as you need (Esc when done), or drag the model straight onto a tile. To change an existing rack's frame, pick a new <strong>Model</strong> in its details pane; its U count, purchase price and lease follow the model, and a shorter frame is refused while devices sit above its top U.</li>
-  <li>To reposition a rack, click and drag it to a different cell. A dashed ghost outline previews where it will land - green for a legal drop, red when the target is occupied or off the floor. A rack dropped where it can't stand goes back, and a note says why: another rack, a wall, blocked floor, or the edge of the floor. Cooling units do the same.</li>
-  <li>To rotate a rack, select it and press <strong>R</strong> (or click the <strong>Rotate</strong> button). Orientation cycles N → E → S → W → N. The blue cold-side strip moves accordingly, and the heat bloom relocates.</li>
-  <li>To remove a rack and all its equipment, select it and click <strong>Remove</strong>.</li>
-  <li><strong>Select several racks at once</strong> by holding <strong>Shift</strong> and dragging a box on empty floor (Ctrl+Shift+drag adds to what is already selected), or Ctrl/Cmd-click to add racks one at a time. A plain drag on empty floor pans the room instead (see <a href="#zoom-and-resize">Zoom and resize</a>). Then drag any one to move the whole group together, or rotate / remove them all at once. The details pane shows the group's aggregate totals.</li>
-  <li><strong>Right-click an empty tile</strong> for a context menu with <em>Add Rack</em> (and <em>Paste Here</em> when you've copied a rack).</li>
+  <li>On the Racks layer, click <strong>+ Rack</strong> in the room toolbar. The toolbar reads <em>Click a tile to place a rack.</em></li>
+  <li>Click the floor. A standard 48U rack lands centered on your click, labeled in order (<code>R1</code>, <code>R2</code>, and so on) and selected. + Rack then puts itself down, so click it again for the next rack. You can also right-click open floor and choose <strong>Add Rack</strong>.</li>
+  <li>To move a rack, drag it. An outline shows where it will land, red where it can't stand. A dragged rack moves exactly as far as you drag it. Dropped where it can't stand, it goes back, and a note says why: another rack is there, it would straddle a wall, the floor is blocked, or it would leave the room.</li>
+  <li>To turn a rack, select it and press <strong>R</strong> or click <strong>Rotate</strong>. It turns a quarter at a time, N &rarr; E &rarr; S &rarr; W, and skips any way it wouldn't fit.</li>
+  <li>To remove a rack and everything in it, select it and click <strong>Remove</strong> or press <strong>Delete</strong>. Hotrack asks first.</li>
 </ol>
+<p>A rack takes in cold air at its front and blows hot air out its back. A blue strip marks the front edge and an orange strip marks the back. The rack's details give its <em>Face</em>: the side its hot back faces, with the cold front opposite, for example <em>N (cold S)</em>. A new rack faces N, with its front to the south. Each rack keeps 12 in of floor clear behind it.</p>
+<p>Right-click a rack for <strong>Copy</strong>, <strong>Paste</strong>, <strong>Rotate</strong>, <strong>Properties</strong> (selects it and jumps to its description), a row of color swatches, and <strong>Delete</strong>.</p>
+
+<h3 id="rack-models">Rack models</h3>
+<p>+ Rack always places the standard 48U rack, 24 &times; 36 in. Other frames are in the palette's <strong>Racks</strong> group. With Extended on it holds vendor racks such as the APC AR3150 (30 &times; 41 in) and AR3300B2 (24 &times; 47 in). Click a model, then click the floor as many times as you need; it stays picked until you press Esc. Or drag a model straight from the palette onto the floor. Every rack takes its model's real width and depth.</p>
+<p>To change a placed rack's frame, pick a new <strong>Model</strong> in its details. Rack U, Purchase $ and Rental $/mo follow the model. A frame too short for the gear in the rack is refused until you move or remove the devices above its top U.</p>
+
+<h3 id="selecting-racks">Selecting several racks</h3>
+<ul>
+  <li><strong>Ctrl+click</strong> (Cmd+click on a Mac) a rack to add it to the selection or take it out.</li>
+  <li>Hold <strong>Shift</strong> and drag across the floor to draw a box. The racks inside it are selected. <strong>Ctrl+Shift+drag</strong> adds them to what is already selected.</li>
+  <li>Drag any selected rack to move the whole group. R or <strong>Rotate</strong> turns each one, and <strong>Remove All</strong> in the bottom pane removes them all after asking.</li>
+</ul>
+<p>The bottom pane reads <em>N Racks Selected</em> and gives the group's totals. A click on open floor clears the selection.</p>
 
 <h2 id="placing-equipment">Placing equipment</h2>
-<p>Drag a device from the left-edge palette into a U slot on the rack-elevation pane.</p>
+<p>Rack gear (servers, switches, storage, GPU boxes, UPSs, PDUs, cable managers) goes into a rack's U slots, in the Detail pane's elevation.</p>
 <ol>
-  <li>Hover the palette tab on the far left to expand the equipment list. Items are grouped by category: <em>Servers</em>, <em>Switches</em>, <em>Storage</em>, <em>GPU</em>, <em>UPS</em>, <em>PDU</em>, <em>Other</em>. Each row shows the U height badge, the name, and the wattage. The dropdown beside the sort buttons shows one type at a time; <em>All types</em> brings every group back.</li>
-  <li><strong>Drag a palette item</strong> onto either: a) a U slot in the rack-elevation pane (the highlighted band shows the footprint), or b) a rack in the overhead room (the elevation pane switches to that rack automatically - drop on a U slot from there).</li>
-  <li>If the slot is free for the device's full U height, the drop succeeds and the device appears as a colored bar in the rack. If the slot is already used or doesn't have enough room, the highlight goes red and the drop is rejected.</li>
-  <li><strong>0U gear goes on a side rail.</strong> A 0U PDU or a vertical cable manager can mount on one of the rack's two side rails, the dashed <em>0U</em> strips on either side of the elevation, so it takes no U space. Drag it onto a rail: the rail turns green when it fits and red when it doesn't. Each rail holds one device, and only 0U PDUs and cable managers fit; anything else is refused with a note. The Back view swaps the rails, as turning a rack around does. A rail device selects, locks, leases, moves and copies like any other, and a rail PDU can be fed from a UPS. In 3D it stands upright in the rack's back corner, and with no PDU in a U slot the rack's power cables run to it.</li>
+  <li>Select a rack, so the Detail pane shows its elevation.</li>
+  <li>Open the palette and drag an item onto a U slot. The slots it would fill light up green when it fits and red when it doesn't.</li>
+  <li>Drop it. It appears as a bar showing its U range, its name and its watts, and it is selected.</li>
+  <li>To drop into another rack, hold the item over that rack in the room while you drag. The elevation switches to it, and you drop on a U slot there.</li>
 </ol>
+<p>A drop that doesn't fit is refused with <em>No room here.</em></p>
+<p><strong>Several at once.</strong> Shift+click items in the palette to queue them. The queue shows at the top of the palette as <em>Queued &times;N</em>, with a &minus; beside each item and a <strong>Clear</strong> button. Then click an empty U slot: the queued items stack up from that slot, in order, until one doesn't fit, and the rest stay queued. Esc clears the queue.</p>
+<p><strong>Floor items.</strong> Racks, in-row coolers, cooling units, raceways, ISPs and remote sites stand on the floor instead. Click one in the palette to pick it, then click the floor (or, for a raceway, drag across it). It stays picked so you can place several, and Esc puts it down. Or drag one from the palette straight onto the floor.</p>
+
+<h3 id="finding-equipment">Finding equipment in the palette</h3>
+<ul>
+  <li>The palette shows the groups for the layer showing (see <a href="#layers">Layers</a>). Each row gives the name with the watts and price, and rack gear shows its U height. A cooling item gives its BTU/hr after its name (a return gives the heat it drains), and a raceway gives its price a foot. Hover a row for its full spec.</li>
+  <li>Type in the search box to find items by name, vendor or model.</li>
+  <li>The chips <strong>$</strong>, <strong>W</strong>, <strong>B</strong> and <strong>U</strong> sort by cost, power, heat (BTU/hr) and U height. Click a chip once to sort one way, again to sort the other way, and a third time to stop sorting.</li>
+  <li>The <strong>All types</strong> list shows one type of equipment at a time.</li>
+  <li><strong>&times;</strong> clears the search, the sort and the type.</li>
+  <li>A search or a sort lists the items in one run, without their groups.</li>
+  <li>A scenario can limit the kinds of equipment you may use. The palette then shows only those, plus the rack frames.</li>
+  <li><strong>Add</strong> in the palette header adds your own device. See <a href="faculty.html#custom-catalog">Faculty Guide &rarr; Custom catalog</a>.</li>
+</ul>
+
+<h3 id="side-rails">Side rails</h3>
+<p>Each side of the elevation has a dashed rail marked <em>0U</em>. A 0U PDU or a 0U vertical cable manager mounts there and takes no U space: drag it onto a rail. Each rail holds one device, and only 0U PDUs and vertical cable managers fit; anything else is refused with a note. The Back view swaps the two rails, as turning the rack around does. A rail device selects, locks, leases, moves and copies like any other, and a rail PDU can be fed from a UPS. With no PDU in a U slot, the Back view runs the rack's power cables to the rail PDU.</p>
 
 <h3 id="extended-badge">The Extended badge</h3>
-<p>At the very top of the palette is a pill labeled <strong>Extended</strong>. It controls a second tier of catalog items:</p>
-<ul>
-  <li><strong>White</strong> (off): only the generic teaching items are shown - 1U Eco / Standard / High-Density Server, 4U GPU Pod (4x / 8x), 2U / 3U / 4U NAS, 1G / 10G / 100G switches, 3 / 6 / 10 kVA UPS, two PDUs.</li>
-  <li><strong>Green</strong> (on, the default; click to turn it off): folds in 29 real-vendor items - Dell PowerEdge R650 / R660 / R750 / R760xa / XE9680; HPE ProLiant DL360 / DL380 Gen11 + Apollo 6500; Lenovo SR630 V3; Supermicro 1029U / 821GE; NVIDIA DGX H100; Cisco Catalyst 9300-48P + Nexus 93180YC-FX3; Arista 7050SX3 + 7060CX-32S; Juniper QFX5120; NetApp AFF C250; Pure FlashArray //X20; Dell PowerStore 500T; QNAP TS-h2490FU; APC Smart-UPS / Symmetra / AP8959 / AP8941; Eaton 9PX / ePDU; Raritan PX3. Vendor entries carry a green chip (<code>Dell</code>, <code>HPE</code>, <code>Cisco</code>, …) next to the name.</li>
-</ul>
-<p>Extended starts on. Turning it off persists across reloads. Its tooltip says what a click will do: <em>Hide the vendor catalog</em> while it is on, <em>Show</em> it while it is off. When you <em>place</em> a vendor device, its full spec is copied into the share code's custom catalog automatically - so a faculty member opening your build later sees the exact device even if they have Extended off, or are running from a USB stick where the vendor catalog can't load.</p>
-
-<p>See <a href="faculty.html#custom-catalog">Faculty Guide → Custom catalog</a> for how to add your own device (vendor not on the list, or a teaching-specific variant).</p>
+<p>The <strong>Extended</strong> badge in the palette header shows or hides the vendor catalog: real models from Dell, HPE, Cisco, NVIDIA, APC and many more. It is on to start with. With it off, the palette holds only Hotrack's own teaching gear. Its tooltip says what a click will do: <em>Hide the vendor catalog</em> while it is on, <em>Show</em> it while it is off. Your choice is remembered across reloads.</p>
+<p>Each vendor row carries a chip with the vendor's name. When you place a vendor device, its full spec goes into your build's share code, so anyone who opens the build sees the same device even with Extended off.</p>
 
 <h2 id="moving-and-removing">Moving and removing</h2>
-<p>To <strong>move</strong> a placed device, drag its colored bar to a new U slot - either in the same rack or in a different one (drag over a rack in the overhead view to switch the elevation pane, then drop on a U slot).</p>
-<p>To <strong>remove</strong> a device, select it and click <strong>Remove device</strong> in the details pane, or just press the <strong>Delete</strong> key.</p>
+<ul>
+  <li><strong>Move a device</strong> by dragging its bar to another U slot. To move it to another rack, hold it over that rack in the room, then drop it on a slot in the elevation.</li>
+  <li><strong>Remove a device:</strong> select it and click <strong>Remove</strong> in the bottom pane, press <strong>Delete</strong>, or right-click it and choose <strong>Delete</strong>.</li>
+  <li><strong>Remove a rack</strong> and everything in it: select it and click <strong>Remove</strong> (in the room toolbar or the bottom pane) or press Delete. Hotrack asks first.</li>
+  <li><strong>Remove a cooling unit, an in-row cooler or a raceway:</strong> select it and press Delete, click <strong>Delete</strong> in its form, or right-click it and choose Delete.</li>
+  <li><strong>Remove an ISP or a remote site:</strong> click <strong>Delete</strong> in its form, or right-click it and choose Delete.</li>
+</ul>
 
 <h2 id="copy-paste">Copy and paste</h2>
-<p>Every object on the canvas can be copied and pasted - racks, the devices inside them, cooling units (supply diffusers, return grilles and in-row coolers), ISP uplinks and remote sites. Three ways to do it:</p>
+<p>You can copy racks, the devices in them, cooling units (supplies, returns and in-row coolers), ISPs and remote sites.</p>
 <ul>
-  <li><strong>Keyboard.</strong> Select an object, press <strong>Ctrl+C</strong>, then <strong>Ctrl+V</strong>. Racks, cooling units, and uplinks drop on the tile under the cursor (or the first free tile if the cursor is off the room); a device drops into a free slot of the current rack.</li>
-  <li><strong>Right-click &rarr; Copy / Paste.</strong> Every object's right-click menu carries <em>Copy</em> and <em>Paste</em>.</li>
-  <li><strong>Paste Here.</strong> After copying, right-click an empty tile on the matching layer (or an empty U slot for a device) for a <em>Paste Here</em> option that drops the copy exactly where you clicked.</li>
+  <li><strong>Keyboard.</strong> Select it, press <strong>Ctrl+C</strong>, then <strong>Ctrl+V</strong> (<strong>Ctrl+P</strong> works too). A rack, cooling unit, ISP or site lands under the pointer, or at the nearest free spot, or at the first free spot when the pointer is off the room. A device goes into the first free slot of the selected rack.</li>
+  <li><strong>Right-click</strong> a rack, an in-row cooler, a device, a cooling unit, an ISP or a site for <strong>Copy</strong> and <strong>Paste</strong>.</li>
+  <li><strong>Paste Here.</strong> After you copy, right-click an empty spot for <strong>Paste Here</strong>, and the copy lands where you clicked: open floor on the Racks layer for a rack, an empty tile on the cooling unit's layer for a cooling unit, or an empty U slot for a device.</li>
 </ul>
-<p>A pasted copy carries every spec of the original - a tuned UPS, a diffuser's CFM and supply temperature, a whole loaded rack - and every paste is undoable.</p>
+<p>A copy keeps every spec of the original: a tuned UPS, a diffuser's CFM and supply temperature, a whole loaded rack. Paste gives you whatever you copied last, and every paste can be undone.</p>
 
 <h2 id="locking-equipment">Locking equipment</h2>
-<p>Once you're happy with a placement, you can lock it so subsequent edits don't accidentally move or remove it.</p>
+<p>Lock a device you are happy with, so a later edit can't move or remove it by accident.</p>
 <ol>
-  <li>Select the device in the rack-elevation pane.</li>
-  <li>In the details pane, click <strong>Lock in place</strong>.</li>
-  <li>A 🔒 badge appears next to the device name, the rack-elevation bar gets a marigold left border, and the <em>Remove device</em> button greys out.</li>
-  <li>Click <strong>Unlock</strong> to release the lock.</li>
+  <li>Select the device in the elevation.</li>
+  <li>Click <strong>Lock in place</strong> in the bottom pane.</li>
+  <li>A 🔒 shows beside its name and on its bar, and the bar gets a marigold left border. You can't drag it, its edit fields are locked, <strong>Edit Properties</strong> and <strong>Remove</strong> grey out, and Delete is refused.</li>
+  <li>Click <strong>Unlock</strong> to free it.</li>
 </ol>
-<p>The lock state rides inside the share code, so a shared build preserves which devices were locked. Faculty often hand out scenarios with a few devices already locked - see <a href="faculty.html#authoring">Faculty Guide</a>.</p>
+<p>Locks ride in the share code. Instructors often hand out scenarios with some devices already locked; see the <a href="faculty.html#authoring">Faculty Guide</a>.</p>
+
+<h2 id="editing-details">Editing racks and devices</h2>
+<p><strong>A rack.</strong> Select it, and the bottom pane shows its label with <strong>Rotate</strong> and <strong>Remove</strong>, a description (click &#9998; to edit it), and its totals: model, position, Face, U used, power, heat, devices, compute and storage, UPS backing, and how it is acquired. Under <em>Edit</em> are:</p>
+<ul>
+  <li><strong>Model</strong>, <strong>Label</strong> and <strong>Rack U</strong>.</li>
+  <li><strong>Power cap</strong> and <strong>Max W</strong>. See <a href="#power-cap">A rack's power cap</a>.</li>
+  <li><strong>Acquisition</strong> (Buy or Lease), <strong>Purchase $</strong> and <strong>Rental $/mo</strong>. See <a href="#cost-over-time">Cost over time</a>.</li>
+  <li><strong>Color</strong>: swatches, a color picker, and <strong>Reset</strong>. The rack's right-click menu has the swatches too.</li>
+</ul>
+<p><strong>A device.</strong> Select it, and the bottom pane shows its Category, Size, Acquisition and Heat (and which rail it is mounted on, for a rail device), with <strong>Edit Properties</strong>, <strong>Lock in place</strong> and <strong>Remove</strong>. Under <em>Edit</em> are Name, Acquisition, Purchase $, Rental $/mo and Power W, then the fields that suit the device:</p>
+<ul>
+  <li>A UPS has <strong>Backup kVA</strong> and <strong>Runtime @ full load (min)</strong>.</li>
+  <li>Every device but a switch or a UPS has <strong>VMs</strong>, <strong>GPUs</strong> and <strong>Storage TB</strong>. Raising GPUs or storage adds its per-GPU or per-TB price, which you can set.</li>
+  <li>Every device but a UPS has <strong>Network Gbps</strong>.</li>
+  <li>A PDU has <strong>Powered by UPS</strong>. See <a href="#power-resilience">Power resilience</a>.</li>
+</ul>
+<p><strong>Edit Properties</strong> (also on the device's right-click menu) opens the full form, adding the category, U size, uplink and downlink speeds, plug style, vendor, model and abilities. Your changes travel with the build's share code.</p>
+
+<h3 id="power-cap">A rack's power cap</h3>
+<p>A rack's <strong>Max W</strong> is the most it may draw before the Issues list flags it. <strong>Power cap</strong> sets where that limit comes from:</p>
+<ul>
+  <li><strong>Typed</strong> uses the Max W you type.</li>
+  <li><strong>PDU rating</strong> caps the rack at what its PDUs can carry. That is 80% of each PDU's amps times volts, the electrical code's limit for a load that runs for hours. Hotrack reads the rating from the PDU's name (<em>30A 208V</em>) or its plug: NEMA L6&#8209;30 is 30 A at 208 V, L5&#8209;20 is 20 A at 120 V, and IEC 60309 32A is 32 A at 230 V. One 30 A, 208 V PDU carries 4,992 W.</li>
+</ul>
+<p>The note under Max W gives the PDUs' figure either way. With no rated PDU in the rack, the typed value applies. Two PDUs on A and B feeds add up here, but if one feed fails the other carries the whole load, so plan to one PDU's rating.</p>
 
 <h2 id="reading-the-readouts">Reading the readouts</h2>
-<p>Three readouts always reflect the current state:</p>
 <ul>
-  <li><strong>Top readout</strong> (next to the overhead toolbar): the core build facts - <code>Racks: N · $ cost / budget · power/cap kW · BTU/cap BTU · VMs · GPUs · TB · room temp</code>. A number turns red when you exceed the room's power or cooling cap. The cooling cap is the room's own cooling plus what your supply diffusers and tiles add (see <a href="#the-heat-map">The heat map</a>); when diffusers add to it, the details pane shows a <em>Diffusers</em> line with how much, for example <code>+6480 BTU/hr</code>. The two stacked lines distribute their tokens evenly across the bar; the Power / Cooling / Budget headroom bars sit on the left and grow to fill the space.</li>
-  <li><strong>Rack readout</strong> (in the Detail pane's toolbar): <code>U-used/U-max · watts/max W · BTU · $</code> for the selected rack.</li>
-  <li><strong>Details pane</strong>: full breakdown for the selected entity, plus an <em>Issues</em> section listing any constraint violations (rack-over-U, rack-over-watts, room-over-power, room-over-cooling, slot overlap, no UPS, switch over-subscribed, uplink over capacity, recirculation, bypass air, unknown device).</li>
+  <li><strong>Headroom bars</strong> (room toolbar): <em>Power</em>, <em>Cooling</em> and <em>Budget</em>, plus <em>Network</em> on the Connections layer. Each shows what you use against the cap. A bar fills green, yellow from 70% of its cap, orange from 85%, and red once you pass it. When cooling draws power or costs money, the Power and Budget bars split their fill into equipment and cooling. With no scenario budget, the Budget bar shows only the cost.</li>
+  <li><strong>Top readout</strong> (room toolbar): <code>Racks: N</code>, the cost, power against its cap in kW, heat against the cooling cap in BTU, then the VMs, GPUs and TB of storage, and an estimate of the room's temperature in &deg;F and &deg;C. When the build spends on cooling, walls or raceways, the cost splits into colored parts; hover one to see which it is. A scenario with a budget shows the cost as <em>$X / $budget</em>, marked when you go over. The temperature starts at the room's desired temperature and climbs as the heat nears and passes the cooling cap.</li>
+  <li><strong>Rack readout</strong> (Detail pane toolbar): <code>U used/U max · watts/max W · BTU · $</code> for the selected rack.</li>
+  <li><strong>Room overview</strong> (bottom pane, nothing selected): the room's size, power, cooling, what the diffusers add (<em>Diffusers</em>), bypass air, cost, raceways, racks and devices, VMs, GPUs, storage, the ISP, and yearly lease, yearly operating cost and 3-year TCO. When the build costs anything, <strong>🧊 3D View</strong>, <strong>📊 TCO Report</strong> and <strong>⚡ Power Report</strong> buttons sit below.</li>
 </ul>
-<p><strong>A rack's power cap.</strong> A rack's <em>Max W</em> is the most it may draw before a rack-over-watts issue. In the rack's details, <em>Power cap</em> sets where it comes from: <strong>Typed</strong> uses the Max W you type, and <strong>PDU rating</strong> caps the rack at what its PDUs can carry. That is 80% of each PDU's amps times volts, the electrical code's limit for a load that runs for hours, read from the PDU's name (<em>30A 208V</em>) or its plug (NEMA L6-30 is 30 A at 208 V, L5-20 is 20 A at 120 V, IEC 60309 32A is 32 A at 230 V). One 30 A, 208 V PDU carries 4,992 W. The line under Max W gives the PDUs' figure either way, and with no rated PDU in the rack the typed value applies. Two PDUs on A and B feeds add up here, but if one feed fails the other carries the whole load, so plan to one PDU's rating.</p>
+<p>The cooling cap is the room's own cooling plus what your supplies add. See <a href="#supply-and-return">Supplies and returns</a>.</p>
 
 <h3 id="kpis">KPIs and the Show KPIs toggle</h3>
-<p>Beyond the core facts, Hotrack derives a set of operational <strong>KPIs</strong> - monthly electricity cost (⚡), monthly ISP cost (🌐), power-cut resilience (🔌 generator / 🔋 battery minutes / ⚠ no backup), 3-year total cost of ownership (💰), and PUE (Power Usage Effectiveness, a cooling-efficiency score). These are <strong>off by default</strong> to keep the top bar short. Turn them on with <strong>Hamburger → Settings → Show KPIs</strong>; the toggle is sticky across reloads. Hover any KPI token for a tooltip that breaks down how it's calculated.</p>
+<p>Turn on <strong>&#9776; &rarr; Settings &rarr; Show KPIs</strong>, and the top readout adds operating figures: monthly electricity cost (⚡), monthly ISP cost (🌐, with ⚠ when a link bursts past its committed rate), power-cut resilience (🔌 <em>Generator</em>, 🔋 battery minutes, or ⚠ <em>No backup</em>), 3-year total cost of ownership (💰), PUE (Power Usage Effectiveness: green under 1.5, marigold under 2, red above), and the share of supply air that bypasses the racks. They are off to start with, to keep the bar short, and the setting is remembered across reloads. Hover any of them for how it is worked out.</p>
+
+<h3 id="issues">The Issues list</h3>
+<p>The room overview ends with <strong>Issues</strong>: every problem the build has, such as a rack over its U or watts, the room over its power or cooling, a hot spot, a rack with no uplink or no UPS, a link over capacity, air that recirculates or bypasses the racks, or an undersized generator. A chip above the list names each kind with a count, for example <em>Rack W &times;2</em>. Click a chip to hide that kind, and click it again to show it. <strong>&times;</strong> shows every kind again.</p>
 
 <h2 id="cost-over-time">Cost over time: buy vs. lease, opex, TCO</h2>
-<p>Hotrack separates the one-time <strong>capital</strong> cost of a build from its recurring <strong>operating</strong> cost - the heart of real procurement.</p>
+<p>Hotrack separates the one-time <strong>capital</strong> cost of a build (capex) from its recurring <strong>operating</strong> cost (opex).</p>
 <ul>
-  <li><strong>Buy vs. lease.</strong> Select any placed device and use the <em>Acquisition</em> toggle: <em>Buy</em> charges the full purchase price up front (capex); <em>Lease</em> drops the purchase price and charges a monthly rate instead (opex). Racks themselves are priced equipment too, and can be bought or leased.</li>
-  <li><strong>Electricity is metered progressively.</strong> The more power you draw, the higher the marginal rate on the next kilowatt - so over-provisioning power isn't linear. The ⚡ KPI token shows the monthly figure.</li>
-  <li><strong>ISP transit is usage-based.</strong> Pushing a small uplink hot lands it in pricey bands; the 🌐 token shows the monthly cost and flags bursting past a committed cap.</li>
-  <li><strong>TCO Report.</strong> Hamburger → <em>TCO Report</em> (or the button in the room details) opens a full-screen chart of cumulative cost over 1 / 3 / 5 years - a flat capex band plus a growing opex wedge - with the year the lines cross marked. The lesson: the cheapest build to <em>buy</em> is often not the cheapest to <em>own</em>.</li>
+  <li><strong>Buy vs. lease.</strong> Select a device or a rack and set its <strong>Acquisition</strong>. <em>Buy</em> charges the purchase price up front. <em>Lease</em> drops the purchase price and charges a monthly rate instead.</li>
+  <li><strong>Electricity is priced progressively.</strong> The more power you draw, the higher the rate on the next kilowatt, so the power bill climbs faster than the draw. The ⚡ KPI gives the monthly figure.</li>
+  <li><strong>ISP transit is priced by use.</strong> The harder you push a link, the more each Gbps costs, and pushing past its committed rate costs the most. The 🌐 KPI and the ISP's edit form give the monthly cost.</li>
+  <li><strong>TCO Report.</strong> &#9776; &rarr; <strong>TCO Report</strong>, or <strong>📊 TCO Report</strong> in the room overview, opens a full-screen report. Pick a <em>Horizon</em> of 1, 3 or 5 years. A chart shows cumulative cost, a flat capex band with an opex wedge growing over it, and marks where opex passes capex (<em>opex = capex</em>). A bar splits the total into capex, leases, power and ISP, and a table gives each year. The lesson: the cheapest build to <em>buy</em> is often not the cheapest to <em>own</em>.</li>
 </ul>
 
-<h2 id="power-resilience">Power resilience: UPS, cross-rack feeds, generator</h2>
-<p>A UPS supplies battery backup; a standby generator carries the load through a longer outage. Hotrack models the handoff, and lets one UPS back more than its own rack:</p>
+<h2 id="power-resilience">Power resilience: UPS and generator</h2>
+<p>A UPS gives battery backup for a short outage, and a standby generator carries the load through a long one.</p>
 <ul>
-  <li>A rack's UPS has a <strong>runtime</strong> that scales inversely with load - half the load, roughly double the minutes - computed from its battery energy (kVA × rated runtime) against the gear it protects. A rack is flagged only when its critical gear is <em>actually</em> unbacked - a rack backed remotely (below) or by the room UPS is not warned.</li>
-  <li><strong>A UPS backs its own rack first, then shares its spare.</strong> A <strong>PDU</strong> can draw backup from a UPS in <em>another</em> rack: select the PDU, set <em>Powered by UPS</em> in its inspector, and that UPS's leftover capacity covers this rack. One beefy UPS in a half-empty rack can protect several sparse racks.</li>
-  <li><strong>A room-level UPS</strong> (set <em>DC UPS</em> capacity + runtime in the Data Center Floor editor) backs the whole floor - pricier per kW than rack units, but it covers whatever the per-rack UPSs don't.</li>
-  <li>The room's standby <strong>generator</strong> has a <strong>capacity</strong> and a <strong>transfer time</strong> (seconds to come online). If the UPS runtime can bridge that gap and the generator can carry the whole load, the build rides a cut indefinitely (🔌 <em>Generator</em>). Otherwise it runs on battery for a finite time (🔋 <em>N min</em>) and then goes dark, or has no backup at all (⚠).</li>
-  <li>Edit the UPS kVA / runtime per device; the DC UPS and the generator capacity / transfer time in the Data Center Floor editor.</li>
-  <li><strong>Power Report.</strong> Hamburger → <em>Power Report</em> (or the button in the room details) opens a full-screen view: a <em>UPS runtime-vs-load</em> curve with your current operating point marked, a power-draw breakdown (equipment vs. cooling vs. headroom), and a per-rack backup table (local UPS / remote feed / room UPS / none).</li>
+  <li>A rack's UPS has a <strong>runtime</strong> that falls as its load rises: half the load, about double the minutes. Hotrack works it out from the UPS's battery energy (its <strong>Backup kVA</strong> and <strong>Runtime @ full load</strong>) against the gear it protects. Set both in the UPS's edit fields.</li>
+  <li><strong>A UPS backs its own rack first, then shares its spare.</strong> Select a <strong>PDU</strong> in another rack and set its <strong>Powered by UPS</strong> to that UPS, and the UPS's spare capacity backs that rack too. One large UPS can protect several lightly loaded racks.</li>
+  <li><strong>A room UPS</strong> backs whatever the rack UPSs don't. Set its <strong>DC UPS (kW)</strong> and <strong>DC UPS runtime (min)</strong> in the Data Center Floor editor.</li>
+  <li><strong>The generator</strong> has a size, <strong>Generator (kW)</strong>, and a start time, <strong>Generator transfer (s)</strong>, both in the Data Center Floor editor. If the batteries last until the generator starts and the generator can carry the whole load, the build rides out a power cut (🔌 <em>Generator</em>). Otherwise it runs on battery for a while (🔋 <em>N min</em>) and then goes dark, or has no backup at all (⚠ <em>No backup</em>).</li>
+  <li>The Issues list flags a rack only when its critical gear has no backup at all: not from its own UPS, a UPS in another rack, or the room UPS.</li>
+  <li><strong>Power Report.</strong> &#9776; &rarr; <strong>Power Report</strong>, or <strong>⚡ Power Report</strong> in the room overview, opens a full-screen report: the UPS runtime against load with your build's point marked, a breakdown of the power draw, and a table of each rack's backup.</li>
 </ul>
 
 <h2 id="the-heat-map">The heat map</h2>
-<p>The overhead view paints a soft color gradient that represents heat output from each rack. Each rack contributes BTU to the cell on its hot side - the exhaust side, marked with an <strong>orange strip</strong> (the intake/front carries a <strong>blue strip</strong>); the heat then diffuses outward over the room tiles. Color scale: deep blue (cold) → green → yellow → red (hot).</p>
-<p>The lesson: concentrating high-watt equipment in a few racks creates intense red hot zones that eat your cooling budget; spreading the load and orienting racks so hot sides don't face each other gives the cooling system room to breathe. <strong>Walls are insulating</strong> - they reflect heat back into the room, so a rack crowded against a wall or corner runs measurably hotter than the same rack on open floor.</p>
+<p>The room view paints the heat your racks give off. Each rack puts its heat out its hot side, the back with the orange strip, and the heat spreads across the floor from there. The colors run from deep blue (cool) through cyan, green and yellow to orange and red (hot).</p>
+<p>Crowding high-watt gear into a few racks makes hot red patches that eat your cooling. Spreading the load, and turning racks so their hot backs don't blow at other racks' fronts, gives the cooling room to work. <strong>Walls hold heat in:</strong> a rack pushed against a wall or into a corner runs hotter than the same rack on open floor. Glass walls pass some heat through, and a cage lets it through freely.</p>
+<p><strong>Hot-aisle containment.</strong> Two racks that stand back to back, their hot sides facing each other across the aisle between them, contain that hot aisle. Hotrack shades the aisle light blue, and each of the two racks puts half as much heat into the heat map.</p>
 <blockquote>
-  <p>The gradient is a visual proxy, not a CFD model. Don't read absolute tile temperatures from it. Do read the relative concentration of heat against your room's cooling cap (the top readout's BTU number).</p>
+  <p>The heat map is a picture of where heat gathers, not a full airflow simulation. Don't read exact temperatures from it. Do read where the heat concentrates, against your cooling cap (the BTU figure in the top readout).</p>
 </blockquote>
-<p>A room with enough cooling may show little or no bloom at all. The heat is still there: the air carries it away before it builds up. The <a href="#airflow">Airflow layer</a> shows where it goes.</p>
+<p>A room with enough cooling may show little or no heat at all. The heat is still made: the air carries it away before it builds up. The <a href="#airflow">Airflow layer</a> shows where it goes.</p>
 
-<h2 id="cooling-and-connections">Cooling and connection layers</h2>
-<p>The <strong>Layer</strong> button in the header cycles the overhead view through five layers: <em>Racks</em>, <em>Connections</em>, <em>Overhead</em>, <em>Raised Floor</em>, and <em>Airflow</em>. Each layer interacts only with its own objects; Airflow has none and only shows how the air moves (see <a href="#airflow">The Airflow layer</a>).</p>
+<h2 id="cooling-and-connections">Cooling</h2>
+<p>The room has a base cooling plant, set in the Data Center Floor editor. You add cooling three ways: supplies and returns on the <strong>Overhead</strong> layer (in the ceiling), supplies and returns on the <strong>Raised Floor</strong> layer (in the floor), and in-row coolers on the <strong>Racks</strong> layer. All of it works on the principle of <em>hot aisle, cold aisle</em>: cold air in at the racks' fronts, hot air out at their backs.</p>
+
+<h3 id="supply-and-return">Supplies and returns</h3>
 <ul>
-  <li><strong>Cooling is directional - hot aisle / cold aisle.</strong> The <em>Raised Floor</em> and <em>Overhead</em> (ceiling) layers are the two air-delivery systems. On a cooling layer the palette groups its gear as <strong>Raised Floor (Cooling)</strong> or <strong>Ceiling (Cooling)</strong>, and each entry shows its nameplate capacity in BTU/hr right in its name (a return grille shows the heat it <em>drains</em>). The raised-floor perforated tiles, high-flow grate, and active fan tile are the under-floor plenum's supply; the ceiling diffusers are the overhead supply. There are two kinds of unit:
-    <ul>
-      <li><strong>Supply diffusers / tiles</strong> (blue) deliver cold air and belong on the <em>cold aisle</em> - a rack's intake/front, marked with the blue strip. There they cool effectively; dropped on the hot aisle they short-circuit (bypass air) and barely help. A <em>floor</em> supply placed <em>directly under a rack</em> also works - most cabinets are open-bottomed, so it feeds cold air straight up into that rack, cooling it the most (with only a little reaching the adjacent racks).</li>
-      <li><strong>Return grilles</strong> (orange) belong on the <em>hot aisle</em> - the exhaust side, marked orange - where they pull the hot plume off the racks.</li>
-    </ul>
-    <strong>Supply and return are a pair.</strong> Cold air a supply pushes only cools if it can reach a return to carry the heat back out of the room - otherwise it just recirculates and the heat stays trapped. If your supplies push more air than your returns can pull back, a warning appears and some of the cold air does no cooling; add or enlarge return grilles. The same rule sets how much a supply adds to the room's cooling cap: only the share of its air the returns can take back counts. Returns also work best <em>near</em> the heat: a return right on the hot aisle pulls far more than one across the room (effectiveness falls off with distance). The room's base cooling plant provides a weak background return, so a lone supply does a little, but real cooling needs matched supply and return. A return's suction also <em>pulls the hot plume toward it</em> - the heat map drifts in the direction of your returns, so where you put them shapes the bloom, not just how much it cools.
-    <br><strong>Pick a unit from the Equipment palette first, then click a tile to place it</strong> - clicking an empty tile with nothing selected won't drop a default unit. So <em>placement</em> matters: the winning play is blue on the front, orange on the back, near each other. Cooling units copy and paste like any other object (see <a href="#copy-paste">Copy and paste</a>). (A room-level UPS and a generator are set in the Data Center Floor editor; see <a href="#power-resilience">Power resilience</a>.)</li>
-  <li><strong>In-row coolers.</strong> An in-row cooler stands in the row like a narrow rack instead of hanging from the ceiling or sitting in the floor, so it lives on the <em>Racks</em> layer, in the palette's <strong>In-Row Cooling</strong> group. Pick one, then click a tile to stand it there (it stays armed so you can place several; Esc puts it down). It blows cold air out its front into the cold aisle, where the racks beside it draw it in, and pulls the same air back in from the hot aisle behind it: a supply and a return in one unit, so its air never recirculates. Face it the same way as its row, blue strip on the cold aisle and orange on the hot aisle: select it and press <strong>R</strong>, or right-click it and choose Rotate. It cools the racks nearest it the most, so stand coolers between racks, not across the room from them. It is 1 ft wide on the 1 ft grid and takes a whole tile on the 2 ft grid, and its fan power counts in the room's power. Drag it to move it; <strong>Delete</strong> removes it.</li>
-  <li><strong>Raceways.</strong> Cables between racks, and out of the room, run overhead in raceways, and they live on the <em>Overhead</em> layer, in the palette's <strong>Raceways</strong> group: a <strong>ladder rack</strong> (drawn orange, with its rungs), a <strong>wire basket tray</strong> (gray) and a <strong>fiber raceway</strong> (yellow, 4 in wide). They are priced by the foot, and the palette shows the price. Pick one, then drag across the room: the run goes the way you drag, from where you pressed to where you let go (at least 6 in). Runs can cross and meet in a T or a corner, and they hang overhead, so they pass over racks, walls and blocked floor; they only have to stay inside the room. Click a raceway to select it: drag it to move it, and the right pane sets its length, which way it runs and its price a foot (0 for tray that is already there). <strong>Delete</strong> or right-click removes it. Their cost joins the build's (the cost readout shows it in orange), the Data Center Floor details give their length and cost, the Connections layer shows them faded under the links, and 3D draws them above the racks, where the cables lie on them.</li>
-  <li><strong>Bypass air.</strong> Supply air only cools when racks draw it in, and a rack draws about 1 CFM for each 21.6 BTU/hr it makes, so an empty rack draws none. Hotrack groups each supply, and each in-row cooler, with the racks whose fronts it feeds (supplies on the same cold aisle pool together) and counts the air beyond what those racks draw as <em>bypass air</em>: it goes past them back to the cooling without carrying their heat. When a group sends more than 30% of its air past its racks, the Issues list warns, for example <em>54% of the supply air at Rack 1, Rack 2, Rack 3 and Rack 4 bypasses the equipment</em>; a supply that feeds no rack's front at all is all bypass. The Data Center Floor details give the bypass share and CFM, the <em>Bypass</em> KPI token and the PUE tooltip add the fan power it costs, the Power Report shows it, and the TCO Report prices those fans for a year. On the Overhead, Raised Floor and Airflow layers, the supplies and in-row coolers whose air bypasses are tinted amber, more amber for more bypass, with the share in their tooltips. Fix it by sending less air, by putting supply in front of racks that need it, or by loading the racks.</li>
-  <li><strong>Connections.</strong> On the Connections layer, place an <strong>ISP</strong> demarc and draw links from each rack's OUT port up toward it (racks can daisy-chain). The engine flows each rack's north-south traffic up the tree and checks it against the rack's switch capacity and the ISP's rate. A <strong>remote site</strong> (from the palette's Remote Sites group) stands for another room or building on the network: a small box, blue for copper and orange for fiber, with only an OUT port. Drag its OUT port onto a rack to link it; click it to set its name, media, link speed and traffic. Its traffic joins the rack it feeds on the way to the ISP, and a site sending more than its link carries is flagged. Uplinks and sites copy and paste too.</li>
+  <li><strong>Supplies</strong> (blue) push cold air into the room: ceiling diffusers and cooling units on the Overhead layer, and perforated tiles, a high-flow grate and an active fan tile on the Raised Floor layer. They belong on the <em>cold aisle</em>, in front of racks, where the blue strip is. Put on the hot aisle, their air goes past the racks and barely helps. A floor supply <em>under</em> a rack works too: most cabinets are open at the bottom, so it feeds cold air straight up into that rack.</li>
+  <li><strong>Returns</strong> (orange) pull hot air back out. They belong on the <em>hot aisle</em>, behind racks, where the orange strip is.</li>
+  <li><strong>Supply and return work as a pair.</strong> Cold air only cools if a return can carry the heat back out. If your supplies push more air than your returns can take back, the extra just recirculates, and the Issues list says so. A supply adds to the room's cooling cap only for the share of its air the returns can take back. A return works best near the heat, and its pull drags the hot air toward it, so where you put it shapes the heat map. The base cooling plant acts as a weak return of its own, so a lone supply does a little, but real cooling needs supplies and returns matched.</li>
 </ul>
+<p><strong>To place one,</strong> switch to its layer, pick it in the palette, and click a tile. It stays picked so you can place several, and Esc puts it down. A click on the floor with nothing picked places nothing. Each unit is a 2 ft square.</p>
+<p><strong>To edit one,</strong> click it on its layer. The Detail pane shows its form: <strong>Kind</strong> (overhead or floor), <strong>CFM</strong>, <strong>Supply &deg;F</strong> or <strong>Return &deg;F</strong>, <strong>Cost $</strong> and <strong>Watts</strong>, a note giving the BTU/hr it cools or drains and where it belongs, and <strong>Delete</strong>. Drag a unit to move it. Right-click it for Copy, Paste, <strong>Convert to overhead</strong> or <strong>Convert to floor</strong>, and Delete. A unit's fan watts count in the room's power, and its price in the build's cost.</p>
+
+<h3 id="in-row-coolers">In-row coolers</h3>
+<p>An in-row cooler stands in the row like a narrow rack, so it lives on the <strong>Racks</strong> layer, in the palette's <strong>In-Row Cooling</strong> group. The standard one is 12 &times; 36 in. Pick one and click the floor; it stays picked so you can place several, and Esc puts it down.</p>
+<p>It blows cold air out its front into the cold aisle, where the racks beside it draw it in, and pulls the warm air back in from the hot aisle behind it. It is a supply and a return in one, so its air never recirculates. Face it the same way as its row, blue strip on the cold aisle: select it and press <strong>R</strong>, click <strong>Rotate</strong> in its form, or right-click it and choose Rotate. Its form gives the <strong>Hot side</strong> and the cooling it delivers, with CFM, Supply &deg;F, Cost $ and Watts. It cools the racks nearest it the most, so stand coolers between racks, not across the room from them. Drag it to move it.</p>
+
+<h3 id="bypass-air">Bypass air</h3>
+<p>Supply air only cools when racks draw it in. A rack draws about 1 CFM for each 21.6 BTU/hr it makes, so an empty rack draws none. Hotrack groups each supply, and each in-row cooler, with the racks whose fronts it feeds (supplies on the same cold aisle pool together). Air beyond what those racks draw is <em>bypass air</em>: it goes past them, back to the cooling, without carrying their heat.</p>
+<ul>
+  <li>When a group sends 30% or more of its air past its racks (and at least 100 CFM), the Issues list warns. The warning names the racks and gives the CFM the cooling sends and the racks draw. A supply that feeds no rack's front at all is all bypass.</li>
+  <li>On the Overhead, Raised Floor and Airflow layers, supplies and in-row coolers whose air bypasses are tinted amber, more amber for more bypass, with the share in their tooltips.</li>
+  <li>The room overview gives the bypass share, amber at 30% or more. The Power Report gives the share and the fan power it wastes.</li>
+</ul>
+<p>Fix it by sending less air, by putting supply in front of the racks that need it, or by loading the racks.</p>
+
+<h2 id="connections">Connections</h2>
+<p>On the <strong>Connections</strong> layer you wire the racks to the ISP, and remote sites to the racks. Hotrack flows each rack's traffic up the links toward the ISP and checks every link against what it can carry. A <em>Network</em> headroom bar joins the others, showing the traffic reaching the ISPs against their total capacity.</p>
+
+<h3 id="the-isp">The ISP</h3>
+<p>The ISP is the room's connection to the outside world, a 2 ft box on the floor. Place one with <strong>+ ISP</strong> in the room toolbar on the Connections layer (then click a tile), or from the palette's <strong>ISP</strong> group, which offers 1G, 10G, 40G, 100G and 400G links on the Racks and Connections layers. The box shows on every layer, and you can select and drag it on any of them. Right-click it for Copy, Paste and Delete.</p>
+<p>Select it to edit it in the Detail pane: <strong>Network Gbps</strong>, <strong>Cost (per month) $</strong>, <strong>Cost (one-time) $</strong> and <strong>Watts</strong>, then the room's traffic settings, which apply to every rack: <strong>Average load % (all gear)</strong>, <strong>In rack %</strong>, <strong>Between racks %</strong> and <strong>Internet %</strong>. A usage line gives its monthly transit cost at its current load.</p>
+
+<h3 id="traffic">How traffic is counted</h3>
+<p>Every server, GPU server and storage unit has a <strong>Network Gbps</strong>, the speed of its network ports. Real gear seldom runs flat out, so Hotrack counts each device's speed times the <strong>Average load %</strong> (10% to start). That traffic splits three ways, which always add up to 100%:</p>
+<ul>
+  <li><strong>In rack</strong> (40% to start) goes between devices in the same rack and never leaves the rack's own switch.</li>
+  <li><strong>Between racks</strong> (40%) goes to other racks. It rides the links to the core rack, the one linked to the ISP, and stops there.</li>
+  <li><strong>Internet</strong> (20%) leaves the building. It rides the links to the core rack and on to the ISP, and it is the only traffic the ISP carries and bills.</li>
+</ul>
+<p>Change the in rack or between racks share and the internet share takes up the difference; change the internet share and the between racks share does. A rack's switch still has to handle every device at full speed, so the <strong>Switch</strong> check uses the full Network Gbps whatever the load. A remote site's traffic is measured, not estimated, so all of it counts as internet traffic. A build saved before these settings existed opens at 100% load, 50% in rack, none between racks and 50% internet, so its numbers stay the same.</p>
+
+<h3 id="remote-sites">Remote sites</h3>
+<p>A remote site stands for another room or building on the network. Place one from the palette's <strong>Remote Sites</strong> group on the Connections layer. It is a small box, blue for copper and orange for fiber, with only an OUT port: drag its OUT onto a rack to link it. Select it to set its <strong>Name</strong>, <strong>Media</strong> (Copper or Fiber), <strong>Link Gbps</strong>, <strong>Traffic Gbps</strong> and <strong>Cost (one-time) $</strong>. Its traffic joins the rack it feeds on the way to the ISP, and a site sending more than its link carries is flagged.</p>
+
+<h3 id="links">Links</h3>
+<ul>
+  <li>Each rack has a purple <strong>OUT</strong> port and an orange <strong>IN</strong> port. Left-drag a rack's OUT onto another rack or the ISP to link them. Racks can chain, one to the next, with the last one linked to the ISP.</li>
+  <li>Each rack or site has one OUT link. A rack can't link to itself, and a link that would loop back on itself is refused.</li>
+  <li>A link into a rack carries the between racks and internet traffic of every rack and site behind it; a link into the ISP carries only their internet traffic. Each link is capped by its source rack's switch bandwidth, and the ISP by its Network Gbps. Each link is labeled with its load, and one carrying more than it can turns red.</li>
+  <li>Click a link to select it, then press Delete, click <strong>Delete Link</strong> in the Detail pane, or right-click it and choose Delete.</li>
+  <li>Right-click and hold a rack's port, then drag, to move it. Right-click a port without moving for <strong>Default Position</strong>.</li>
+  <li>Select a rack on this layer, and the bottom pane lists its links. Click a row to jump to that end; &times; removes the link.</li>
+</ul>
+
+<h2 id="raceways">Raceways</h2>
+<p>Cables between racks, and out of the room, run overhead in raceways. They live on the <strong>Overhead</strong> layer, in the palette's <strong>Raceways</strong> group: a <strong>Ladder Rack (12 in)</strong>, drawn orange with its rungs; a <strong>Wire Basket Tray (12 in)</strong>, drawn gray; and a <strong>Fiber Raceway (4 x 4 in)</strong>, drawn yellow. With Extended on, the group adds vendor raceways. They are priced by the foot.</p>
+<ul>
+  <li>Pick one, then drag across the room: the run goes the way you drag, from where you press to where you let go, and is at least 6 in long. Or drag one from the palette onto the floor for a 4 ft run.</li>
+  <li>Runs can cross and meet in a T or a corner. They hang overhead, so they pass over racks, walls and blocked floor; they only have to stay inside the room.</li>
+  <li>Click a raceway to select it, and drag it to move it. The Detail pane sets <strong>Runs</strong> (East-west or North-south), <strong>Length (in)</strong> and <strong>Cost $/ft</strong> (0 for tray that is already in place).</li>
+  <li>Press Delete, click <strong>Delete</strong> in its form, or right-click it and choose Delete to remove it.</li>
+</ul>
+<p>Their cost joins the build's (an orange part of the cost readout), and the room overview gives their length and cost. The Connections layer shows them faded under the links. In 3D they hang above the racks, and the connection cables follow them, side by side in the tray, leaving it only to reach a rack or a box.</p>
 
 <h2 id="airflow">The Airflow layer</h2>
-<p>The fifth layer, <strong>Airflow</strong>, shows the air moving through the room. Streaks run from the cooling into the racks' fronts, out their backs, and on to the returns and the backs of the in-row coolers. Each streak takes the color of the air it is in: blue for cold, through green and yellow, to red for hot. The scale fits each room, so even a well cooled room shows its warm exhaust; the legend in the Detail pane gives its degrees.</p>
-<p>That is what the layer is for. When a room has enough cooling, the heat map shows little or no heat, because the air carries it out before it builds up. The streaks show that air at work: cold air drawn into the fronts, warm air pushed out the backs, and the returns and coolers taking it away.</p>
+<p>The <strong>Airflow</strong> layer shows the air moving through the room. Streaks run from the cooling into the racks' fronts, out their backs, and on to the returns and the backs of the in-row coolers. Each streak takes the color of its air: blue for cold, through green and yellow, to red for hot. The scale fits each room, so even a well cooled room shows its warm exhaust; the color key in the Detail pane gives its degrees.</p>
+<p>That is what the layer is for. When a room has enough cooling, the heat map shows little heat, because the air carries it out before it builds up. The streaks show that air at work.</p>
 <ul>
-  <li><strong>What moves the air.</strong> A rack moves air in proportion to its heat, so an empty rack moves none and its streaks go around it. An in-row cooler pulls warm air in its back and blows cold air out its front. A supply tile or diffuser adds its air where it stands; a return takes air away there. Walls, closed doors and blocked floor stop the air.</li>
-  <li><strong>The Detail pane</strong> lists the air each part moves, in cubic feet a minute (CFM): the racks (and how many of them move any), the in-row coolers, the supplies, the returns, the room's base cooling, and the bypass air with its share of the placed supply. Below the list, one line says what to look for: cooling that sends out more air than the racks draw, so the extra goes past them (<em>bypass air</em>, with its share); racks that draw more than the cooling sends, so some of their warm exhaust curls back around to their fronts; or no cooling unit on the floor at all.</li>
+  <li><strong>What moves the air.</strong> A rack moves air in step with its heat, so an empty rack moves none and the streaks go around it. An in-row cooler pulls warm air in its back and blows cold air out its front. A supply adds air where it stands, and a return takes it away there. Walls, doors and blocked floor stop the air, except a cage wall: wire mesh lets the air straight through, its door too.</li>
+  <li><strong>The Detail pane</strong> explains the layer, shows the color key, and lists the air each part moves in CFM (cubic feet a minute): the racks (and how many of them move any), the in-row coolers, the supplies, the returns, the base cooling, the air through outer cage walls, and the bypass air with its share of the placed supply. One line below says what to look for: cooling that sends more air than the racks draw (bypass air), racks that draw more than the cooling sends (so warm exhaust curls back to their fronts), or no cooling unit on the floor at all.</li>
   <li><strong>The base cooling</strong> set in the Data Center Floor editor has no place on the floor, so the layer mixes its air in evenly everywhere. Place supplies, returns and in-row coolers to see the air take a path.</li>
-  <li><strong>Read only.</strong> The layer has no equipment of its own, and clicks on the floor do nothing. Switch layers to change the build; the streaks follow every change.</li>
-  <li><strong>From above.</strong> The overhead view is a floor plan, so it can't show air rising over the tops of the racks. A ceiling return draws its air around the ends of the rows instead.</li>
-  <li><strong>In 3D</strong>, the <strong>Airflow</strong> button in the 3D toolbar shows the same air as moving points: warm air rises toward the ceiling and cold air sinks, and a rack's front or a ceiling return pulls the air to its own height. It is already on when you open 3D from the Airflow layer, and it works alongside the Connections view.</li>
-  <li>With your system set to reduce motion, the layer draws still arrows in place of the moving streaks.</li>
+  <li><strong>Outer cage walls.</strong> When the supplies send more air than the returns take, the extra has to go somewhere. Hotrack spreads it over the floor, unless an outer wall is a cage: then it leaves through the cage. Air the returns take beyond what the supplies send comes in through the cage the same way. The Detail pane lists it as <strong>Cage walls</strong>.</li>
+  <li><strong>Look only.</strong> The layer has no equipment of its own; a click on the floor clears the selection, and a drag pans. Switch layers to change the build, and the streaks follow every change.</li>
+  <li><strong>From above.</strong> The room view is a floor plan, so it can't show air rising over the tops of the racks. A ceiling return draws its air around the ends of the rows instead.</li>
+  <li>With your system set to reduce motion, the layer draws still arrows in place of moving streaks.</li>
 </ul>
 
-<h2 id="zoom-and-resize">Zoom and resize</h2>
-<p>The scroll wheel over the room zooms it, and the room toolbar's <strong>Fit</strong> fits it to its pane. Over the rack elevation the wheel scrolls (Ctrl+wheel or Shift+wheel scrolls sideways), and that toolbar's <strong>Fit</strong> fits the rack to the pane's width.</p>
-<p>When the room is bigger than its pane, <strong>drag open floor</strong> to pan it: the pointer shows an open hand over floor you can drag, and a closed one while you pan. This works on every layer while no placing tool is armed. A right or middle drag pans too. To draw a selection box instead, hold <strong>Shift</strong> as you drag.</p>
-<p>The two dividers between panes are draggable:</p>
+<h2 id="three-d-view">The 3D view</h2>
+<p>&#9776; &rarr; <strong>3D View</strong>, or <strong>🧊 3D View</strong> in the room overview, opens the room in 3D over the whole window. You build in 2D; the 3D view is for looking.</p>
 <ul>
-  <li>The thin horizontal strip above the bottom pane - drag up or down to give the room or the details more space.</li>
-  <li>The thin vertical strip between the room and the Detail pane - drag left or right to widen one at the expense of the other.</li>
+  <li><strong>Drag</strong> to pan, <strong>right-drag</strong> to rotate, and use the <strong>wheel</strong> to zoom. You can drop below the floor and look up into the racks.</li>
+  <li>Walls between you and the racks fade so you can see in. Each device shows its front panel: the real one for vendor models that have the art (as in the rack elevation), a drawn one for the rest. Raceways hang above the racks.</li>
+  <li>The toolbar's toggles add to the view: <strong>Cooling</strong> (the supplies and returns), <strong>Connections</strong> (the ISP and the cables: each rises from its rack, rides the raceways where the room has them, and drops at the other end, with pulses running along it to show traffic), <strong>Heat</strong> (the heat map on the floor), and <strong>Airflow</strong> (the air as moving points, cold blue and warm red; warm air rises and cold air sinks).</li>
+  <li>Airflow is already on when you open 3D from the Airflow layer.</li>
+  <li><strong>Exit 3D</strong> or <strong>Esc</strong> takes you back. Open 3D again and it returns to the same view and toggles, until you load a scenario or a share code or start a New Build.</li>
+  <li>If your browser can't draw 3D, a <em>3D View Unavailable</em> notice offers <strong>Return to 2D View</strong>.</li>
 </ul>
-<p>The horizontal divider stops at 15 % and 85 % of the height, and the Detail pane stays between 15 % and 70 % of the width. To give the room all the space, fold the panes away instead (see <a href="#the-three-panes">The three panes</a>).</p>
+
+<h2 id="zoom-and-resize">Zoom, pan and resize</h2>
+<ul>
+  <li>The <strong>wheel</strong> over the room zooms it. <strong>Fit</strong> in the room toolbar, or the <strong>0</strong> key, fits the room to its pane.</li>
+  <li>Over the rack elevation the wheel scrolls; <strong>Ctrl+wheel</strong> or <strong>Shift+wheel</strong> scrolls sideways. <strong>Fit</strong> in the Detail pane's toolbar fits the rack to the pane's width.</li>
+  <li>When the room is bigger than its pane, <strong>drag open floor</strong> to pan it. The pointer shows an open hand over floor you can drag, and a closed one while you pan. This works on every layer but Connections, while no placing tool is picked. A <strong>right or middle drag</strong> pans on any layer.</li>
+  <li>To draw a selection box instead of panning, hold <strong>Shift</strong> as you drag (Racks layer).</li>
+</ul>
+<p>The two dividers between panes can be dragged:</p>
+<ul>
+  <li>The thin strip above the bottom pane: drag it up or down to give the room or the bottom pane more height. It stops at 15% and 85% of the height.</li>
+  <li>The thin strip between the room and the Detail pane: drag it left or right. The Detail pane stays between 15% and 70% of the width.</li>
+</ul>
+<p>To give the room all the space, fold the other panes away (see <a href="#the-three-panes">The screen</a>).</p>
 
 <h2 id="undo-redo">Undo and redo</h2>
-<p>Any build change - placing, moving, removing, editing, rotating - can be reversed. Press <strong>Ctrl+Z</strong> to undo and <strong>Ctrl+Y</strong> (or Ctrl+Shift+Z) to redo, or use <strong>Hamburger → Undo/Redo</strong>, which lists the shortcuts and greys out an action when there's nothing to undo or redo. History resets when you load a scenario, start a new build, or paste a code.</p>
+<p>Any change to the build (placing, moving, removing, editing, rotating) can be undone. Press <strong>Ctrl+Z</strong> to undo and <strong>Ctrl+Y</strong> or <strong>Ctrl+Shift+Z</strong> to redo (Cmd on a Mac), or use &#9776; &rarr; <strong>Undo/Redo</strong>. Hotrack keeps your last 50 changes. The history starts over when you load a scenario or a share code, start a New Build, add a custom device, or reload the page.</p>
 
 <h2 id="scenarios">Scenarios</h2>
-<p>The header's <strong>Scenarios</strong> dropdown (and the hamburger's <em>Scenarios → Library</em> flyout) list the built-in scenarios, grouped Introductory → Complex. Pick one to start that build; its title then shows in the header and on the browser tab. The library spans a dozen-plus labs - among them <strong>Budget Lab</strong> (stand up a serviceable lab on a tight budget), <strong>Heat Wave</strong> (a hot-aisle/cold-aisle airflow demo - supplies on the cold aisles, return grilles on the hot aisle - sustaining the VM target under a tight cooling cap), and <strong>GPU Crunch</strong> (fit a 4-GPU pod inside an 18 kW ceiling) - plus introductory primers on power, cooling, and aisle ordering and several empty starter rooms.</p>
-<p>A scenario's locked constraints (cooling cap, power cap, budget, allowed categories) are applied on load and shown in the details pane's <em>Scenario</em> section. A locked cooling or power value <em>is</em> the room's actual cap, and its field in the Data Center Floor editor is greyed out with a <strong>Scenario Locked</strong> tag to the right of the value. To raise effective cooling under a locked cap, place supply diffusers and floor tiles - each adds its BTU/hr on top of the locked base, as long as your return vents (and the room's weak background return) can take its air back. Diffusers cost money and draw power, so extra cooling is a trade against the budget and the power cap. Many scenarios also pop a <em>notes</em> window with the learning objectives; you can re-open it from the <em>Notes</em> button, or suppress the auto-popup with Settings → Hide Notes.</p>
+<p>A scenario is a lab: a starting room, a goal, and often limits to work within. Open <strong>Scenarios &#9662;</strong> in the header, point at a category, and click a scenario; each shows its title and a short description. The categories run Templates, Introductory, Basic, Advanced and Complex, and there may be more after them. &#9776; &rarr; Scenarios &rarr; <strong>Library</strong> holds the same scenarios.</p>
+<ul>
+  <li>Loading a scenario replaces your build, and its title shows in the header and on the browser tab.</li>
+  <li>The room overview shows <em>Scenario:</em> with its title, the goal, and what it locks.</li>
+  <li>A scenario can lock the cooling cap, the power cap, the budget, and which kinds of equipment you may use. A locked cooling or power value is the room's real cap: its field in the Data Center Floor editor is greyed out with a <strong>Scenario Locked</strong> tag. To get more cooling under a locked cap, place supplies and returns; they cost money and draw power, so extra cooling trades against the budget and the power cap. A locked budget shows in the top readout as <em>$X / $budget</em>.</li>
+  <li>Some scenarios come with devices already locked in place.</li>
+  <li>&#9776; &rarr; Scenarios &rarr; <strong>Load Scenario</strong> opens a scenario file (<code>.csv</code>) your instructor gives you. Its scenarios join the library under <strong>External &#9656;</strong>, and the first one loads. A reload drops them. <strong>Scenario Builder</strong> is for writing scenarios; see the <a href="faculty.html#authoring">Faculty Guide</a>.</li>
+</ul>
+
+<h3 id="scenario-notes">Scenario notes</h3>
+<p>Many scenarios open a <em>notes</em> window when they load, with the lab's instructions. You can drag it aside and keep building while it is open. &#10697; copies the notes, and &times; or Esc closes the window. Reopen it with the <strong>Notes</strong> button beside the <em>Data Center Floor</em> title in the room overview. Settings &rarr; <strong>Hide Notes</strong> stops the window opening by itself.</p>
 
 <h3 id="acceptance">The acceptance checklist</h3>
-<p>Some scenarios carry a <strong>grade rubric</strong>: an <em>Acceptance</em> card in the details pane (just below the scenario goal) listing each pass/fail criterion - for example <em>≥ 4 GPUs</em>, <em>≤ 18,000 W</em>, <em>all critical gear on UPS</em>. Each row shows your build's current value and flips from ✗ (red) to ✓ (green) the moment you satisfy it; a header tallies <em>met / total</em> and the card shows a green <strong>PASS</strong> badge when every criterion is met. It is a live scorecard, not a gate - it never blocks you from building something that fails, it just shows where you stand against the goal.</p>
+<p>Some scenarios carry a grading checklist: an <em>Acceptance</em> card in the room overview, below the goal, listing each pass or fail test, for example <em>&ge; 4 GPUs</em>, <em>&le; 18,000 W</em> or <em>All critical gear on UPS</em>. Each row gives your build's value and flips from &#10007; (red) to &#10003; (green) the moment you meet it. The header counts how many you meet, and a green <strong>PASS</strong> badge shows when you meet them all. It is a live scorecard, not a gate: it never stops you building something that fails, it shows where you stand.</p>
 
 <h2 id="share-codes">Share codes</h2>
-<p>Any build can be exported as a compact code that captures the entire state - room dimensions, budgets, every placed rack and device, custom catalog entries, scenario id and its locked snapshot.</p>
+<p>A share code captures your whole build: the room, its walls and doors, every rack, device, cooling unit, raceway and link, your custom devices, and the scenario with its locks.</p>
 <ul>
-  <li><strong>Hamburger → Generate URL/Load State</strong>. The modal shows a paste-able code and a URL with the code in the <code>#</code> fragment. Optional Name and Lab fields embed labelling metadata. Click <em>Copy URL</em> or <em>Copy State Code</em>.</li>
-  <li>The same modal <strong>loads</strong> a build: paste either the bare code or a full URL containing a code and click <em>Load</em> - the build replaces the current state.</li>
-  <li>Codes are typically 200-2,000 characters. Very large builds can exceed ~8,000 characters, at which point some chat tools mangle the URL form - paste the bare code there instead.</li>
+  <li>&#9776; &rarr; <strong>Generate URL/Load State</strong> shows a URL with the code in it and the bare <em>State Code</em>. The optional <strong>Name</strong> and <strong>Lab</strong> fields label the code. Click <strong>Copy URL</strong> or <strong>Copy State Code</strong>.</li>
+  <li>The same window loads a build. Paste a bare code or a full URL under <em>Load state from code or URL</em> and click <strong>Load</strong>. The build replaces yours.</li>
+  <li>Opening a share URL loads its build too.</li>
+  <li>A very large build makes a long code, and some chat tools break a URL over about 8,000 characters. Send the bare code instead.</li>
 </ul>
-<p>Faculty hand out scenario codes; students hand back finished build codes for review. The faculty side may also distribute a starter code with some devices locked - those locks are honoured on reload.</p>
-<p>Reloading the page, Ctrl+Shift+R included, keeps the build you are working on in that tab, scenario and all. A share code you open in the address bar still loads in its place, and a new tab starts with the empty starter room. Undo history starts over after a reload.</p>
+<p>Instructors hand out scenario codes, and you hand back finished build codes for review.</p>
+<p>Reloading the page, Ctrl+Shift+R included, keeps the build you are working on in that tab, scenario and all. A share URL you open in the address bar loads in its place, and a new tab starts with the starter room.</p>
 
 <h2 id="editing-the-room">Editing the room</h2>
-<p>On the Racks layer with nothing selected, the Detail pane <em>is</em> the <strong>Data Center Floor</strong> editor - width, height, cooling cap, power cap, desired temperature, and the standby generator's capacity and transfer time. Click the floor area or the "Data Center Floor" title any time to return to it. Width and height are in feet and inches. Changing them drops any racks that fall outside the new bounds.</p>
-<p>The floor is a grid of 1 inch squares; the lines you see mark every foot. Each rack and in-row cooler takes its model's real width and depth (an APC AR3150 is 30 &times; 41 in, for one), and a rack keeps 12 in clear behind it. A new rack or cooler lands centered on your click, and a dragged one moves exactly as far as you drag it. Cooling units and ISP boxes are 2 ft squares, and doors are 36 in.</p>
-<p>Some rooms are not rectangles: hatched floor is <strong>blocked</strong> (walls, lockers, a post), and nothing can be placed on it. To shape your own room, click <strong>Block Tiles</strong> and click or drag to block a square foot at a time (press Esc when done), or hold Shift while you drag to block a rectangle to the inch. Right-click open floor and choose <strong>Block Square Foot</strong>, or right-click blocked floor and choose <strong>Unblock Area</strong> to clear that whole patch. Blocked floor doesn't count toward the floor area.</p>
-<p><strong>Interior walls</strong> split the room or give it a shape that isn't a rectangle. Click <strong>Draw Walls</strong> and drag; the wall runs straight, across or down, to the inch. Click a wall to take that run down, and press Esc when done. A rack can't stand across a wall. Pick the wall's type before you draw: <strong>Drywall</strong> stops air and is the cheap default, <strong>Block</strong> stops air like drywall but costs twice as much and holds up to fire and forced entry, <strong>Glass</strong> lets people see in and passes some heat through, and a <strong>Cage</strong> locks people out but lets air straight through, so it does nothing for your heat map. Clicking a wall of another type changes it to the type you picked. The four <strong>Outer Walls</strong> have types too: the room's own drywall is already there and free, but glass or a cage lets heat escape the room, and every type but drywall is priced along its length. Interior walls and outer walls that aren't drywall add to the build's cost, shown as a third figure after equipment and cooling.</p>
-<p><strong>Doors:</strong> a room starts with one door on the south wall. Click <strong>Add Doors</strong>, then click the room's outline to add a 36 in door centered where you click, or click a door to remove it (the room always keeps at least one), or click an interior wall to put a door in it. Draw the wall first: a door needs a wall to go in. Drag an outer door to move it. Right-click any door and choose <strong>Flip Hinge</strong> to hang it from the other side of its opening (it still swings into the room), or <strong>Remove Door</strong> to take it out. Nothing can block the floor a door opens onto.</p>
-<p>If a scenario is loaded, the fields it locked (cooling and/or power) are greyed out and marked <strong>Scenario Locked</strong> - that value is the cap the build is measured against, so raise effective cooling by placing diffusers and tiles instead of editing the field.</p>
+<p>On the Racks layer with nothing selected, the Detail pane is the <strong>Data Center Floor</strong> editor. Click open floor to clear the selection and bring it back, or click the <em>Data Center Floor</em> title in the room overview to open it from any layer.</p>
+<p>The floor is a grid of 1 inch squares, and the lines mark every foot. A new rack or cooler lands centered on your click, and a dragged one moves exactly as far as you drag it. Cooling units and ISP boxes are 2 ft squares, a remote site is 8 in, and a door is 36 in.</p>
+
+<h3 id="room-size">Size, power and cooling</h3>
+<ul>
+  <li><strong>Width</strong> and <strong>Height</strong>, in feet and inches. The room is at least 2 ft each way. Shrinking it removes anything left even partly outside: racks with their gear, cooling units, raceways, ISPs and remote sites with their links, and the blocked floor and walls past the new edge.</li>
+  <li><strong>Cooling (BTU/hr)</strong> and <strong>Power (kW)</strong>: the room's base cooling plant and its power cap.</li>
+  <li><strong>Desired temp (&deg;F)</strong>, from 55 to 90. The room's temperature estimate starts here. A colder room costs more to cool: the editor gives the <em>Baseline cooling cost</em>, which counts in the build's cost.</li>
+  <li><strong>Generator (kW)</strong>, <strong>Generator transfer (s)</strong>, <strong>DC UPS (kW)</strong> and <strong>DC UPS runtime (min)</strong>. See <a href="#power-resilience">Power resilience</a>.</li>
+</ul>
+<p>A field a scenario locks is greyed out and tagged <strong>Scenario Locked</strong>.</p>
+
+<h3 id="blocked-floor">Blocked floor</h3>
+<p>Some rooms are not plain rectangles. Hatched floor is <strong>blocked</strong> (a closet, lockers, a post), and nothing can be placed on it. Blocked floor doesn't count toward the floor area.</p>
+<ul>
+  <li>Click <strong>Block Tiles</strong> under <em>Blocked Tiles</em>, then click or drag across the floor to block it a square foot at a time. The first square you press decides the stroke: open floor gets blocked, and blocked floor gets opened. Hold <strong>Shift</strong> as you drag to block a rectangle to the inch. Press Esc or click Block Tiles again when done.</li>
+  <li>Right-click open floor and choose <strong>Block Square Foot</strong>, or right-click blocked floor and choose <strong>Unblock Area</strong> to clear that whole patch.</li>
+  <li><strong>Clear Blocked Tiles</strong> opens all of it.</li>
+  <li>You can't block floor where something stands, or the floor a door opens onto.</li>
+</ul>
+
+<h3 id="walls">Walls</h3>
+<p><strong>Interior walls</strong> split the room or give it another shape. Pick a wall type, click <strong>Draw Walls</strong>, and drag along the grid lines; the wall runs straight, across or down, to the inch. Click a wall of the type you picked to take that run down, or a wall of another type to change it to yours. Press Esc or click Draw Walls again when done. <strong>Clear Interior Walls</strong> removes them all. A rack can't straddle a wall.</p>
+<table>
+  <thead><tr><th>Type</th><th>Cost</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Drywall</td><td>$60/ft</td><td>Stops air. The cheap default.</td></tr>
+    <tr><td>Block</td><td>$120/ft</td><td>Concrete block. Stops air like drywall, costs twice as much, and holds up to fire and forced entry.</td></tr>
+    <tr><td>Glass</td><td>$300/ft</td><td>Lets people see in. Stops air, but passes some heat through.</td></tr>
+    <tr><td>Cage</td><td>$50/ft</td><td>Wire mesh. Locks people out but lets air straight through.</td></tr>
+  </tbody>
+</table>
+<p>The four <strong>Outer Walls</strong> (North, South, East, West) have types too. The room's own drywall is already built and free. Any other outer wall is priced along its length, and a glass or cage outer wall lets heat escape the room. Wall costs join the build's cost as their own part of the cost readout.</p>
+
+<h3 id="doors">Doors</h3>
+<ul>
+  <li>A room starts with one door, centered on the south wall.</li>
+  <li>Click <strong>Add Doors</strong>, then click the room's outline to add a 36 in door centered where you click, or click a door to remove it. Click an interior wall to put a door in it; draw the wall first, because a door needs a wall to go in. Press Esc or click Add Doors again when done.</li>
+  <li>On the Racks layer, drag an outer door along the walls to move it.</li>
+  <li>Right-click a door and choose <strong>Flip Hinge</strong> to hang it from the other side of its opening, or <strong>Remove Door</strong> to take it out. A room always keeps at least one outer door.</li>
+</ul>
 
 <h2 id="accessibility">Accessibility and preferences</h2>
 <ul>
-  <li><strong>Dark Mode</strong> - hamburger → Dark Mode cycles through Auto (follows OS), Dark, and Light. Light is the default. The state pill on the right of the row shows the current choice.</li>
-  <li><strong>High-Visibility Mode</strong> - Settings → High-Visibility Mode. Bumps the base font size and weight and increases contrast.</li>
-  <li><strong>Hide Notes</strong> - Settings → Hide Notes suppresses the scenario notes auto-popup.</li>
-  <li><strong>Show KPIs</strong> - Settings → Show KPIs adds the operational metric tokens to the top bar (off by default).</li>
-  <li>Theme, high-visibility, hide-notes, show-KPIs, Extended, the Equipment palette's pin, width and filter, and the folded Detail and bottom panes persist across reloads (even a hard refresh); they're cleared only by Settings → Clear All Local Data.</li>
-  <li>In a short window the hamburger menu scrolls, and its flyouts still open beside the row you point at.</li>
+  <li><strong>Dark Mode</strong>: &#9776; &rarr; Dark Mode cycles Auto (follows your system), Dark and Light. Light is the default. The pill at the right of the row shows the current choice.</li>
+  <li><strong>High-Visibility Mode</strong>: Settings &rarr; High-Visibility Mode makes the text bigger and heavier and raises the contrast.</li>
+  <li><strong>Hide Notes</strong>: Settings &rarr; Hide Notes stops the scenario notes window opening by itself.</li>
+  <li><strong>Show KPIs</strong>: Settings &rarr; Show KPIs adds the operating figures to the top readout. See <a href="#kpis">KPIs</a>.</li>
+  <li><strong>View-Only Mode</strong>: Settings &rarr; View-Only Mode makes the build read only. The palette hides, dragging stops, and nothing can be changed, while 3D View, the reports and the notes still open. The room toolbar shows <em>👁 View-Only</em>. A share URL with <code>?view</code> added opens this way; otherwise a reload turns it off.</li>
+  <li>Dark Mode, High-Visibility Mode, Hide Notes, Show KPIs, Extended, the palette's pin, width and filters, and folded panes are remembered across reloads. Settings &rarr; <strong>Clear All Local Data</strong> resets them all.</li>
 </ul>
 
-<h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
-<ul>
-  <li><strong>R</strong> - rotate the selected rack one quarter-turn (N → E → S → W → N).</li>
-  <li><strong>Delete</strong> / <strong>Backspace</strong> - remove the selected device or rack (or, on the Connections layer, the selected link).</li>
-  <li><strong>Ctrl+Z</strong> - undo; <strong>Ctrl+Y</strong> or <strong>Ctrl+Shift+Z</strong> - redo.</li>
-  <li><strong>Ctrl+C</strong> / <strong>Ctrl+V</strong> - copy and paste the selected object: a rack, a device, a cooling unit, an ISP or a remote site (see <a href="#copy-paste">Copy and paste</a>).</li>
-  <li><strong>Esc</strong> - cancel any in-progress drag and close any open menu or modal.</li>
-  <li><strong>Wheel</strong> over the overhead room - zoom in/out; <strong>0</strong> - fit the room to its pane.</li>
-  <li><strong>Wheel</strong> over the rack elevation - scroll the rack (Ctrl/Shift+wheel scrolls sideways); the toolbar's Fit fits it to the pane's width.</li>
-  <li><strong>Drag</strong> open floor - pan the room; <strong>Shift+drag</strong> - draw a selection box (<strong>Ctrl+Shift+drag</strong> adds to the selection).</li>
-</ul>
+<h2 id="keyboard-shortcuts">Keyboard and mouse shortcuts</h2>
+<p>Keys do nothing while you are typing in a field. On a Mac, use Cmd where this list says Ctrl.</p>
+<table>
+  <thead><tr><th>Key or action</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><strong>R</strong></td><td>Rotate the selected rack, racks or in-row cooler a quarter turn.</td></tr>
+    <tr><td><strong>Delete</strong> or <strong>Backspace</strong></td><td>Remove what is selected: a device (unless it is locked), a rack or racks (Hotrack asks first), a cooling unit, an in-row cooler, a raceway, or on the Connections layer a link.</td></tr>
+    <tr><td><strong>Esc</strong></td><td>Cancel a drag; put down + Rack, Block Tiles, Draw Walls, Add Doors, + ISP or a picked palette item; clear the palette queue; close a menu, a window or the 3D view. The layer stays as it is.</td></tr>
+    <tr><td><strong>Ctrl+Z</strong></td><td>Undo.</td></tr>
+    <tr><td><strong>Ctrl+Y</strong> or <strong>Ctrl+Shift+Z</strong></td><td>Redo.</td></tr>
+    <tr><td><strong>Ctrl+C</strong></td><td>Copy the selected rack, device, cooling unit, ISP or remote site.</td></tr>
+    <tr><td><strong>Ctrl+V</strong> or <strong>Ctrl+P</strong></td><td>Paste what you copied last. See <a href="#copy-paste">Copy and paste</a>.</td></tr>
+    <tr><td><strong>0</strong></td><td>Fit the room to its pane.</td></tr>
+    <tr><td>Wheel over the room</td><td>Zoom in or out.</td></tr>
+    <tr><td>Wheel over the elevation</td><td>Scroll the rack; Ctrl+wheel or Shift+wheel scrolls sideways.</td></tr>
+    <tr><td>Drag open floor</td><td>Pan the room (every layer but Connections, with no tool picked).</td></tr>
+    <tr><td>Right or middle drag</td><td>Pan the room on any layer.</td></tr>
+    <tr><td>Shift+drag</td><td>Draw a selection box around racks; Ctrl+Shift+drag adds to the selection.</td></tr>
+    <tr><td>Ctrl+click a rack</td><td>Add it to the selection or take it out.</td></tr>
+    <tr><td>Shift+click a palette item</td><td>Queue it for placing.</td></tr>
+    <tr><td>Right-click</td><td>Open the menu for what is under the pointer: a rack, device, cooling unit, raceway, ISP, site, link, port, door or open floor.</td></tr>
+    <tr><td>In 3D</td><td>Drag to pan, right-drag to rotate, wheel to zoom, Esc to exit.</td></tr>
+  </tbody>
+</table>
+<p>In View-Only Mode, R and Delete do nothing.</p>
 
 </main>
 

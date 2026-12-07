@@ -39,7 +39,13 @@
     rackUnits: 48,
     maxWatts: 10000,
     desiredTempF: 65,         // target room temperature; drives baseline cooling cost
-    intraRackPct: 0.5,        // N4: share of rack traffic that stays east-west (local)
+    // N12: the network traffic. A device sends its NIC speed times netLoadPct;
+    // of that, intraRackPct stays in its rack, betweenRackPct goes to other
+    // racks, and the rest (20%) to the internet. (Before N12: full speed and
+    // 50% in rack, the rest to the internet; encoding reads old codes so.)
+    netLoadPct: 0.1,
+    intraRackPct: 0.4,
+    betweenRackPct: 0.4,
     // The rack FRAME itself is priced equipment (catalog `rack-std-48u`).
     // These mirror that entry and are the encoding default-elision baseline +
     // the fallback when the catalog hasn't loaded.
@@ -99,7 +105,9 @@
       coolingBtu:  (opts.coolingBtu != null) ? opts.coolingBtu : DEFAULTS.coolingBtu,
       powerWatts:  (opts.powerWatts != null) ? opts.powerWatts : DEFAULTS.powerWatts,
       desiredTempF: (opts.desiredTempF != null) ? opts.desiredTempF : DEFAULTS.desiredTempF,
+      netLoadPct: (opts.netLoadPct != null) ? opts.netLoadPct : DEFAULTS.netLoadPct,
       intraRackPct: (opts.intraRackPct != null) ? opts.intraRackPct : DEFAULTS.intraRackPct,
+      betweenRackPct: (opts.betweenRackPct != null) ? opts.betweenRackPct : DEFAULTS.betweenRackPct,
       racks: [],
       customCatalog: [],
       scenario: null,
@@ -1682,8 +1690,8 @@
   // runs from a rack's OUT port to another rack's IN port or to the ISP.
   // Each rack has at most one OUT (one upstream path); an IN / the ISP
   // accept many. The graph is therefore a forest of in-trees rooted at
-  // the ISP. The engine flows each rack's non-intra-rack traffic up the
-  // tree, summing at every hop; a rack's OUT link is capped by that
+  // the ISP. The engine flows each rack's between-rack and internet traffic
+  // up the tree (N12), summing at every hop; a rack's OUT link is capped by that
   // rack's switch (uplink) capacity, the ISP by its own max Gbps.
 
   // costMo = recurring monthly ISP service fee (opex). Kept separate from
@@ -2009,7 +2017,15 @@
     if (patch.coolingBtu  != null) room.coolingBtu  = Math.max(0, patch.coolingBtu | 0);
     if (patch.powerWatts  != null) room.powerWatts  = Math.max(0, patch.powerWatts | 0);
     if (patch.desiredTempF != null) room.desiredTempF = patch.desiredTempF | 0;
-    if (patch.intraRackPct != null) room.intraRackPct = Math.max(0, Math.min(1, +patch.intraRackPct));
+    if (patch.netLoadPct != null) room.netLoadPct = Math.max(0, Math.min(1, +patch.netLoadPct || 0));
+    if (patch.intraRackPct != null) room.intraRackPct = Math.max(0, Math.min(1, +patch.intraRackPct || 0));
+    // N12: in rack and between racks never pass 100% together; the
+    // internet share is what they leave.
+    if (patch.betweenRackPct != null) room.betweenRackPct = Math.max(0, Math.min(1, +patch.betweenRackPct || 0));
+    if (patch.intraRackPct != null || patch.betweenRackPct != null) {
+      var inr = room.intraRackPct != null ? room.intraRackPct : DEFAULTS.intraRackPct;
+      if ((room.betweenRackPct || 0) > 1 - inr) room.betweenRackPct = Math.max(0, 1 - inr);
+    }
     // E4: standby generator. A capacity of 0 (or absent) clears it.
     if (patch.generator !== undefined) {
       var g = patch.generator;

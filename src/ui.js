@@ -3183,6 +3183,9 @@
     if (s.supplyCfm > 0) rows.push(['Supplies', cfm(s.supplyCfm)]);
     if (s.returnCfm > 0) rows.push(['Returns', cfm(s.returnCfm)]);
     if (s.plantCfm > 0) rows.push(['Base cooling', 'about ' + cfm(s.plantCfm) + ', mixed in evenly']);
+    // E25: what crosses the outer cage walls.
+    if (s.cageOutCfm >= 1) rows.push(['Cage walls', cfm(s.cageOutCfm) + ' out']);
+    if (s.cageInCfm >= 1) rows.push(['Cage walls', cfm(s.cageInCfm) + ' in']);
     var bpa = deps.engine.bypassAir(state, state), bpPct = Math.round(bpa.frac * 100);   // E23
     if (bpa.bypassCfm >= 1) rows.push(['Bypass', cfm(bpa.bypassCfm) + ', ' + bpPct + '% of the placed supply']);
     if (rows.length) {
@@ -3200,6 +3203,8 @@
     }
     else say = 'No cooling unit stands on this floor, so the racks breathe the room’s mixed air, some of it their own exhaust.';
     if (s.plantCfm > 0) say += ' The base cooling (Data Center Floor) has no place on the floor, so Hotrack mixes its air in everywhere.';
+    if (s.cageOutCfm >= 1 || s.cageInCfm >= 1) say += ' Air the cooling leaves unbalanced passes through the outer cage walls: ' +
+      (s.cageOutCfm >= 1 ? 'out where the supplies send more than the returns take' : 'in where the returns take more than the supplies send') + '.';
     return html + '<span class="hr-air-say">' + esc(say) + '</span>';
   }
 
@@ -4490,23 +4495,21 @@
     els.roomView.classList.toggle('hr-room-armed', ui.armed === 'add-rack' || isFloorTool(ui.armed) ||
                                                    ui.connTool === 'uplink');
     els.roomView.classList.toggle('hr-room-pannable', floorPannable());   // UI35
-    // Header Layers badge: 5-state cycle, "Layer - <mode>". The default
-    // (and the transient + Rack arm) is the Racks layer.
+    // Header Layer pill (UI39, UI40): its name half reads "Layer: <name>"
+    // for the layer showing (a click steps to the next one) and its arrow
+    // opens the pull-down. The default (and the transient + Rack arm) is
+    // the Racks layer.
     var coolOn = ui.armed === 'add-diffuser' || ui.armed === 'add-floor';
     var connOn = ui.armed === 'connections';
     var airOnNow = ui.armed === 'airflow';   // E24
     var coolBadge = document.getElementById('hr-cool-badge');
     if (coolBadge) {
       coolBadge.classList.toggle('on', coolOn || connOn || airOnNow);
-      coolBadge.setAttribute('aria-pressed', (coolOn || connOn || airOnNow) ? 'true' : 'false');
       // Each layer gets its own badge color (see styles.css [data-layer]).
       var layerName = currentLayer();   // rack | connections | overhead | floor | airflow
       coolBadge.setAttribute('data-layer', layerName);
-      if      (ui.armed === 'add-diffuser') coolBadge.textContent = 'Layer - Overhead';
-      else if (ui.armed === 'add-floor')    coolBadge.textContent = 'Layer - Raised Floor';
-      else if (connOn)                      coolBadge.textContent = 'Layer - Connections';
-      else if (airOnNow)                    coolBadge.textContent = 'Layer - Airflow';
-      else                                  coolBadge.textContent = 'Layer - Racks';
+      var curBtn = document.getElementById('hr-layer-cur');
+      if (curBtn) curBtn.textContent = 'Layer: ' + layerByKey(layerName).name;
     }
     if (els.app) {
       els.app.classList.toggle('hr-cool-mode',          coolOn);
@@ -4556,27 +4559,55 @@
       return { title: 'Connections layer',
         body: (ui.connTool === 'uplink')
           ? 'Click a tile to place an ISP connection or a remote site.'
-          : 'Each rack has a purple OUT port and an orange IN port. Left-drag a rack&#39;s OUT onto another rack or the ISP to link them; right-click and hold a port to move it. Traffic aggregates along the chain; every link is capped by its source rack&#39;s switch bandwidth, the ISP by its Max Gbps. A remote site (another room or building, from the palette) has an OUT port only: drag it onto a rack; its link runs at its Link Gbps. Click a link or a port for details. Use + ISP to add the ISP.' };
+          : 'Each rack has a purple OUT port and an orange IN port. Left-drag a rack&#39;s OUT onto another rack or the ISP to link them; right-click and hold a port to move it. Traffic adds up along the chain: a link into a rack carries the traffic bound for other racks and the internet, a link into the ISP the internet traffic only. Every link is capped by its source rack&#39;s switch bandwidth, the ISP by its Network Gbps; select the ISP to set the average load and the traffic split. A remote site (another room or building, from the palette) has an OUT port only: drag it onto a rack; its link runs at its Link Gbps. Click a link or a port for details. Use + ISP to add the ISP.' };
     }
     return null;
   }
 
-  // 5-state Layers cycle: Racks → Connections → Overhead (ceiling) →
-  // Raised Floor (under-floor plenum) → Airflow (E24) → Racks. Leaving
-  // connections clears the uplink sub-tool.
+  // The layers, in the header pull-down's order (UI39): Racks,
+  // Connections, Overhead (ceiling), Raised Floor (under-floor plenum)
+  // and Airflow (E24). `armed` is the ui.armed value each one sets.
+  var LAYERS = [
+    { key: 'rack',        armed: null,           name: 'Racks',        desc: 'Racks and the equipment in them' },
+    { key: 'connections', armed: 'connections',  name: 'Connections',  desc: 'Links between racks, the ISP and remote sites' },
+    { key: 'overhead',    armed: 'add-diffuser', name: 'Overhead',     desc: 'Ceiling diffusers, return grilles and raceways' },
+    { key: 'floor',       armed: 'add-floor',    name: 'Raised Floor', desc: 'Floor diffusers and return grilles' },
+    { key: 'airflow',     armed: 'airflow',      name: 'Airflow',      desc: 'Where the air goes, and how warm it is' }
+  ];
+  function layerByKey(key) {
+    for (var i = 0; i < LAYERS.length; i++) if (LAYERS[i].key === key) return LAYERS[i];
+    return null;
+  }
+  // The pull-down's rows, the current layer marked.
+  function layerList() {
+    var cur = currentLayer(), out = [];
+    for (var i = 0; i < LAYERS.length; i++) {
+      out.push({ key: LAYERS[i].key, name: LAYERS[i].name, desc: LAYERS[i].desc, current: LAYERS[i].key === cur });
+    }
+    return out;
+  }
+  // The next layer in that order, back to Racks after Airflow.
   function cycleCoolMode() {
-    if (ui.armed === 'connections')       ui.armed = 'add-diffuser';
-    else if (ui.armed === 'add-diffuser') ui.armed = 'add-floor';
-    else if (ui.armed === 'add-floor')    ui.armed = 'airflow';
-    else if (ui.armed === 'airflow')      ui.armed = null;
-    else                                  ui.armed = 'connections';
+    var cur = currentLayer();
+    for (var i = 0; i < LAYERS.length; i++) {
+      if (LAYERS[i].key === cur) { setLayer(LAYERS[(i + 1) % LAYERS.length].key); return; }
+    }
+  }
+  // Show a layer (`key` as currentLayer() names them). Choosing the one
+  // showing changes nothing. Leaving connections clears the uplink sub-tool.
+  function setLayer(key) {
+    var L = layerByKey(key);
+    if (!L) return false;
+    if (key === currentLayer()) return true;
+    ui.armed = L.armed;
     ui.connTool = null;
     ui.placeEntry = null;                 // the armed variant belongs to the old layer
     ui.selection = { kind: 'none' };      // a selection belongs to one layer; reset on switch
     renderArmed();                        // badge + rack pane + connections
     renderRacks();                        // clear any overhead selection ring
-    renderDetails();                      // reset the left pane
+    renderDetails();                      // reset the bottom pane
     renderPalette();                      // re-filter equipment to the new layer
+    return true;
   }
 
   function pointToCell(clientX, clientY) {
@@ -5000,8 +5031,8 @@
       var tip;
       if (key === 'coolingBtu') {
         tip = 'Locked by this scenario at ' + Number(locked[key]).toLocaleString() +
-              ' BTU/hr. Raise effective cooling by placing diffusers or floor tiles ' +
-              'on the Ceiling / Raised Floor layers - each adds its BTU/hr on top of this base, ' +
+              ' BTU/hr. Raise effective cooling by placing supply diffusers ' +
+              'on the Overhead or Raised Floor layer. Each adds its BTU/hr on top of this base, ' +
               'as long as return vents can take its air back.';
       } else if (key === 'powerWatts') {
         tip = 'Locked by this scenario at ' + (Number(locked[key]) / 1000) + ' kW.';
@@ -5206,6 +5237,51 @@
     });
   }
 
+  // N12: the room's traffic settings, shown in the ISP's pane: the average
+  // load, and the in rack / between racks / internet split, which always
+  // adds up to 100. Changing one share moves the internet share (or, when
+  // the internet share is the one changed, the between racks share); if
+  // that would go below 0, the other share gives way.
+  function trafficPcts() {
+    var mix = deps.engine.trafficMix(state);
+    var inr = Math.round(mix.inRack * 100), btw = Math.round(mix.between * 100);
+    return { load: Math.round(mix.load * 100), inRack: inr, between: btw, internet: Math.max(0, 100 - inr - btw) };
+  }
+  function trafficFieldsHtml() {
+    var p = trafficPcts();
+    function field(label, key, v) {
+      return '<label class="hr-field"><b>' + label + '</b><input type="number" min="0" max="100" step="1" ' +
+             'data-edit-traffic="' + key + '" value="' + v + '"></label>';
+    }
+    return field('Average load % (all gear)', 'load', p.load) +
+           field('In rack %', 'inRack', p.inRack) +
+           field('Between racks %', 'between', p.between) +
+           field('Internet %', 'internet', p.internet) +
+           '<p class="hr-layer-help">Each device sends its network speed times the average load. ' +
+           'In rack traffic stays on the rack&#39;s own switch, between racks traffic rides the links to the core rack ' +
+           '(the one linked to the ISP), and only internet traffic reaches the ISP. The three shares add up to 100%.</p>';
+  }
+  function wireTrafficFields() {
+    els.rackElev.querySelectorAll('[data-edit-traffic]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        if (ui.viewOnly) return;
+        var key = inp.dataset.editTraffic;
+        var v = Math.max(0, Math.min(100, Math.round(+inp.value || 0)));
+        var p = trafficPcts();
+        if (key === 'load') {
+          deps.room.editRoom(state, { netLoadPct: v / 100 });
+        } else {
+          var a = p.inRack, b = p.between, c;
+          if (key === 'inRack') { a = v; c = 100 - a - b; if (c < 0) { b = 100 - a; } }
+          else if (key === 'between') { b = v; c = 100 - a - b; if (c < 0) { a = 100 - b; } }
+          else { c = v; b = 100 - a - c; if (b < 0) { b = 0; a = 100 - c; } }
+          deps.room.editRoom(state, { intraRackPct: a / 100, betweenRackPct: b / 100 });
+        }
+        renderConnections(); renderDetails(); renderRack(); mutated();
+      });
+    });
+  }
+
   // Right-pane editable form for a selected uplink.
   function renderUplinkEditPane() {
     var u = deps.room.findUplink(state, ui.selection.upId);
@@ -5225,7 +5301,7 @@
       '<div class="hr-field-note' + (usage.overCap && upLoad > 0 ? ' hr-isp-over' : '') + '">' +
         '<b>ISP usage:</b> $' + Math.round(usage.usdPerMonth).toLocaleString() + '/mo' +
         ' (' + prettyBps(upLoad) + ' of ' + prettyBps(upCap) + ', ' + utilPct + '% util' +
-        (usage.overCap && upLoad > 0 ? ' - bursting past cap' : '') + ')' +
+        (usage.overCap && upLoad > 0 ? ', bursting past its cap' : '') + ')' +
         '<br><span class="hr-note-dim">progressive transit: next Gbps @ $' + usage.marginalUsdPerGbps + '/mo; wire more racks in to raise it, or right-size the link to lower it.</span>' +
       '</div>';
     els.rackElev.innerHTML =
@@ -5234,7 +5310,7 @@
         '<label class="hr-field"><b>Cost (per month) $</b><input type="number" min="0" step="50" data-edit-up="costMo" value="' + (u.costMo || 0) + '"></label>' +
         '<label class="hr-field"><b>Cost (one-time) $</b><input type="number" min="0" step="100" data-edit-up="cost" value="' + (u.cost || 0) + '"></label>' +
         '<label class="hr-field"><b>Watts</b><input type="number" min="0" step="10" data-edit-up="watts" value="' + (u.watts || 0) + '"></label>' +
-        '<label class="hr-field"><b>Intra-rack % (all racks)</b><input type="number" min="0" max="100" step="5" data-edit-room="intraPct" value="' + Math.round((state.intraRackPct != null ? state.intraRackPct : 0.5) * 100) + '"></label>' +
+        trafficFieldsHtml() +
         usageLine +
         '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-edit-up-del="1">Delete</button></div>' +
       '</div>';
@@ -5248,12 +5324,7 @@
         renderConnections(); renderDetails(); renderRack(); mutated();
       });
     });
-    // Intra-rack % is a room-wide knob (it scales every rack's demand).
-    var intraInp = els.rackElev.querySelector('[data-edit-room="intraPct"]');
-    if (intraInp) intraInp.addEventListener('change', function () {
-      deps.room.editRoom(state, { intraRackPct: (+intraInp.value || 0) / 100 });
-      renderConnections(); renderDetails(); renderRack(); mutated();
-    });
+    wireTrafficFields();
     var udel = els.rackElev.querySelector('[data-edit-up-del]');
     if (udel) udel.addEventListener('click', function () {
       deps.room.removeUplink(state, ui.selection.upId);
@@ -5396,7 +5467,7 @@
     var pairs = [
       ['From', esc(endpointLabel(from)) + (fromSite ? ' (site OUT)' : ' (OUT)')],
       ['To', esc(endpointLabel(to)) + (deps.room.findUplink(state, to) ? ' (ISP)' : ' (IN)')],
-      ['Adds here', prettyBps(rf.demand)],
+      ['Adds here', prettyBps(deps.room.findUplink(state, to) ? rf.internet : rf.demand)],
       ['Across link', prettyBps(rf.flow)],
       [fromSite ? 'Link speed' : 'Source capacity', prettyBps(rf.cap)]
     ];
@@ -5411,7 +5482,7 @@
   // that provides the rack's uplink capacity; IN shows inbound aggregate.
   function portInfoHtml(rackId, which) {
     var ci = deps.engine.connInfo(state, state);
-    var rec = ci.racks[rackId] || { demand: 0, flow: 0, cap: 0 };
+    var rec = ci.racks[rackId] || { demand: 0, flow: 0, cap: 0, inbound: 0 };
     var rack = deps.room.findRack(state, rackId);
     var label = rack ? deps.room.labelFor(state, rack) : rackId;
     if (which === 'out') {
@@ -5435,7 +5506,7 @@
       }
       return h;
     }
-    var inbound = Math.max(0, (rec.flow || 0) - (rec.demand || 0));
+    var inbound = rec.inbound || 0;
     return '<div class="hr-kv-pairs">' +
              '<span class="hr-kv-pair"><b>Port</b> IN (downlink)</span>' +
              '<span class="hr-kv-pair"><b>Rack</b> ' + esc(label) + '</span>' +
@@ -5454,7 +5525,7 @@
     els.rackElev.innerHTML =
       '<div class="hr-layer-panel">' +
         '<h4 class="hr-h2">Link</h4>' +
-        '<p class="hr-layer-help">Details are in the left pane.</p>' +
+        '<p class="hr-layer-help">Details are in the bottom pane.</p>' +
         '<div class="hr-edit-actions"><button type="button" class="hr-ctx-danger" data-link-del="1">Delete Link</button></div>' +
       '</div>';
     var del = els.rackElev.querySelector('[data-link-del]');
@@ -5477,7 +5548,7 @@
     els.rackElev.innerHTML =
       '<div class="hr-layer-panel">' +
         '<h4 class="hr-h2">' + (sel.portWhich === 'out' ? 'OUT (uplink) port' : 'IN (downlink) port') + '</h4>' +
-        '<p class="hr-layer-help">Details are in the left pane. Right-click and hold to move this port.' +
+        '<p class="hr-layer-help">Details are in the bottom pane. Right-click and hold to move this port.' +
           (sel.portWhich === 'out' ? ' Left-drag it onto another rack or the ISP to link.' : '') + '</p>' +
       '</div>';
   }
@@ -5492,7 +5563,8 @@
     if (rinfo) {
       meta = '<div class="hr-conn-stats' + (rinfo.over ? ' hr-conn-over' : '') + '">' +
                '<div>Switch (uplink) capacity: <b>' + prettyBps(rinfo.cap) + '</b></div>' +
-               '<div>This rack adds: <b>' + prettyBps(rinfo.demand) + '</b> north-south</div>' +
+               '<div>Leaves this rack: <b>' + prettyBps(rinfo.demand) + '</b> (' + prettyBps(rinfo.between) +
+                 ' to other racks, ' + prettyBps(rinfo.internet) + ' to the internet)</div>' +
                '<div>OUT link carries: <b>' + prettyBps(rinfo.flow) + '</b></div>' +
                (rinfo.over ? '<div class="hr-conn-warn">Over capacity - add switch bandwidth or split the load.</div>' : '') +
                (rinfo.outTo == null && rinfo.demand > 0 ? '<div class="hr-conn-warn">Not routed to an ISP yet.</div>' : '') +
@@ -5502,7 +5574,7 @@
       var sr = ci.sites[selfId], su = deps.room.findUplink(state, selfId);
       meta = '<div class="hr-conn-stats' + (sr.over ? ' hr-conn-over' : '') + '">' +
                '<div>Link: <b>' + prettyBps(sr.cap) + ' ' + (su && su.media === 'fiber' ? 'fiber' : 'copper') + '</b></div>' +
-               '<div>This site sends: <b>' + prettyBps(sr.demand) + '</b> north-south</div>' +
+               '<div>This site sends: <b>' + prettyBps(sr.demand) + '</b> to the internet</div>' +
                (sr.over ? '<div class="hr-conn-warn">Over the link&#39;s speed - raise Link Gbps or send less.</div>' : '') +
                (sr.outTo == null ? '<div class="hr-conn-warn">Not linked to a rack yet.</div>' : '') +
              '</div>';
@@ -5511,7 +5583,7 @@
         var uu = ci.uplinks[u];
         meta = '<div class="hr-conn-stats' + (uu.over ? ' hr-conn-over' : '') + '">' +
                  '<div>ISP load: <b>' + prettyBps(uu.load) + '</b> / ' + prettyBps(uu.cap) + '</div>' +
-                 (uu.over ? '<div class="hr-conn-warn">Over the ISP cap - raise Max Gbps or reduce demand.</div>' : '') +
+                 (uu.over ? '<div class="hr-conn-warn">Over the ISP&#39;s capacity: raise its Network Gbps or reduce the demand.</div>' : '') +
                '</div>';
       }
     }
@@ -6905,7 +6977,7 @@
     els.rackElev.innerHTML =
       '<div class="hr-multi-note">' +
         '<p><b>' + n + ' racks selected.</b></p>' +
-        '<p class="hr-muted">Drag any selected rack in the room to move them all together, or use Rotate / Remove All in the left pane. Click a single rack to edit its devices here.</p>' +
+        '<p class="hr-muted">Drag any selected rack in the room to move them all together, or use Rotate or Remove All in the bottom pane. Click a single rack to edit its devices here.</p>' +
       '</div>';
   }
 
@@ -7638,6 +7710,8 @@
     toast: toast,
     armPlace: armPlace,
     cycleCoolMode: cycleCoolMode,
+    setLayer: setLayer,                 // UI39
+    layerList: layerList,
     currentLayer: currentLayer,  // E24: 3D shows the air when opened from the Airflow layer
     setViewOnly: setViewOnly,
     isViewOnly: isViewOnly,

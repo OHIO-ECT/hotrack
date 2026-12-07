@@ -1022,6 +1022,142 @@
     return { mounted: false, wall: null, x: cx, y: 0.55, z: cz, site: site };
   }
 
+  // N11: the raceways as a network for the cables. Each raceway is its center
+  // line (`ax` the axis it runs along, `c` its fixed coordinate, lo..hi its
+  // span), and runs are joined where they meet or cross: a run across another
+  // within TOL of it (a T butts against the side of the other tray, so its
+  // center line stops half a tray short) at the crossing of their center
+  // lines, and two runs on one line, or side by side, across a gap of up to
+  // GAP (a wall between them) or where they overlap. All in world units.
+  function racewayNet(st) {
+    var segs = [], nodes = [], extra = [], TOL = 8 / 24, GAP = 14 / 24, i, j;
+    (st.raceways || []).forEach(function (r) {
+      var b = r._box;
+      if (!b) return;
+      if (r.o === 'v') segs.push({ ax: 'z', c: (b.x0 + b.x1) / 2, lo: b.z0, hi: b.z1, pts: [] });
+      else             segs.push({ ax: 'x', c: (b.z0 + b.z1) / 2, lo: b.x0, hi: b.x1, pts: [] });
+    });
+    function at(s, a) { return s.ax === 'x' ? [a, s.c] : [s.c, a]; }
+    function put(s, a, x, z) { nodes.push([x, z]); s.pts.push({ at: a, id: nodes.length - 1 }); return nodes.length - 1; }
+    segs.forEach(function (s) {
+      var p0 = at(s, s.lo), p1 = at(s, s.hi);
+      put(s, s.lo, p0[0], p0[1]); put(s, s.hi, p1[0], p1[1]);
+    });
+    for (i = 0; i < segs.length; i++) for (j = i + 1; j < segs.length; j++) {
+      var p = segs[i], q = segs[j];
+      if (p.ax !== q.ax) {
+        var h = p.ax === 'x' ? p : q, v = p.ax === 'x' ? q : p;
+        if (v.c >= h.lo - TOL && v.c <= h.hi + TOL && h.c >= v.lo - TOL && h.c <= v.hi + TOL) {
+          var id = put(h, v.c, v.c, h.c);
+          v.pts.push({ at: h.c, id: id });
+        }
+      } else if (Math.abs(p.c - q.c) <= TOL) {
+        var lo = Math.max(p.lo, q.lo), hi = Math.min(p.hi, q.hi), a1, a2;
+        if (lo > hi + GAP) continue;
+        if (lo <= hi) a1 = a2 = (lo + hi) / 2;
+        else if (p.hi < q.lo) { a1 = p.hi; a2 = q.lo; }
+        else { a1 = p.lo; a2 = q.hi; }
+        var n1 = at(p, a1), n2 = at(q, a2);
+        var i1 = put(p, a1, n1[0], n1[1]), i2 = put(q, a2, n2[0], n2[1]);
+        extra.push([i1, i2, Math.abs(n1[0] - n2[0]) + Math.abs(n1[1] - n2[1])]);
+      }
+    }
+    return { segs: segs, nodes: nodes, extra: extra };
+  }
+  // N11: the cable's way over the raceways from a to b, as [x, z] points at
+  // tray height, or null when going straight is better or no raceways join
+  // them. Dijkstra over the network, entering each raceway at the point
+  // nearest a and leaving at the one nearest b; a move off the trays costs
+  // OFF times its length, so a cable takes them wherever they go (at 3 a
+  // SCHN site cable crossed 56 in of open air to the row's tray rather than
+  // ride the east leg). An end
+  // beyond a raceway's end reaches it along its line, with a corner there.
+  function racewayPath(net, a, b) {
+    var OFF = 5, nodes = net.nodes.slice(), adj = [], k, corner = {};
+    var S = nodes.length; nodes.push(null);
+    var T = nodes.length; nodes.push(null);
+    function link(i, j, w) { (adj[i] = adj[i] || []).push([j, w]); (adj[j] = adj[j] || []).push([i, w]); }
+    net.extra.forEach(function (e) { link(e[0], e[1], e[2]); });
+    link(S, T, (Math.abs(a.x - b.x) + Math.abs(a.z - b.z)) * OFF);
+    net.segs.forEach(function (s) {
+      var list = s.pts.slice();
+      [[a, S], [b, T]].forEach(function (eb) {
+        var e = eb[0], along = s.ax === 'x' ? e.x : e.z, t = Math.max(s.lo, Math.min(s.hi, along));
+        var p = s.ax === 'x' ? [t, s.c] : [s.c, t], id = nodes.length;
+        nodes.push(p);
+        if (t !== along) corner[id] = s.ax === 'x' ? [e.x, s.c] : [s.c, e.z];
+        link(eb[1], id, (Math.abs(e.x - p[0]) + Math.abs(e.z - p[1])) * OFF);
+        list.push({ at: t, id: id });
+      });
+      list.sort(function (u, v) { return u.at - v.at; });
+      for (k = 1; k < list.length; k++) link(list[k - 1].id, list[k].id, list[k].at - list[k - 1].at);
+    });
+    var n = nodes.length, dist = [], prev = [], done = [];
+    for (k = 0; k < n; k++) dist[k] = Infinity;
+    dist[S] = 0;
+    for (;;) {
+      var u = -1;
+      for (k = 0; k < n; k++) if (!done[k] && dist[k] < Infinity && (u < 0 || dist[k] < dist[u])) u = k;
+      if (u < 0 || u === T) break;
+      done[u] = true;
+      (adj[u] || []).forEach(function (e) {
+        var nd = dist[u] + e[1];
+        if (nd < dist[e[0]]) { dist[e[0]] = nd; prev[e[0]] = u; }
+      });
+    }
+    if (!(dist[T] < Infinity) || prev[T] === S) return null;
+    var out = [];
+    for (k = prev[T]; k !== S && k != null; k = prev[k]) out.unshift(k);
+    var pts = out.map(function (id) { return nodes[id]; });
+    if (corner[out[0]]) pts.unshift(corner[out[0]]);
+    if (corner[out[out.length - 1]]) pts.push(corner[out[out.length - 1]]);
+    return pts;
+  }
+  // N11: a link's cable as 3D points: up from a to the tray height yT, along
+  // the raceways (or the old X-run then Z-run when the room has none, or
+  // they don't serve), and down to b. `lane` shifts a cable across the tray
+  // so the cables sharing one lie side by side; at a wall-mounted end the
+  // shift stays out of the wall. buildConn draws these points and
+  // buildConnPaths runs the beads along them.
+  function cableRoute(net, a, b, yT, cT, lane) {
+    var ya = Math.min(a.y, yT) - cT, yb = Math.min(b.y, yT) - cT;
+    var path = net && net.segs.length ? racewayPath(net, a, b) : null;
+    if (!path) return [[a.x, ya, a.z], [a.x, yT, a.z], [b.x, yT, a.z], [b.x, yT, b.z], [b.x, yb, b.z]];
+    var d = lane || 0, ad = Math.abs(d);
+    function shift(e) {
+      return e.wall === 'e' ? [-ad, d] : e.wall === 'w' ? [ad, d] : e.wall === 'n' ? [d, ad] : e.wall === 's' ? [d, -ad] : [d, d];
+    }
+    var sa = shift(a), sb = shift(b);
+    var flat = [[a.x + sa[0], a.z + sa[1]]];
+    path.forEach(function (p) { flat.push([p[0] + d, p[1] + d]); });
+    flat.push([b.x + sb[0], b.z + sb[1]]);
+    // Square every leg: the longer move leaves an end first and reaches the
+    // other end last, so the short jog onto a lane happens on the tray.
+    var sq = [flat[0]], E = 1e-6, k;
+    for (k = 1; k < flat.length; k++) {
+      var p = sq[sq.length - 1], q = flat[k], dx = Math.abs(q[0] - p[0]), dz = Math.abs(q[1] - p[1]);
+      if (dx > E && dz > E) {
+        var zFirst = (k === flat.length - 1) ? dz < dx : dz >= dx;
+        sq.push(zFirst ? [p[0], q[1]] : [q[0], p[1]]);
+      }
+      if (dx > E || dz > E) sq.push(q);
+    }
+    // Merge legs along one line, a lane jog that doubles back included.
+    for (k = sq.length - 2; k >= 1; k--) {
+      var u = sq[k - 1], w = sq[k], v = sq[k + 1];
+      if ((Math.abs(u[0] - w[0]) <= E && Math.abs(w[0] - v[0]) <= E) ||
+          (Math.abs(u[1] - w[1]) <= E && Math.abs(w[1] - v[1]) <= E)) sq.splice(k, 1);
+    }
+    var pts = [[sq[0][0], ya, sq[0][1]]];
+    sq.forEach(function (p) { pts.push([p[0], yT, p[1]]); });
+    var last = sq[sq.length - 1];
+    pts.push([last[0], yb, last[1]]);
+    return pts;
+  }
+  // N11: the lane a link's cable takes across a tray, by its index: five
+  // lanes 0.09 apart (about 2 in), inside a 12 in tray.
+  function cableLane(li) { return ((li % 5) - 2) * 0.09; }
+
   function buildConn(st) {
     var P = [], N = [], C = [];
     var W = st.widthTiles, H = st.heightTiles, ceilH = roomCeilH(st);
@@ -1069,28 +1205,28 @@
       var maxTop = 0;
       for (var ri = 0; ri < (st.racks||[]).length; ri++) maxTop = Math.max(maxTop, (st.racks[ri].rackUnits||48) * UNIT_H);
       var yT = maxTop + 0.5, cT = 0.05;
+      var net = racewayNet(st);   // N11
       var ep = function (id) {
         var r2 = NS.room.findRack(st, id);
         if (r2) { var rb2 = rackWorldBox(r2); return { x: (rb2.x0+rb2.x1)/2, z: (rb2.z0+rb2.z1)/2, y: (r2.rackUnits||48)*UNIT_H }; }
         var u2 = NS.room.findUplink(st, id);
-        if (u2) { var an = uplinkAnchor(st, wctx, u2); return { x: an.x, z: an.z, y: an.y }; }
+        if (u2) { var an = uplinkAnchor(st, wctx, u2); return { x: an.x, z: an.z, y: an.y, wall: an.mounted ? an.wall : null }; }
         return null;
       };
       for (var li = 0; li < links.length; li++) {
         var a = ep(links[li].from), b = ep(links[li].to);
         if (!a || !b) continue;
         var col = over[links[li].from + '>' + links[li].to] ? [0.78,0.24,0.18] : [0.23,0.65,0.89];
-        // round pipe run: riser up from a -> over along the tray (X then Z)
-        // -> drop to b, with a sphere fitting at each tray-level corner so
-        // the elbows / tees read as rounded joints (not clipping flat caps).
-        pushPipe(P,N,C, a.x,Math.min(a.y,yT)-cT,a.z, a.x,yT,a.z,           cT,8,col);   // riser
-        pushPipe(P,N,C, a.x,yT,a.z,                  b.x,yT,a.z,           cT,8,col);   // X-run
-        pushPipe(P,N,C, b.x,yT,a.z,                  b.x,yT,b.z,           cT,8,col);   // Z-run
-        pushPipe(P,N,C, b.x,yT,b.z,                  b.x,Math.min(b.y,yT)-cT,b.z, cT,8,col);   // drop
+        // round pipe run: riser up from a -> over at tray height (N11:
+        // along the raceways, else X then Z) -> drop to b, with a sphere
+        // fitting at each tray-level corner so the elbows / tees read as
+        // rounded joints (not clipping flat caps).
+        var pts = cableRoute(net, a, b, yT, cT, cableLane(li));
+        for (var pk = 0; pk < pts.length - 1; pk++) {
+          pushPipe(P,N,C, pts[pk][0],pts[pk][1],pts[pk][2], pts[pk+1][0],pts[pk+1][1],pts[pk+1][2], cT,8,col);
+        }
         var jr = cT * 1.35;                                                            // joint fitting radius
-        pushSphere(P,N,C, a.x,yT,a.z, jr,8,col);
-        pushSphere(P,N,C, b.x,yT,a.z, jr,8,col);
-        pushSphere(P,N,C, b.x,yT,b.z, jr,8,col);
+        for (var pj = 1; pj < pts.length - 1; pj++) pushSphere(P,N,C, pts[pj][0],pts[pj][1],pts[pj][2], jr,8,col);
       }
     }
     return meshArrays(P,N,C, 1);
@@ -1112,9 +1248,10 @@
       var r2 = NS.room.findRack(st, id);
       if (r2) { var rb2 = rackWorldBox(r2); return { x: (rb2.x0+rb2.x1)/2, z: (rb2.z0+rb2.z1)/2, y: (r2.rackUnits||48)*UNIT_H }; }
       var u2 = NS.room.findUplink(st, id);
-      if (u2) { var an = uplinkAnchor(st, wctx, u2); return { x: an.x, z: an.z, y: an.y }; }
+      if (u2) { var an = uplinkAnchor(st, wctx, u2); return { x: an.x, z: an.z, y: an.y, wall: an.mounted ? an.wall : null }; }
       return null;
     }
+    var net = racewayNet(st);   // N11: the same raceway routes buildConn draws
     var ci2 = (NS.engine && NS.engine.connInfo) ? NS.engine.connInfo(st._src || st, st._src || st) : { links: [] };
     var info = {};
     for (var k = 0; k < ci2.links.length; k++) { var L = ci2.links[k]; info[L.from+'>'+L.to] = { cap:L.cap, load:L.load, over:L.over }; }
@@ -1131,13 +1268,7 @@
       var fr = links[li].from, to = links[li].to;
       var a = ep(fr), b = ep(to);
       if (!a || !b) continue;
-      var pts = [
-        [a.x, Math.min(a.y,yT)-cT, a.z],
-        [a.x, yT, a.z],
-        [b.x, yT, a.z],
-        [b.x, yT, b.z],
-        [b.x, Math.min(b.y,yT)-cT, b.z]
-      ];
+      var pts = cableRoute(net, a, b, yT, cT, cableLane(li));
       var seg = [], total = 0;
       for (var p = 0; p < pts.length-1; p++) {
         var d = Math.hypot(pts[p+1][0]-pts[p][0], pts[p+1][1]-pts[p][1], pts[p+1][2]-pts[p][2]);

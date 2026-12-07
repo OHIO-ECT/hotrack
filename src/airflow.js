@@ -11,7 +11,9 @@
  * model(room, catalog) lays the room out on CELL_IN (6 in) cells and solves
  * a potential flow on them:
  *   solid         the room's outline, interior walls (a closed door is a
- *                 wall), blocked floor, rack bodies and in-row cooler bodies
+ *                 wall), blocked floor, rack bodies and in-row cooler bodies.
+ *                 A cage wall (E25: a type with pass 1, wire mesh) is no
+ *                 wall to the air, its doors included.
  *   a rack        pulls its air in across its front and pushes it out across
  *                 its back. Its CFM is its heat / (1.08 x RACK_RISE_F), so an
  *                 empty rack moves no air.
@@ -22,7 +24,9 @@
  *   the room      whatever the placed units leave unbalanced comes from, or
  *                 goes to, the room as a whole (the base plant's own supply
  *                 and return, leaks), spread evenly over each connected part
- *                 of the floor so every part balances
+ *                 of the floor so every part balances. E25: a part beside
+ *                 an outer cage wall trades it through that wall instead,
+ *                 as the heat map leaks heat there.
  * The solve finds phi with  sum over a cell's open faces (phi_n - phi_c) =
  * q_c,  so the air crossing a face is phi_n - phi_c (CFM, toward n). A second
  * pass carries temperature downstream (each cell mixes the air flowing into
@@ -52,6 +56,11 @@
   var CFM_TO_IPS = 1 / ((CELL_IN / 12) * FACE_H_FT * 5);
 
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  // E25: a wall type the air passes straight through (cage: pass 1).
+  function passesAir(type) {
+    var T = NS.data && NS.data.WALL_TYPES && NS.data.WALL_TYPES[type || 'drywall'];
+    return !!(T && T.pass >= 1);
+  }
   function geom() { return (NS.data && NS.data.GEOM) || { COOL_IN: 24 }; }
 
   // The cells whose centers fall inside the rectangle r = [x0, y0, x1, y1)
@@ -114,9 +123,11 @@
     }
 
     // Walls: an air-cell edge is shut when half or more of its inch edges
-    // hold a wall (a door counts: doors stay closed).
+    // hold a wall (a door counts: doors stay closed). E25: a wall the air
+    // passes straight through (cage) shuts nothing.
     var shutE = new Uint8Array(N), shutS = new Uint8Array(N), tally = {};
     (room.walls || []).forEach(function (wl) {
+      if (passesAir(wl.type)) return;
       var key = wl.o === 'h' ? 'h' + Math.floor(wl.x / CELL_IN) + ',' + Math.round(wl.y / CELL_IN)
                              : 'v' + Math.round(wl.x / CELL_IN) + ',' + Math.floor(wl.y / CELL_IN);
       tally[key] = (tally[key] || 0) + 1;
@@ -268,16 +279,38 @@
     for (c = 0; c < N; c++) if (!solid[c]) fluidCells++;
     var plantT = room.desiredTempF != null ? +room.desiredTempF : 65;
     var ambT = (EN && EN.estimateRoomTemp) ? clamp(EN.estimateRoomTemp(room, catalog).f, T_MIN, T_MAX) : plantT;
+    // E25: the floor cells along an outer cage wall, weighted by how many
+    // cage sides they touch. A part with any trades its unbalanced air
+    // there; one with none spreads it evenly, as before.
+    var wt = room.wallTypes || null, edgeW = null;
+    var cageN = !!(wt && passesAir(wt.n)), cageS = !!(wt && passesAir(wt.s));
+    var cageW = !!(wt && passesAir(wt.w)), cageE = !!(wt && passesAir(wt.e));
+    if (cageN || cageS || cageW || cageE) {
+      edgeW = new Float64Array(N);
+      for (j = 0; j < H; j++) {
+        for (i = 0; i < W; i++) {
+          c = j * W + i;
+          if (solid[c]) continue;
+          edgeW[c] = (cageN && j === 0 ? 1 : 0) + (cageS && j === H - 1 ? 1 : 0) +
+                     (cageW && i === 0 ? 1 : 0) + (cageE && i === W - 1 ? 1 : 0);
+        }
+      }
+    }
+    stats.cageOutCfm = 0; stats.cageInCfm = 0;
     var diffuse = new Float64Array(N);
     for (var pi = 0; pi < parts.length; pi++) {
-      var mem = parts[pi], sum = 0;
-      for (k = 0; k < mem.length; k++) sum += q[mem[k]];
+      var mem = parts[pi], sum = 0, wsum = 0;
+      for (k = 0; k < mem.length; k++) { sum += q[mem[k]]; if (edgeW) wsum += edgeW[mem[k]]; }
       var each = -sum / mem.length;
       if (Math.abs(each) < 1e-9) continue;
+      if (wsum > 0) { if (sum > 0) stats.cageOutCfm += sum; else stats.cageInCfm -= sum; }
       for (k = 0; k < mem.length; k++) {
-        c = mem[k]; q[c] += each; diffuse[c] = each;
-        if (each < 0) sinkTerm[c] -= each;
-        else { srcT[c] += each * (plantCfm > 0 ? plantT : ambT); srcW[c] += each; }
+        c = mem[k];
+        var e = wsum > 0 ? -sum * edgeW[c] / wsum : each;
+        if (!e) continue;
+        q[c] += e; diffuse[c] = e;
+        if (e < 0) sinkTerm[c] -= e;
+        else { srcT[c] += e * (plantCfm > 0 ? plantT : ambT); srcW[c] += e; }
       }
     }
 

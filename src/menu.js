@@ -1,5 +1,6 @@
 /*
- * Hotrack hamburger menu: theme, hi-vis, hide-header, modals, dispatch.
+ * Hotrack hamburger menu: theme, hi-vis, the header's Scenarios dropdown and
+ * Layer pull-down, modals, dispatch.
  *
  * Patterned on subatlas/src/menu.js. User UI prefs (theme, hi-vis,
  * hide-notes, Extended, the palette layout) persist to localStorage and
@@ -162,7 +163,7 @@
     var m = $('hr-menu');
     var b = $('hr-menu-btn');
     if (!m) return;
-    if (on) closeScenLibPopup();          // mutually exclusive with the header Scenarios dropdown
+    if (on) { closeScenLibPopup(); closeLayerPopup(); }   // one header menu open at a time
     m.classList.toggle('open', on);
     b.setAttribute('aria-expanded', on ? 'true' : 'false');
     if (!on) {
@@ -387,6 +388,33 @@
   function closeScenLibPopup() {
     var pop = $('hr-scenlib-popup');
     var btn = $('hr-scenlib-btn');
+    if (pop) pop.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  // UI39: the header's Layer pull-down, built fresh on each open so the
+  // layer showing is the one checked. Each row carries its layer's badge
+  // color.
+  function buildLayerPopupHtml() {
+    var list = (NS.ui && NS.ui.layerList) ? NS.ui.layerList() : [];
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+      var L = list[i];
+      html += '<a href="#" class="hr-layer-item' + (L.current ? ' hr-layer-item-on' : '') + '" ' +
+              'role="menuitemradio" aria-checked="' + (L.current ? 'true' : 'false') + '" ' +
+              'data-act="setlayer-' + L.key + '">' +
+                '<span class="hr-layer-swatch" data-layer="' + L.key + '"></span>' +
+                '<span class="hr-layer-text"><span class="hr-layer-name">' + esc(L.name) + '</span>' +
+                '<span class="hr-layer-desc">' + esc(L.desc) + '</span></span>' +
+                '<span class="hr-layer-check">' + (L.current ? '&#10003;' : '') + '</span>' +
+              '</a>';
+    }
+    return html;
+  }
+
+  function closeLayerPopup() {
+    var pop = $('hr-layer-popup');
+    var btn = $('hr-layer-arrow');
     if (pop) pop.hidden = true;
     if (btn) btn.setAttribute('aria-expanded', 'false');
   }
@@ -803,31 +831,37 @@
   function gettingStartedHtml() {
     return [
       '<h2>Getting Started</h2>',
-      '<p>Hotrack is a sandbox for designing a small data-center room: pick equipment, ',
-      'fit it into racks, watch your power / cooling / budget headroom.</p>',
-      '<h3>The three panes</h3>',
+      '<p>Hotrack is a sandbox for designing a small data center room: place racks, fill them with equipment, ',
+      'and keep power, cooling, network and budget within their limits.</p>',
+      '<h3>The screen</h3>',
       '<ul>',
-        '<li><b>Top</b> - overhead view of the room. Walls + a door symbol around the perimeter, ',
-        'tiles inside, racks placed on tiles. A heat-diffusion overlay reacts to load.</li>',
-        '<li><b>Bottom-left</b> - elevation of the selected rack, with U slots and any devices placed in them.</li>',
-        '<li><b>Bottom-right</b> - details for whatever is selected (room / rack / device), plus the issues list.</li>',
+        '<li><b>Room</b>, top left: the room from above, with its racks, walls and doors, and a heat map that reacts to load.</li>',
+        '<li><b>Detail</b>, on the right: the selected rack&#39;s elevation, with its U slots and side rails, ',
+        'or the edit form for whatever else you selected.</li>',
+        '<li><b>The bottom pane</b>, across the bottom: the totals and specs of what you selected, ',
+        'or the room overview and its issues when nothing is selected.</li>',
       '</ul>',
+      '<h3>Layers</h3>',
+      '<p>The <b>Layer</b> button at the top left names the layer you are working on: Racks, Connections, ',
+      'Overhead, Raised Floor or Airflow. Click its name to step to the next layer, or its &#9662; for a menu of all five.</p>',
       '<h3>Try it</h3>',
       '<ol>',
-        '<li>Click <b>+ Rack</b> in the top toolbar, then click an empty tile to drop a rack.</li>',
-        '<li>Hover the <b>Equipment</b> palette on the left edge (or click the pin to keep it open).</li>',
-        '<li>Drag a server onto an empty slot in the rack-elevation pane.</li>',
-        '<li>Watch the readout at the top: racks, $ cost, watts vs. cap, BTU vs. cooling.</li>',
-        '<li>Grab the door symbol and drop it on any wall to move the entrance; right-click it to flip its hinge.</li>',
-        '<li>With nothing selected, the Data Center Floor pane can draw interior walls, ',
-        'change what the walls are made of, and add more doors.</li>',
+        '<li>Click <b>+ Rack</b> in the room&#39;s toolbar, then click an empty spot on the floor to place a rack.</li>',
+        '<li>Hover the <b>Equipment</b> palette on the left edge (or click its pin to keep it open).</li>',
+        '<li>Drag a server onto an empty slot in the rack&#39;s elevation in the Detail pane.</li>',
+        '<li>Watch the bars at the top of the room: power, cooling, budget and network against their limits.</li>',
+        '<li>Drag across open floor to move the room around, and turn the mouse wheel to zoom.</li>',
+        '<li>Grab the door and drop it on any wall to move the entrance; right-click it to flip its hinge.</li>',
+        '<li>With nothing selected, the Data Center Floor editor in the Detail pane sizes the room, ',
+        'draws interior walls, sets what the walls are made of and adds doors.</li>',
       '</ol>',
-      '<h3>Saving + sharing</h3>',
-      '<p><b>Generate URL/Load State</b> packages your build into a code or a link, ',
-      'and the same modal accepts a pasted code / URL to restore one. Faculty hand out URLs with a scenario locked in.</p>',
+      '<h3>Saving and sharing</h3>',
+      '<p>Your build stays when you reload the page. <b>Generate URL/Load State</b> in the &#9776; menu packages it ',
+      'into a code or a link, and the same window takes a pasted code or link to restore one. ',
+      'Faculty hand out links with a scenario in them.</p>',
       '<h3>Scenarios</h3>',
-      '<p>Pick one from <b>Scenarios</b> in the header to load a starter room with budget / cooling / ',
-      'power constraints set by faculty. Your job is to fit the goal under those caps.</p>',
+      '<p>Pick one from <b>Scenarios</b> in the header to load a room with the budget, power and cooling ',
+      'limits your instructor set. Your job is to meet the goal within them.</p>',
       '<p class="hr-muted">More detail in the <a href="docs/index.html" target="_blank" rel="noopener">Docs</a> (Student / Faculty / Maintainer pages).</p>',
       '<div class="hr-modal-actions">',
         '<button data-act="modal-close">Got it</button>',
@@ -1046,8 +1080,14 @@
     // Scenario metadata fields
     body.appendChild(el('h3', 'hr-builder-h', 'Scenario metadata'));
     var fields = {};
-    fields.category = builderSelect(body, 'Category', 'hr-build-cat',
-      NS.scenarios.CATEGORY_ORDER || ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex']);
+    // F49: every category the library uses (SCHN 011 too), so editing a
+    // scenario never moves it out of its own.
+    var catOpts = (NS.scenarios.CATEGORY_ORDER || ['Templates', 'Introductory', 'Basic', 'Advanced', 'Complex']).slice();
+    var libCats = NS.scenarios.LIBRARY || [];
+    for (var lc = 0; lc < libCats.length; lc++) {
+      if (libCats[lc].category && catOpts.indexOf(libCats[lc].category) < 0) catOpts.push(libCats[lc].category);
+    }
+    fields.category = builderSelect(body, 'Category', 'hr-build-cat', catOpts);
     fields.title       = builderInput(body, 'Title',       'hr-build-title', 'Bold name shown in the flyout card');
     fields.description = builderInput(body, 'Description',  'hr-build-desc', 'Short tagline shown in the scenario flyout');
     fields.notes       = builderTextarea(body, 'Notes',     'hr-build-notes', 'Long-form student-facing instructions (the auto-popup body)', 4);
@@ -1923,9 +1963,27 @@
     }
     if (act === 'about')      { menuOpen(false); showAbout(); return; }
     if (act === 'modal-close'){ closeModal(); return; }
-    // Layer badge in the header: Racks → Connections → Overhead → Raised Floor → Airflow (E24).
+    // UI40: the Layer pill's name half steps to the next layer.
     if (act === 'cool-cycle') {
+      closeLayerPopup();
       if (NS.ui && NS.ui.cycleCoolMode) NS.ui.cycleCoolMode();
+      return;
+    }
+    // UI39: the Layer pull-down: the pill's arrow opens or closes it, and
+    // a row shows its layer.
+    if (act === 'layer-menu') {
+      var lpop = $('hr-layer-popup');
+      var lbtn = $('hr-layer-arrow');
+      if (!lpop) return;
+      var lopen = lpop.hidden;
+      if (lopen) { menuOpen(false); closeScenLibPopup(); lpop.innerHTML = buildLayerPopupHtml(); }
+      lpop.hidden = !lopen;
+      if (lbtn) lbtn.setAttribute('aria-expanded', lopen ? 'true' : 'false');
+      return;
+    }
+    if (act.indexOf('setlayer-') === 0) {
+      closeLayerPopup();
+      if (NS.ui && NS.ui.setLayer) NS.ui.setLayer(act.slice('setlayer-'.length));
       return;
     }
     // Header "Scenarios" dropdown: toggle (rebuild content fresh).
@@ -1934,7 +1992,7 @@
       var btn = $('hr-scenlib-btn');
       if (!pop) return;
       var open = pop.hidden;
-      if (open) { menuOpen(false); refreshScenLibPopup(); }   // close the hamburger menu first
+      if (open) { menuOpen(false); closeLayerPopup(); refreshScenLibPopup(); }   // close the other menus first
       pop.hidden = !open;
       if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
       return;
@@ -2018,6 +2076,17 @@
       });
     }
 
+    // UI39: a press anywhere outside the Layer pull-down and its arrow
+    // closes it, before the press does anything else (a rack drag, a
+    // toolbar button, the pill's name half).
+    document.addEventListener('pointerdown', function (ev) {
+      var lpop = $('hr-layer-popup');
+      var lbtn = $('hr-layer-arrow');
+      if (lpop && !lpop.hidden && !lpop.contains(ev.target) && !(lbtn && lbtn.contains(ev.target))) {
+        closeLayerPopup();
+      }
+    }, true);
+
     document.addEventListener('click', function (ev) {
       // Walk up; route data-act if found, then close menu when click is outside.
       var t = ev.target;
@@ -2057,6 +2126,7 @@
         menuOpen(false);
         closeModal();
         closeScenLibPopup();
+        closeLayerPopup();
       }
     });
   }

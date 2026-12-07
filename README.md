@@ -2,104 +2,107 @@
 
 <img src="images/ducky-small-canvas-clear-rack.png" alt="Hotrack ducky" width="120" align="right">
 
-A single-page browser app that teaches **rack and data-center build
-through opportunity cost**. Place racks on a room floor, drag equipment
-into U slots, watch the heat map bloom, and balance the cost / power /
-cooling / bandwidth budget. Every choice trades against another.
+A single-page browser app that teaches **data-center design through
+opportunity cost**. Place racks on a room's floor plan, fill them with
+equipment, cool the room, wire the network, and balance cost, space,
+power, cooling and bandwidth. Every choice trades against another.
 
-Built for university Network / Cloud students at the J. Warren McClure
+Built for university network and cloud students at the J. Warren McClure
 School of Emerging Communication Technologies (ECT), Ohio University.
 
 ## Try it
 
-Open <https://www.its.ohio.edu/tools/hotrack/> in any browser - that's
-the live deploy.
+The live copy is <https://www.its.ohio.edu/tools/hotrack/>.
 
-Local copy: serve the directory over HTTP (any static server) and open it
-in a browser - no build step or install. Hotrack fetches its catalog
-(`files/catalog.csv`) at boot, so opening `index.html` straight from
-`file://` shows a boot error; use the live URL above or a local static
-server.
+To run it locally, serve this directory over HTTP and open it in a
+browser; there is no build step and nothing to install:
 
-## What students do
+```text
+python -m http.server 8000
+```
 
-1. **Place racks** on the overhead room view (`+ Rack`, click a tile).
-   Rotate with `R`. Drag to reposition.
-2. **Drag equipment** from the left-edge palette into U slots on the
-   rack elevation in the Detail pane at the right (0U PDUs and cable
-   managers can go on its side rails). Built-in default tier covers generic
-   teaching items (1U server, 4U GPU pod, 2U NAS, …). Click the
-   **Extended** badge at the top of the palette to fold in 53
-   real-vendor items (Dell, HPE, Cisco, Arista, Juniper, NetApp,
-   Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP,
-   Ubiquiti, Netgate, Chatsworth, Cablofil, Panduit). On the Overhead
-   layer, pick a raceway (ladder rack, wire basket tray or fiber
-   raceway) and drag across the room to run it; it is priced by the foot.
-3. **Read the readouts**: cost, watts vs. cap, BTU vs. cooling cap, VMs,
-   GPUs, storage, aggregate uplink - top of the overhead pane.
-   Red = over budget.
-4. **Watch the heat map** - each rack pushes BTU out its hot side; the
-   gradient diffuses across room tiles. Concentrate too much heat in
-   one zone and the cooling cap goes red.
-5. **Lock decisions** with the 🔒 toggle so they don't move while you
-   keep iterating. **Copy/paste** any canvas object (rack, device,
-   cooling unit, ISP or remote site) with Ctrl+C / Ctrl+V or the right-click menu.
-6. **Share the build** via Generate code (or the `index.html#…` URL).
-   Faculty hand out scenario codes; students hand back finished builds.
+then browse to <http://localhost:8000/>. Hotrack reads
+`files/catalog.csv` and `files/scenarios.csv` at boot, so opening
+`index.html` straight from disk shows a boot error instead of the app.
 
-## Scenarios (in the hamburger menu)
+To deploy, copy the whole directory to the web server. The page loads
+the shared ECT stylesheet from `../iz.css`, one folder above the app (on
+the tools site, `tools/iz.css`). When this directory is itself the server
+root, that path resolves to the copy of `iz.css` kept here.
 
-- **Budget Lab** - stand up a serviceable lab on $5,000.
-- **Heat Wave** - hot-aisle/cold-aisle airflow: supply diffusers on the
-  cold aisles, return grilles on the hot aisle; sustain 30 VMs under a
-  40 kBTU/hr cap.
-- **GPU Crunch** - fit ≥ 4 GPUs and ≥ 256 VM-equivalent compute within
-  18 kW.
+## At a glance
 
-Faculty can also distribute a custom starter state by exporting their
-own share code (no library entry required).
+1. **Pick a layer** with the header's **Layer** button: Racks,
+   Connections, Overhead, Raised Floor or Airflow.
+2. **Place racks** with **+ Rack** (rotate with **R**), then drag
+   equipment from the **Equipment** palette on the left edge into U slots
+   on the rack elevation in the Detail pane at the right. 0U PDUs and
+   cable managers go on its side rails. The palette has 54 generic
+   teaching items, plus 53 real-vendor items from 21 vendors under the
+   **Extended** button, on by default.
+3. **Cool and connect** the room: diffusers, returns and raceways on the
+   Overhead layer, floor tiles on the Raised Floor layer, rack links,
+   the ISP connection and remote sites on the Connections layer.
+4. **Read the readout and headroom bars** above the room (cost, kW,
+   BTU, VMs, GPUs, storage, room temperature) and the **Issues** list in
+   the bottom pane; red means over a limit. The heat map and the Airflow
+   layer show where the heat and the air go.
+5. **Weigh the long run** with **Buy** or **Lease** on each device, the
+   **TCO Report** and the **Power Report**, and look around in the
+   **3D View**.
+6. **Share the build** from **Generate URL/Load State**, as a code or a
+   URL. Add `?view` before the `#` to open a build read-only for grading.
+
+## Scenarios
+
+The library holds 25 scenarios, read from `files/scenarios.csv`, in six
+categories: Templates, Introductory, Basic, Advanced, Complex, and seven
+layouts of the real room SCHN 011. Open them from the header's
+**Scenarios** button. Faculty can build their own with the Scenario
+Builder or hand out any build's share code.
 
 ## Documentation
 
 Full docs live in [`docs/`](docs/index.html):
 
-- **[docs/index.html](docs/index.html)** - landing page with role tiles.
-- **[docs/student.html](docs/student.html)** - how to use the three
-  panes, drag/drop, lock, the heat map, share codes, keyboard shortcuts.
-- **[docs/faculty.html](docs/faculty.html)** - teaching uses, scenario
-  authoring, locked constraints, allowed categories, starter equipment
-  & locks, custom catalog, reviewing student builds.
-- **[docs/maintainer.html](docs/maintainer.html)** - `file://` constraint
-  vs. HTTP, module boundaries, share-code schema, heat-diffusion
-  algorithm, the CSV-at-boot catalog loader, reload rules,
-  verification harness.
+- **[docs/index.html](docs/index.html)**: the overview, with a tile for
+  each guide.
+- **[docs/student.html](docs/student.html)**: how to use the app.
+- **[docs/faculty.html](docs/faculty.html)**: teaching uses, the layers,
+  the scenario library, authoring scenarios, rubrics, and reviewing
+  student builds.
+- **[docs/maintainer.html](docs/maintainer.html)**: modules, the catalog,
+  the share-code schema, the heat and airflow models, verification and
+  deployment.
 
 ## Project files
 
-- [`CLAUDE.md`](CLAUDE.md) - non-obvious things a Claude agent needs to
-  know before touching the code (invariants, UX decisions, theme
-  specificity gotcha, verification harness).
-- [`TODO.md`](TODO.md) - ranked feature backlog (Remaining / Deferred /
-  Done). 110+ done · 2 remaining · 5 deferred.
-- [`files/catalog.csv`](files/catalog.csv) - canonical equipment
-  catalog. Fetched at boot under HTTP. Edit in Excel or any text editor.
+- [`CLAUDE.md`](CLAUDE.md): what an agent needs to know before touching
+  the code (invariants, UX decisions, the verification harness).
+- [`TODO.md`](TODO.md): the backlog (Remaining, Deferred, Fixes, Done):
+  160 done, 46 fixes, 5 remaining, 5 deferred.
+- [`files/catalog.csv`](files/catalog.csv): the equipment catalog, the
+  only one (54 default and 53 extended items). Edit it in Excel or any
+  text editor.
+- [`files/scenarios.csv`](files/scenarios.csv): the scenario library.
 
-## Architecture (one-paragraph)
+## Architecture
 
-Vanilla JS, no build, IIFE modules attached to `window.Hotrack`.
-Classic `<script>` tags loaded in order (`data → engine → room →
-encoding/scenarios → airflow → ui/threed/menu → app`). Catalog loads from
-`files/catalog.csv` at boot via `fetch()`; the embedded default tier in
-`src/data.js` is the offline fallback. Share codes are LZ-String
-compressed JSON (ENE-style). A reload keeps the tab's build (saved in
-`sessionStorage`) and every preference (`localStorage`) on every
-browser, Firefox included. Drag/drop uses Pointer Events, not HTML5
-dragstart.
+Vanilla JS with no build step: IIFE modules attached to
+`window.Hotrack`, loaded by classic `<script>` tags in this order:
+`lz-string.min.js`, then `data`, `faces`, `engine`, `room`, `encoding`,
+`scenarios`, `airflow`, `ui`, `threed`, `iz-about`, `menu` and `app`
+from `src/`. The catalog and scenarios load from their CSVs
+at boot with `fetch()`; if the catalog can't load, the app shows a boot
+error. Share codes are LZ-String compressed JSON. A reload keeps the
+tab's build (in `sessionStorage`) and every preference (in
+`localStorage`) on every browser, Firefox included. Drag and drop uses
+Pointer Events, not HTML5 `dragstart`.
 
-## Author
+## Authors
 
-Dr. Douglas R. Bowie · J. Warren McClure School of Emerging
-Communication Technologies · Ohio University ·
+Dr. Douglas R. Bowie and Professor Brandon A. Saunders · J. Warren
+McClure School of Emerging Communication Technologies · Ohio University ·
 [ohio.edu/scripps-college/mcclure](https://www.ohio.edu/scripps-college/mcclure)
 
 © 2026 Douglas R. Bowie. All rights reserved.

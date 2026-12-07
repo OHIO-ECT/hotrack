@@ -109,7 +109,7 @@
       setBootMessage('hr-boot-error',
         '<h2>Couldn’t load the equipment catalog</h2>' +
         '<p>Hotrack needs <code>files/catalog.csv</code> to start, and that ' +
-        'request failed - usually a network or server problem.</p>' +
+        'request failed, usually because of a network or server problem.</p>' +
         '<p>Reload the page once the connection is back.</p>');
       return;
     }

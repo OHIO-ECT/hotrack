@@ -17,9 +17,14 @@
     <div class="ect-header-title">
       <div class="school">ECT Hotrack</div>
       <div class="hr-cool-ctl">
-        <button type="button" id="hr-cool-badge" class="hr-cool-badge" data-act="cool-cycle"
-                aria-pressed="false" data-layer="rack"
-                title="Click to cycle layers: Racks → Connections → Overhead → Raised Floor → Airflow">Layer - Racks</button>
+        <div id="hr-cool-badge" class="hr-cool-badge" data-layer="rack" role="group" aria-label="Layer">
+          <button type="button" id="hr-layer-cur" class="hr-layer-cur" data-act="cool-cycle"
+                  title="Click for the next layer: Racks, Connections, Overhead, Raised Floor, Airflow">Layer: Racks</button>
+          <button type="button" id="hr-layer-arrow" class="hr-layer-arrow" data-act="layer-menu"
+                  aria-haspopup="true" aria-expanded="false" aria-label="Choose a layer"
+                  title="Choose a layer">&#9662;</button>
+        </div>
+        <div id="hr-layer-popup" class="hr-layer-popup" role="menu" hidden></div>
       </div>
     </div>
     <div class="ect-header-app-title">

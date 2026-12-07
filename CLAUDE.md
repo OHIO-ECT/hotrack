@@ -35,8 +35,10 @@ See [TODO.md](TODO.md) for the ranked feature backlog (Remaining / Deferred
   `tools/extract-faces/` (LibreOffice rasterizes the EMF/`.vssx` shapes) - they
   are referenced via `<img src>`, so the "no image *data* in JS" rule still
   holds. See [images/faces/ATTRIBUTION.md](images/faces/ATTRIBUTION.md) and
-  [tools/extract-faces/README.md](tools/extract-faces/README.md). 3D faces stay
-  procedural (deferred - texturing needs a UV/sampler path threed.js lacks).
+  [tools/extract-faces/README.md](tools/extract-faces/README.md). The 3D view
+  lays the same art on each allow-listed device's front (3D12,
+  `pushArtQuad`, through a texture path in threed.js's shaders); every
+  other device keeps its procedural face there too.
 
 ## Module layout
 
@@ -178,6 +180,12 @@ Don't reverse these without asking:
   reads "ECT Hotrack: <title>". The header's scenario button is "Scenarios"
   (was "Scenario Library"), and the hamburger's Scenarios group opens a
   "Library" flyout (was "Scenario Library").
+- **The Layer button is a split pill** (UI39, user 2026-12-06: "Make the
+  layers button a pull down instead"; UI40, 2026-12-07: "divide the
+  button into two parts"). In the layer's color, the name half
+  ("Layer: Airflow") steps to the next layer on a click, and the ▾ half,
+  behind a faint divider, opens a menu of the five layers, the one
+  showing checked.
 - **Hide Header is gone** - not just the option, the entire feature.
   Don't reintroduce `hr-no-header`, the restore pill, or
   `hotrack.noheader` localStorage.
@@ -316,6 +324,7 @@ Room state:
   v: 1,
   widthTiles, heightTiles,            // CFG3: inches (1 in tiles); share code "gi": 1, W/H/cb/pw always written
   coolingBtu, powerWatts,
+  netLoadPct, intraRackPct, betweenRackPct,   // N12: 0.1, 0.4, 0.4; "al", "ir", "br", and "nm": 1 always
   racks: [
     {
       id, modelCid,                   // R5: frame model (a `rack` catalog id); share code "m"
@@ -411,11 +420,13 @@ RACK_UPS_OVER warnings on purpose (the user kept the SRT5K so they stay,
 2026-12-06). Since SC10 each rack's power cap and the room's power are 25%
 over the draw (rounded up to 100 W). Since SC11 one 1 Gbps ISP connection
 (`isp-1g`, the user's choice) stands on 011's east wall where the plans'
-ladder rack leaves for the data center: the racks offer 450 Gbps, so
-UPLINK_OVER fires on purpose too. Since SC12 they carry the
-user's names, in the user's order: Combined 009-011, 011 Single Row, 011
-Twin Rows, 011 Twin Rows, End Cooler, 011 Twin Rows, Split Coolers,
-Combined 009-011, Facing East, Combined 007-011. Since SC13 they follow
+ladder rack leaves for the data center: at [[N12]]'s defaults the racks
+send it about 18 Gbps (900 Gbps of ports, 10% load, 20% internet), so
+UPLINK_OVER fires on purpose too (the user kept it over, 2026-12-07). Since SC12 they carry the
+user's names, in the user's order (since SC18): Combined 009-011 (the
+row fronts east), 011 Single Row, 011 Twin Rows, 011 Twin Rows, End
+Cooler, 011 Twin Rows, Split Coolers, Combined 009-011, Facing West,
+Combined 007-011. Since SC13 they follow
 the real network (from the UniFi controller): the ISP links only to Rack 1,
 whose Netgate 8200 MAX (pfSense) sits at U42 over the UniFi Enterprise
 Campus 48 PoE core at U41, with its load one U lower; Racks 2 to 4 have an
@@ -449,8 +460,22 @@ traffic passes its `maxBps` raises LINK_OVER. The Connections layer draws
 it as a small box colored by media with its name beside it; the other
 layers and 3D draw a small demarc box.
 
-**Airflow layer (E24).** The badge cycles Racks, Connections, Overhead,
-Raised Floor, Airflow (`ui.armed` null, `'connections'`, `'add-diffuser'`,
+**Network traffic (N12, user 2026-12-07).** A server, GPU box or NAS sends
+its `bwUpBps` (port speed) times `room.netLoadPct` (default 10%), split
+`intraRackPct` in rack (40%), `betweenRackPct` between racks (40%) and the
+rest internet (20%); `engine.trafficMix` reads them. Between-rack traffic
+rides the links up to the core rack (the one whose OUT goes to the ISP)
+and stops; only internet traffic reaches the ISP and its bill. A site's
+measured traffic is all internet. `RACK_SWITCH_OVER` keeps full port speed.
+The settings sit in the ISP's pane and are never locked by a scenario
+(user: "let students change them as needed"). A share code without
+`nm` decodes as the old model (load 1, in rack 0.5, between 0), so old
+codes never change; Uplink Squeeze and ISP Scale stay on it on purpose
+(their link puzzles need full speed), every other library row moved to
+the defaults ([[SC19]]).
+
+**Airflow layer (E24).** The Layer pull-down lists Racks, Connections,
+Overhead, Raised Floor, Airflow (UI39; `ui.armed` null, `'connections'`, `'add-diffuser'`,
 `'add-floor'`, `'airflow'`). Airflow has no equipment: it draws the air
 from `airflow.model` (6 in cells, a potential flow: racks move
 `btu / (1.08 x 20)` CFM front to back, in-row coolers their `cfm` back to
@@ -458,7 +483,10 @@ front, supplies and returns over their 24 in squares, the base plant mixed
 in evenly) as particles on `#hr-air`, colored on a per-room temperature
 scale, with the CFM rows and one verdict (bypass, recirculation, no
 cooling) in the Detail pane. 3D has an Airflow toggle, on when 3D opens
-from this layer. `airflow.js` is a picture only: it raises no findings,
+from this layer. A cage wall (`pass` 1) stops no air, and a part of the floor touching an
+outer cage wall trades its unbalanced air through that wall instead of
+evenly (E25, user 2026-12-07), matching the heat map's leak.
+`airflow.js` is a picture only: it raises no findings,
 and the heat map and totals don't read it. The bypass finding
 (`COOL_BYPASS`, E23) and the bypass readouts and tint come from
 `engine.bypassAir`, which pools each supply with the racks whose fronts
@@ -473,34 +501,24 @@ Share-code payload (pre-compression):
 
 `stripState` elides defaults; `rehydrate` restores them.
 
-## Verification harness (this session)
+## Verification harness
 
-PowerShell + headless Edge via Chrome DevTools Protocol. The helper script
-lives at `$env:TEMP\hotrack-smoke\cdp.ps1` (regenerate if missing - it's
-not in the repo, it's a session-only artifact).
+Headless Edge driven by Python Playwright (`C:\Python314\python.exe`,
+`p.chromium.launch(channel="msedge", headless=True)`); the user asked for
+Edge, not Chrome. The tests are scratch scripts, not in the repo (T1 would
+add them). W: is live, so test a copy: serve it with
+`python -m http.server <port> --bind 127.0.0.1 -d <copy>` and point the
+page at it. It must be HTTP: the app fetches `files/catalog.csv` at boot,
+and under `file://` it shows the `.hr-boot-error` screen (itself a way to
+test that path).
 
-**Must serve over HTTP now** - the app fetches `files/catalog.csv` at
-boot, and `fetch()` is blocked under `file://`, so a `file://` load shows
-the `.hr-boot-error` screen (which is itself a valid way to smoke-test the
-error path). For normal-boot testing, run a throwaway static server in the
-repo root and point Edge at it:
-
-```powershell
-# serve the repo root (any static server works)
-Start-Process python -ArgumentList '-m','http.server','8848' -WorkingDirectory 'W:\tools\hotrack'
-& msedge --headless=new --remote-debugging-port=9229 `
-  --user-data-dir=$env:TEMP\hotrack-edge-cdp `
-  http://localhost:8848/index.html
-. $env:TEMP\hotrack-smoke\cdp.ps1
-$sock = Connect-Cdp 9229 'hotrack'    # filters tabs by URL substring
-Invoke-CdpEval $sock "JSON.stringify({...})"
-Save-CdpScreenshot $sock "$env:TEMP\hotrack-smoke\shot.png"
-```
-
-The boot is now async (catalog fetch precedes mount), so wait/poll for
-`window.Hotrack.ui` before evaluating. User explicitly asked for headless
-Edge (not Chrome). Filter by URL substring because Edge spawns a
-`edge://sync-confirmation-dialog` tab on first launch.
+The boot is async (the CSV fetches come before mount), so wait for
+`!!(window.Hotrack && Hotrack.ui && Hotrack.ui.getState)` before
+evaluating. Keep the `!!`: Playwright calls an expression that evaluates
+to a function, so waiting on `Hotrack.ui.setLayer` alone calls it and
+never resolves. A palette pick is a pointerdown and pointerup on the
+flyout (pin it with `hr-palette-pinned` first), and Escape doesn't clear
+a selection: click empty floor.
 
 ## Working style with this user
 
@@ -551,8 +569,6 @@ Edge (not Chrome). Filter by URL substring because Edge spawns a
 
 ## Outstanding big-ticket work (also in TODO.md)
 
-- **D1** - Documentation site at `docs/` in ENE's shape (`index.html`,
-  `student.html`, `faculty.html`, `maintainer.html`, `docs.css`).
 - **MCP1** - Faculty assignment-authoring MCP server at
   `mcp/hotrack-assign/`. Thin Node wrapper around the already-DOM-free
   `engine.js` / `room.js` / `encoding.js` (add a CommonJS shim). Tools:

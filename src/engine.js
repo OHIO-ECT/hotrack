@@ -376,7 +376,7 @@
       }
     }
     // N4: directed uplink tree. Each rack's OUT link must carry its
-    // subtree's aggregated north-south traffic within the rack's own
+    // subtree's traffic (N12: between racks and internet) within the rack's own
     // switch (uplink) capacity; the ISP within its max Gbps; racks with
     // demand whose path never reaches an ISP get flagged.
     if ((room.uplinks && room.uplinks.length) || (room.links && room.links.length)) {
@@ -488,24 +488,49 @@
     return { cap: cap, demandRaw: demandRaw };
   }
 
-  // N4: flow each rack's non-intra-rack traffic up the directed link tree
-  // toward the ISP, summing at every hop. A rack's OUT link carries its
-  // whole subtree's demand and is capped by that rack's switch capacity;
-  // the ISP is capped by its own max Gbps. Returns:
-  //   racks[id]    = { cap, demand, flow, outTo, over, reachesIsp }
+  // N12: how the room's traffic splits. A device sends its NIC speed
+  // (bwUpBps) times the average load (netLoadPct); of that, the in rack
+  // share (intraRackPct) stays on the rack's own switch, the between racks
+  // share (betweenRackPct) rides the links to the core rack, and the rest is
+  // internet traffic. A room without netLoadPct (an older state) reads as
+  // before N12: full NIC speed, 50% in rack, nothing between racks, the
+  // rest to the internet.
+  function trafficMix(room) {
+    var legacy = !room || room.netLoadPct == null;
+    var c01 = function (v) { v = +v; return v > 0 ? (v < 1 ? v : 1) : 0; };
+    var load = legacy ? 1 : c01(room.netLoadPct);
+    var inr = (room && room.intraRackPct != null) ? c01(room.intraRackPct) : 0.5;
+    var btw = (!legacy && room.betweenRackPct != null) ? Math.min(c01(room.betweenRackPct), 1 - inr) : 0;
+    return { load: load, inRack: inr, between: btw, internet: Math.max(0, 1 - inr - btw) };
+  }
+
+  // N4/N12: flow each rack's traffic up the directed link tree, summing at
+  // every hop. The rack whose OUT goes to the ISP (or the top of a chain
+  // with no ISP) is the core: between-rack traffic travels up to it and
+  // stops there, internet traffic goes on to the ISP. So a link into a rack
+  // carries its subtree's between-rack plus internet traffic, and a link
+  // into the ISP the internet traffic only. A rack's OUT link is capped by
+  // that rack's switch capacity; the ISP by its own Network Gbps. A remote
+  // site's measured traffic is all internet traffic. Returns:
+  //   racks[id]    = { cap, line, demand, between, internet, inbound, flow,
+  //                    outTo, over, reachesIsp }
+  //                  line: its gear's NIC speed in all; demand: what leaves
+  //                  the rack (between + internet); inbound: what its IN
+  //                  port takes; flow: what its OUT link carries
   //   sites[id]    = the same for each remote site (N9): cap is its link's
   //                  speed, demand its own traffic
   //   uplinks[]    = { id, load, cap, over, feeders }   (ISPs only)
   //   links[]      = { from, to, load, cap, over }
   //   connectedRackIds = set of racks whose path reaches an ISP
+  //   mix          = trafficMix(room)
   function connInfo(room, catalog) {
     var cat = catalog || room;
     var racks = (room && room.racks) || [];
     var uplinks = (room && room.uplinks) || [];
     var links = (room && room.links) || [];
-    var intra = (room && room.intraRackPct != null) ? room.intraRackPct : 0.5;
+    var mix = trafficMix(room);
     var out = { racks: Object.create(null), sites: Object.create(null), uplinks: [], links: [],
-                connectedRackIds: Object.create(null) };
+                connectedRackIds: Object.create(null), mix: mix };
 
     var rackById = Object.create(null);
     for (var i = 0; i < racks.length; i++) rackById[racks[i].id] = racks[i];
@@ -527,35 +552,40 @@
       }
     }
 
-    // Per-rack capacity + own demand.
+    // Per-rack capacity + own traffic.
     for (var r = 0; r < racks.length; r++) {
-      var bw = rackNetBw(racks[r], cat);
+      var bw = rackNetBw(racks[r], cat), avg = bw.demandRaw * mix.load;
       out.racks[racks[r].id] = {
-        cap: bw.cap,
-        demand: bw.demandRaw * (1 - intra),
+        cap: bw.cap, line: bw.demandRaw,
+        between: avg * mix.between, internet: avg * mix.internet,
+        demand: avg * (mix.between + mix.internet), inbound: 0,
         flow: 0, outTo: outTo[racks[r].id] || null, over: false, reachesIsp: false
       };
     }
     for (var s = 0; s < sites.length; s++) {
+      var sd = sites[s].demandBps || 0;
       out.sites[sites[s].id] = {
-        cap: sites[s].maxBps || 0,
-        demand: sites[s].demandBps || 0,
+        cap: sites[s].maxBps || 0, line: sd,
+        between: 0, internet: sd, demand: sd, inbound: 0,
         flow: 0, outTo: outTo[sites[s].id] || null, over: false, reachesIsp: false
       };
     }
 
-    // Subtree flow (memoized; the graph is acyclic by construction).
-    var memo = Object.create(null);
-    function flow(id) {
+    // Subtree sums (memoized; the graph is acyclic by construction): every
+    // byte leaving the subtree (flowAll), and its internet traffic (flowNet).
+    var memoAll = Object.create(null), memoNet = Object.create(null);
+    function subtree(id, key, memo) {
       if (memo[id] != null) return memo[id];
       memo[id] = 0;                                  // guard against any stray cycle
       var rec = out.racks[id] || out.sites[id];
-      var sum = rec ? rec.demand : 0;
+      var sum = rec ? rec[key] : 0;
       var kids = children[id] || [];
-      for (var c = 0; c < kids.length; c++) sum += flow(kids[c]);
+      for (var c = 0; c < kids.length; c++) sum += subtree(kids[c], key, memo);
       memo[id] = sum;
       return sum;
     }
+    function flowAll(id) { return subtree(id, 'demand', memoAll); }
+    function flowNet(id) { return subtree(id, 'internet', memoNet); }
 
     // reachesIsp: follow OUT links; true if the chain ends at an uplink.
     function reachesIsp(id) {
@@ -569,7 +599,9 @@
 
     for (var k = 0; k < racks.length; k++) {
       var id = racks[k].id, rec = out.racks[id];
-      rec.flow = flow(id);
+      rec.flow = (rec.outTo != null && upById[rec.outTo]) ? flowNet(id) : flowAll(id);
+      var feeds = children[id] || [];
+      for (var fi = 0; fi < feeds.length; fi++) rec.inbound += flowAll(feeds[fi]);
       rec.reachesIsp = reachesIsp(id);
       if (rec.reachesIsp) out.connectedRackIds[id] = true;
       // Over when this rack has an OUT link it can't carry on its own
@@ -582,7 +614,7 @@
     // N9: each site's own link, capped by its speed.
     for (var sk = 0; sk < sites.length; sk++) {
       var sid = sites[sk].id, srec = out.sites[sid];
-      srec.flow = flow(sid);
+      srec.flow = flowAll(sid);
       srec.reachesIsp = reachesIsp(sid);
       if (srec.outTo != null) {
         srec.over = (srec.flow > srec.cap);
@@ -590,12 +622,12 @@
       }
     }
 
-    // ISP load = sum of flows on links terminating at each uplink.
+    // ISP load = the internet traffic on the links that end at each ISP.
     for (var u = 0; u < uplinks.length; u++) {
       if (uplinks[u].kind === 'site') continue;      // N9: not an ISP
       var up = uplinks[u], load = 0;
       var feeders = children[up.id] || [];
-      for (var ff = 0; ff < feeders.length; ff++) load += flow(feeders[ff]);
+      for (var ff = 0; ff < feeders.length; ff++) load += flowNet(feeders[ff]);
       out.uplinks.push({
         id: up.id, load: load, cap: up.maxBps || 0,
         over: (up.maxBps > 0 && load > up.maxBps),
@@ -2128,6 +2160,7 @@
     hotAisleInfo: hotAisleInfoAny,     // CFG3: on an inch room, coarse cells (`cell` inches each)
     coarseRoom: coarseRoom,            // CFG3: the room on the heat field's 1 ft cells
     connInfo: connInfo,
+    trafficMix: trafficMix,               // N12
     rackNetBw: rackNetBw,
     getCoolSourceCells: getCoolSourceCells,
     coolSourceBtu: coolSourceBtu,

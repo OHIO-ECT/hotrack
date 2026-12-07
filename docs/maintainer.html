@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ECT Hotrack - Maintainer Guide</title>
+<title>ECT Hotrack: Maintainer Guide</title>
 <link rel="stylesheet" href="docs.css">
 <link rel="icon" href="../images/ducky-small-canvas-clear-rack.png">
 </head>
@@ -11,7 +11,7 @@
 <header class="page-header">
   <a class="back-link" href="index.html">&larr; Documentation index</a>
   <h1>Maintainer Guide</h1>
-  <p class="subtitle">Architecture, module boundaries, share-code schema, heat-diffusion algorithm, theme architecture, reload rules, drag/drop model, and verification harness.</p>
+  <p class="subtitle">Architecture and module boundaries, the state model and share-code schema, the engine and heat-diffusion algorithm, the Airflow layer, the UI's panes and layers, the 3D view, theme, reload rules, verification and deploy.</p>
 </header>
 
 <nav class="toc" aria-label="Contents">
@@ -22,24 +22,44 @@
       <li><a href="#file-tree">File tree</a></li>
       <li><a href="#load-order">Module load order</a></li>
       <li><a href="#namespace-and-iife">Namespace and IIFE convention</a></li>
-      <li><a href="#data-module">data - catalog</a></li>
-      <li class="toc-sub"><a href="#csv-catalog">CSV at boot</a></li>
-      <li><a href="#engine-module">engine - summarize / validate / heat</a></li>
-      <li><a href="#room-module">room - state model</a></li>
-      <li><a href="#encoding-module">encoding - share code</a></li>
-      <li><a href="#scenarios-module">scenarios - built-in library</a></li>
-      <li><a href="#ui-module">ui - three-pane DOM, drag, zoom, resize</a></li>
-      <li><a href="#menu-module">menu - hamburger, theme, modals</a></li>
-      <li><a href="#app-module">app - boot wiring</a></li>
+      <li><a href="#app-module">app: boot</a></li>
+      <li><a href="#data-module">data: the catalog</a></li>
+      <li class="toc-sub"><a href="#csv-catalog">files/catalog.csv</a></li>
+      <li class="toc-sub"><a href="#device-faces">Device faces</a></li>
+      <li><a href="#room-module">room: state model and mutators</a></li>
+      <li class="toc-sub"><a href="#room-state">The state object</a></li>
+      <li class="toc-sub"><a href="#room-racks">Racks, slots and side rails</a></li>
+      <li class="toc-sub"><a href="#room-floor-objects">Cooling, uplinks, raceways and links</a></li>
+      <li class="toc-sub"><a href="#room-walls">Walls, doors and blocked floor</a></li>
+      <li><a href="#floor-grid">Floor grid: 1 inch tiles</a></li>
+      <li><a href="#encoding-module">encoding: the share code</a></li>
       <li><a href="#share-code-schema">Share-code schema (v1)</a></li>
-      <li><a href="#floor-grid">Floor grid: 2 ft or 1 ft</a></li>
+      <li><a href="#scenarios-module">scenarios: the CSV library</a></li>
+      <li><a href="#engine-module">engine: summaries, findings and heat</a></li>
+      <li class="toc-sub"><a href="#engine-summaries">Summaries and money</a></li>
+      <li class="toc-sub"><a href="#engine-findings">Findings and acceptance</a></li>
+      <li class="toc-sub"><a href="#engine-connections">Connections</a></li>
+      <li class="toc-sub"><a href="#engine-cooling">Cooling capacity and bypass air</a></li>
       <li><a href="#heat-algorithm">Heat-diffusion algorithm</a></li>
-      <li><a href="#airflow-module">airflow - the Airflow layer</a></li>
+      <li><a href="#airflow-module">airflow: the Airflow layer</a></li>
+      <li class="toc-sub"><a href="#airflow-model">The model</a></li>
+      <li class="toc-sub"><a href="#airflow-particles">The particles</a></li>
+      <li class="toc-sub"><a href="#airflow-drawing">Drawing</a></li>
+      <li><a href="#ui-module">ui: panes, layers and editing</a></li>
+      <li class="toc-sub"><a href="#ui-panes">Pane layout</a></li>
+      <li class="toc-sub"><a href="#ui-layers">Layers and floor tools</a></li>
+      <li class="toc-sub"><a href="#ui-detail">The Detail pane and the bottom pane</a></li>
+      <li class="toc-sub"><a href="#ui-palette">The palette</a></li>
+      <li class="toc-sub"><a href="#ui-selection">Selection, keyboard and clipboard</a></li>
+      <li class="toc-sub"><a href="#ui-recompute">Recompute, undo and view-only</a></li>
+      <li class="toc-sub"><a href="#ui-raceways-inrow">Raceways and in-row coolers in 2D</a></li>
+      <li><a href="#drag-drop">Drag and drop model</a></li>
+      <li><a href="#pane-resize">Pane resize, pan and zoom</a></li>
+      <li><a href="#threed-module">threed: the 3D view</a></li>
+      <li><a href="#menu-module">menu: header, menu and modals</a></li>
       <li><a href="#theme-architecture">Theme architecture</a></li>
-      <li><a href="#firefox-reset">Reload rules</a></li>
-      <li><a href="#drag-drop">Drag/drop model</a></li>
-      <li><a href="#pane-resize">Pane resize and zoom</a></li>
-      <li><a href="#verification">Verification harness</a></li>
+      <li><a href="#firefox-reset">Reload rules and stored preferences</a></li>
+      <li><a href="#verification">Verifying a change</a></li>
       <li><a href="#deploy">Deploy</a></li>
     </ul>
   </details>
@@ -49,375 +69,563 @@
 
 <h2 id="deployment-constraints">Deployment constraints (load-bearing)</h2>
 <ul>
-  <li><strong>Must run from <code>file://</code>.</strong> Faculty and students double-click <code>index.html</code> from a USB stick, a network share, or a local clone. This forbids:
-    <ul>
-      <li><code>&lt;script type="module"&gt;</code> and any ES-module syntax (CORS blocks them under <code>file://</code>). Use IIFEs attaching to <code>window.Hotrack</code> - same convention as <a href="../../hostbound/">hostbound</a> and <a href="../../subatlas/">subatlas</a>.</li>
-      <li>Any build step. The source files <em>are</em> the deployed app.</li>
-      <li>HTTP fetches between scripts. Everything ships in the directory.</li>
-    </ul>
-  </li>
-  <li><strong>No image data in HTML or JS.</strong> Asset files live in <code>images/</code>. The door symbol is procedural SVG generated in JS (allowed because it scales with cell size and isn't an asset).</li>
-  <li><strong>Single static directory</strong>; the deploy is "copy the folder".</li>
+  <li><strong>Served over HTTP.</strong> The one deployment is <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a>. Boot fetches <code>files/catalog.csv</code> and <code>files/scenarios.csv</code>, so opening <code>index.html</code> from <code>file://</code> shows the boot error screen (<code>.hr-boot-error</code>) instead of the app. A local copy runs under any static server.</li>
+  <li><strong>IIFEs on <code>window.Hotrack</code>, no build step.</strong> Classic <code>&lt;script&gt;</code> tags, each file an IIFE that attaches one module to <code>window.Hotrack</code>, the same convention as hostbound and subatlas. Nothing forces this over HTTP; it keeps the source files as the deployed app. Don't bring in ES modules or a bundler without a reason.</li>
+  <li><strong>No image data in HTML or JS.</strong> Image files live in <code>images/</code>. SVG drawn by code (the door symbol, the procedural device faces) is allowed, since it scales with the cell size and isn't an asset.</li>
+  <li><strong>Device faces are hybrid.</strong> Catalog ids listed in <code>src/faces.js</code> show real panel art from <code>images/faces/</code>; every other device keeps its procedural face. See <a href="#device-faces">Device faces</a>.</li>
+  <li><strong>One static directory.</strong> Deploying is copying the folder. <code>index.html</code> also links <code>../iz.css</code>, the shared Izzy stylesheet one folder up, before <code>styles.css</code>.</li>
 </ul>
 
 <h2 id="file-tree">File tree</h2>
-<pre><code>w:\tools\hotrack\
-  index.html
-  styles.css
-  lz-string.min.js          (vendored from w:\ene)
-  src\
-    data.js                 Hotrack.data (catalog + CSV loader)
-    faces.js                Hotrack.faces (FRONT_ART: ids that ship real art)
-    engine.js               Hotrack.engine
-    room.js                 Hotrack.room
-    encoding.js             Hotrack.encoding
-    scenarios.js            Hotrack.scenarios
-    airflow.js              Hotrack.airflow (the Airflow layer, E24)
-    ui.js                   Hotrack.ui
-    threed.js               Hotrack.threed (the 3D view)
-    iz-about.js             IzAbout (the standard ECT About box; a copy of
-                            the canonical file in Nightshift, never edited here)
-    menu.js                 Hotrack.menu
-    app.js                  boot (also kicks off CSV fetch)
-  files\
-    catalog.csv             canonical equipment catalog (HTTP-loaded)
-  images\
+<pre><code>hotrack/
+  index.html                the page: header controls, #hr-app, #hr-modal, the script tags
+  styles.css                every Hotrack style (loads after ../iz.css)
+  iz.css                    a copy of the shared Izzy stylesheet (the live one is ../iz.css)
+  lz-string.min.js          LZString, vendored
+  gen-schn.html             maintainer scratch page: prints the SCHN 011 scenarios.csv rows
+  git-go.bat
+  src/
+    data.js                 Hotrack.data: catalog, CSV loader, sizes, PDU and lease math
+    faces.js                Hotrack.faces: FRONT_ART and REAR_ART, the ids that ship panel art
+    engine.js               Hotrack.engine: summaries, findings, cooling, connections, heat field
+    room.js                 Hotrack.room: the state shape and every mutator
+    encoding.js             Hotrack.encoding: the share code
+    scenarios.js            Hotrack.scenarios: the scenarios.csv library
+    airflow.js              Hotrack.airflow: the Airflow layer's model and particles
+    ui.js                   Hotrack.ui: panes, layers, editing, the 2D drawing
+    threed.js               Hotrack.threed: the 3D view
+    iz-about.js             IzAbout: the standard ECT About box (a copy of the
+                            canonical file in Nightshift; never edit it here)
+    menu.js                 Hotrack.menu: header controls, the menu, modals, theme
+    app.js                  boot
+  files/
+    catalog.csv             the equipment catalog (required at boot)
+    scenarios.csv           the scenario library (optional)
+  images/
     ducky-small-canvas-clear-rack.png
-  docs\
+    faces/                  &lt;id&gt;-front.png and &lt;id&gt;-rear.png panel art, ATTRIBUTION.md
+  docs/
     index.html  student.html  faculty.html  maintainer.html  docs.css
+  reference/
+    device-faces.md         build-to reference for the procedural device faces
+    stencils/               vendor Visio stencils, the source of images/faces/
+  tools/extract-faces/      maintainer tool that builds images/faces/ (not shipped)
   README.md  TODO.md  CLAUDE.md  LICENSE
 </code></pre>
 
 <h2 id="load-order">Module load order</h2>
-<p>Classic <code>&lt;script&gt;</code> tags at end of <code>&lt;body&gt;</code>, in this order:</p>
+<p>Classic <code>&lt;script&gt;</code> tags at the end of <code>&lt;body&gt;</code>, in this order:</p>
 <pre><code>lz-string.min.js
-src/data.js     → Hotrack.data (catalog + loadCsvCatalog)
-src/faces.js    → Hotrack.faces
-src/engine.js   → Hotrack.engine
-src/room.js     → Hotrack.room
-src/encoding.js → Hotrack.encoding
-src/scenarios.js→ Hotrack.scenarios
-src/airflow.js  → Hotrack.airflow (model and particles for the Airflow layer)
-src/ui.js       → Hotrack.ui (subscribes to data.onCatalogLoad)
-src/threed.js   → Hotrack.threed (the 3D view, opened from the room toolbar)
-src/iz-about.js → IzAbout (the standard About box, opened from More ▸ About)
-src/menu.js     → Hotrack.menu
-src/app.js      boots; calls menu.init, mounts ui, fires data.loadCsvCatalog()
+src/data.js      → Hotrack.data
+src/faces.js     → Hotrack.faces
+src/engine.js    → Hotrack.engine
+src/room.js      → Hotrack.room
+src/encoding.js  → Hotrack.encoding (captures room.DEFAULTS at load)
+src/scenarios.js → Hotrack.scenarios
+src/airflow.js   → Hotrack.airflow
+src/ui.js        → Hotrack.ui
+src/threed.js    → Hotrack.threed
+src/iz-about.js  → IzAbout (More ▸ About)
+src/menu.js      → Hotrack.menu
+src/app.js       boots: menu.init, fetch both CSVs, then mount the UI
 </code></pre>
-<p>Dependency direction is strict: <em>data → engine → room → encoding/scenarios → airflow → ui/threed/menu → app</em>. Never let a lower module reach up. Encoding may reference <code>Hotrack.room.DEFAULTS</code> at module-load time; everything else is referenced lazily inside functions, so order changes within the same tier are usually safe.</p>
+<p>Dependency direction is strict: <em>data → engine → room → encoding/scenarios → airflow → ui/threed/menu → app</em>. A lower module never reaches up. <code>encoding.js</code> reads <code>Hotrack.room</code> and <code>room.DEFAULTS</code> when it loads, so it must follow <code>room.js</code>; every other cross-module reference is made inside a function, so order changes within one tier are usually safe. The engine needs no room module: it takes its sizes from <code>data.GEOM</code>.</p>
 
 <h2 id="namespace-and-iife">Namespace and IIFE convention</h2>
 <pre><code>(function (NS) {
   'use strict';
-  var data = NS.data;             // capture deps at module-load time
-  // … private helpers …
+  var data = NS.data;             // capture lower modules at load time
+  // private helpers
   NS.engine = {
     summarizeRack: summarizeRack,
-    summarizeRoom: summarizeRoom,
-    // …
+    summarizeRoom: summarizeRoom
+    // and the rest of the public surface
   };
 })(window.Hotrack = window.Hotrack || {});
 </code></pre>
-<p>All public surface attaches to <code>window.Hotrack.&lt;module&gt;</code>. There are no globals beyond <code>Hotrack</code> and <code>LZString</code> (vendored).</p>
+<p>Every public function hangs off <code>window.Hotrack.&lt;module&gt;</code>. The only globals are <code>Hotrack</code>, <code>LZString</code> (vendored) and <code>IzAbout</code>. One hidden property rides on the namespace: <code>Hotrack._currentCustomCatalog</code>, which <code>room.placeDevice</code> and <code>room.editDeviceProperties</code> set so <code>slotsFree</code> can size custom devices.</p>
 
-<h2 id="data-module">data - catalog</h2>
-<p><code>Hotrack.data</code> exports:</p>
-<ul>
-  <li><code>CATEGORIES</code> - the canonical strings (<code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>cablemgmt</code>, <code>cooling</code>, <code>isp</code>, <code>other</code>); rack frames use <code>rack</code>.</li>
-  <li><code>BUILTIN_CATALOG</code> - default-tier array. Embedded in <code>src/data.js</code> as the offline fallback; replaced in place by the CSV loader at boot. Each entry shape: <code>{ id, name, category, u, cost, watts, btu?, bwUpBps, bwDownBps, abilities[], layers?, vmCapacity?, gpuCount?, storageTB?, plugStyle?, runtimeMinAtLoad?, vendor?, model?, cfm?, supplyTempF?, role? }</code> (<code>cfm</code>/<code>supplyTempF</code>/<code>role</code> apply to cooling entries only, and only cooling rows fill the <code>cfm</code> column; <code>role</code> is <code>supply</code> or <code>return</code>).</li>
-  <li><code>EXTENDED_CATALOG</code> - extended-tier array. Starts empty; populated by the CSV loader at boot. Empty on <code>file://</code> where the fetch is blocked.</li>
-  <li><code>isBuiltin(id)</code> - boolean lookup against <code>BUILTIN_CATALOG</code>. Used by <code>room.placeDevice</code> to decide whether to auto-copy an entry into <code>state.customCatalog</code>.</li>
-  <li><code>loadCsvCatalog()</code> - async; fetches <code>files/catalog.csv</code>, parses with the in-house <code>parseCsv</code>, splits rows by the <code>tier</code> column, and replaces both arrays in place (so existing references stay valid). Returns a Promise resolving to <code>{defaults, extended}</code> counts, or <code>null</code> on failure. Called once from <code>app.js</code> after mount; safe to call again.</li>
-  <li><code>onCatalogLoad(fn)</code> - subscribe to be notified when the CSV finishes loading. <code>ui.mount</code> wires a callback that re-renders the palette so vendor entries appear when they arrive.</li>
-  <li><code>mergeCatalog(builtin, custom, opts?)</code> - returns a de-duplicated list. <code>opts.includeExtended</code> (default false) folds in <code>EXTENDED_CATALOG</code>. Custom always wins on id collision; extended sits between custom and built-in.</li>
-  <li><code>getEntry(id, customCatalog?)</code> - id lookup. Order: custom → built-in → extended. The fallthrough to extended is unconditional (independent of the palette badge) so a shared code that references a Dell R650 always resolves on HTTP; on <code>file://</code> with no CSV, it resolves from the auto-copied <code>customCatalog</code> entry in the payload.</li>
-  <li><code>btuOf(entry)</code> - returns <code>entry.btu</code> if set, else <code>watts * 3.412</code>.</li>
-</ul>
-
-<h3 id="csv-catalog">CSV at boot - <code>files/catalog.csv</code></h3>
-<p>The catalog has one canonical source - <code>files/catalog.csv</code> - and one embedded fallback (the default tier in <code>src/data.js</code>). At boot, <code>app.js</code> calls <code>Hotrack.data.loadCsvCatalog()</code> which does:</p>
-<pre><code>fetch('files/catalog.csv', { cache: 'no-cache' })
-  .then(r =&gt; r.text())
-  .then(parseCsv)               // → array of row objects
-  .then(rows =&gt; rows.map(rowToEntry).filter(byTier))
-  .then(replace BUILTIN_CATALOG and EXTENDED_CATALOG in place)
-  .then(fireLoad)               // → ui re-renders palette
-  .catch(warn + keep embedded)  // file://, offline, missing</code></pre>
-<p>CSV columns: <code>tier, id, name, category, u, cost_usd, watts, bw_up_bps, bw_down_bps, abilities, vm_capacity, gpu_count, storage_tb, plug_style, runtime_min_at_load, vendor, model</code>. The <code>abilities</code> column uses <code>|</code> as the in-cell separator (no CSV quoting needed). Two tiers: <code>default</code> (~19 generic teaching entries) and <code>extended</code> (29 vendor-specific entries - Dell, HPE, Cisco, Arista, Juniper, NetApp, Pure Storage, NVIDIA, APC, Eaton, Raritan, Supermicro, Lenovo, QNAP).</p>
-<p>The CSV parser is intentionally minimal: no quoted-comma handling, no escaping. That works because our data values never contain commas. If you need a value with a comma (an unusual product name, say), either move the comma to a different position or rework the parser to handle quotes.</p>
-<p><strong>The vendor catalog requires HTTP.</strong> Under <code>file://</code> the fetch fails with CORS, the catch handler logs a console warning, and the embedded default-tier fallback stays in effect. <code>EXTENDED_CATALOG</code> stays empty. That is the intended graceful degradation. The primary deployment is <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a> where the fetch works; <code>file://</code> from a USB stick is supported but limited.</p>
-<p>Editing the catalog: open <code>files/catalog.csv</code> in Excel / Google Sheets / any text editor, change or add rows, save. No regen step is needed - the runtime reads the CSV directly. The embedded default-tier in <code>src/data.js</code> should mirror the <code>default</code> rows in the CSV; if you add or change a default-tier item, update both. Vendor-tier (extended) rows live ONLY in the CSV and do not need a JS counterpart.</p>
-<p>The palette's <strong>Extended</strong> badge (top of the equipment list) gates whether the vendor tier appears in the palette. White background = default-tier-only; green = vendor tier folded in, the default (UI30). Persisted in <code>localStorage</code> as <code>hotrack.catalogExt</code>: only <code>'0'</code> (turned off) starts it off, so clearing the key with Clear All Local Data turns it back on. It is sticky across reloads on every browser (UI37).</p>
-
-<h2 id="engine-module">engine - pure summarize / validate / heat</h2>
-<p>All functions are pure (no DOM, no globals beyond <code>Hotrack.data</code>):</p>
-<ul>
-  <li><code>summarizeRack(rack, catalog)</code> → <code>{ uUsed, uMax, watts, maxWatts, btu, bwUpBps, bwDownBps, abilities, vmCapacity, gpuCount, storageTB, cost, deviceCount, overU, overWatts }</code>. <code>catalog</code> is the room state (so the function can reach <code>state.customCatalog</code>).</li>
-  <li><code>summarizeRoom(room, catalog)</code> - aggregates over <code>room.racks</code>, returns whole-room totals plus <code>perRack</code> array. <code>coolingCap</code> is <code>coolingBase</code> (<code>room.coolingBtu</code>) plus <code>coolingAdded</code>, the supply diffusers' nameplate BTU/hr scaled by the share of their air the returns take back (<code>coolingCapacity(room)</code>, the same balance <code>COOL_RECIRC</code> warns on); <code>ROOM_OVER_COOLING</code>, <code>ROOM_HOTSPOT</code> and <code>estimateRoomTemp</code> all read that one number. <code>ispCapBps</code> totals the capacity of the ISP uplinks at least one rack links into, which is what <code>minUplinkGbps</code> grades. <code>racewayCost</code> and <code>racewayFeet</code> (N10, <code>racewaysCost(room)</code>) total the overhead raceways, and <code>cost</code> includes them.</li>
-  <li><code>rackRecords(rack)</code> (R6) - a rack's device records, the U slots then the side rails; <code>summarizeRack</code>, <code>rackNetBw</code> and <code>powerResilience</code> read it, so rail gear counts. The slot overlap check stays on the U slots.</li>
-  <li><code>rackPduCap(rack, catalog)</code> (R7) → <code>{ watts, count, list, unrated }</code>: the sum of the rack's PDUs' <code>data.pduRating(e).watts</code>, rails included. <code>pduRating</code> reads amps and volts from the name (<code>30A 208V</code>) or else the plug (NEMA 5/L5 120 V, 6/L6 208 V, 14 240 V, L15/L21 208 V three-phase, L22 400 V three-phase, IEC 60309 230 V; three-phase multiplies by the square root of 3) and gives <code>watts</code> as 80% of the VA. <code>summarizeRack</code> caps a rack with <code>capFromPdus</code> at that sum when it is above 0, else at <code>maxWatts</code>, and returns <code>pdu</code> and <code>capFromPdus</code> (the cap in force); <code>RACK_OVER_WATTS</code> then says "its PDUs' rating".</li>
-  <li><code>bypassAir(room, catalog)</code> (E23) → <code>{ supplyCfm, rackCfm, bypassCfm, frac, fanW, pools, bySource, flagged }</code>, on the coarse room. A floor or overhead supply on a rack's intake tiles, or a floor supply under a rack, feeds that rack and every rack whose intake lies within one 2 ft run of it (so a cold aisle pools); an in-row cooler feeds the racks within <code>INROW_REACH</code> of its front; a supply on a hot tile feeds none. Supplies that share a rack pool together (union-find), and a pool's bypass is its supply CFM past its racks' draw (<code>btu / (1.08 x 20)</code> each). <code>fanW</code> is each pool's fan watts times its bypass share. A pool at or over <code>BYPASS_WARN</code> (0.3) and 100 CFM raises <code>COOL_BYPASS</code> on its first rack, naming it "Row A" when its racks are labeled with the same one or two letters and a number, or listing them; supplies that feed no rack share one room-level <code>COOL_BYPASS</code>. The base plant has no place, so it is left out. <code>flagged</code> holds the supplies of warned pools, which <code>renderCoolSources</code> and <code>renderRacks</code> tint (<code>.hr-cool-bypass</code>, <code>--byp</code>) on the cooling and Airflow layers.</li>
-  <li><code>validateBuild(room, catalog)</code> → <code>[{ severity, code, location, message }]</code>. Codes include <code>RACK_OVER_U</code>, <code>RACK_OVER_WATTS</code>, <code>SLOT_OVERLAP</code>, <code>MISSING_DEVICE_DEF</code>, <code>ROOM_OVER_POWER</code>, <code>ROOM_OVER_COOLING</code>, <code>ROOM_OVER_BUDGET</code>, <code>ROOM_HOTSPOT</code>, <code>RACK_NO_UPS</code>, <code>RACK_UPS_OVER</code>, <code>ROOM_GEN_UNDERSIZED</code>, <code>ROOM_GEN_TRANSFER</code>, <code>RACK_SWITCH_OVER</code>, <code>LINK_OVER</code>, <code>UPLINK_OVER</code>, <code>RACK_NO_UPLINK</code>, <code>COOL_RECIRC</code>, <code>COOL_BYPASS</code>, <code>BW_NEG</code>. The Issues chips label each code from <code>FINDING_LABELS</code> in ui.js; give a new code a label there.</li>
-  <li><strong>Economic helpers</strong> (all pure, fed by <code>summarizeRoom</code>): <code>powerCost(watts)</code> (E9, progressive electricity), <code>ispCost</code>/<code>ispUsage</code> (E10, usage-based transit), <code>powerResilience(room)</code> (E4/E17/E18, generator/UPS posture - allocates each UPS to its own rack first, then its spare to racks whose PDU feeds it (<code>slot.feedUps</code>), then a room-level <code>dcUps</code>; returns <code>byRack</code> per-rack backing), <code>upsCapacityW(entry)</code> (VA × power factor), <code>tco(room, catalog, years)</code> (E5, capex + multi-year opex + crossover), <code>pue(room, catalog)</code> (E15, total facility power ÷ IT power), <code>estimateRoomTemp(room)</code>.</li>
-  <li><code>evaluateAcceptance(room, catalog)</code> (UI5) → <code>{ rows:[{key,label,ok,detail}], metCount, total, passed }</code> or <code>null</code> when <code>state.scenario.acceptance</code> is absent. Drives the faculty grade-rubric checklist.</li>
-  <li><code>connInfo(room, catalog)</code> (N4) - flows rack traffic up the directed uplink tree; per-rack/uplink load vs. capacity. Remote sites (N9, <code>room.uplinks</code> records with <code>kind: 'site'</code>) feed their <code>demandBps</code> into the rack they link to and come back under <code>sites[id]</code> (<code>cap</code>, <code>demand</code>, <code>flow</code>, <code>over</code>, <code>reachesIsp</code>); their links carry <code>site: true</code>, and <code>uplinks[]</code> lists ISPs only. A site over its <code>maxBps</code> raises <code>LINK_OVER</code>.</li>
-  <li><code>getSourceCells(rack, W, H, catalog, k)</code> → heat sources (one per rack, spread evenly over its exhaust band on the heat field's 1 ft cells, see <a href="#floor-grid">floor grid</a>); <code>getCoolSourceCells(room, W, H, sets)</code> → directional cooling deposits (E16): a <em>supply</em> diffuser cools its cold-aisle tile (bypass-penalized on the hot aisle, credited mostly to the served exhaust), a <em>return</em> drains the hot tile. An in-row cooler (<code>kind:'inrow'</code>, E22) is split into sub-sources: its supply over the intake tiles of the racks whose fronts sit within <code>INROW_REACH</code> (3 runs of 2 ft) of its front, its return over the exhaust tiles of the racks whose backs sit within reach of its back, each rack weighted 1 / (1 + d); with no rack in reach, over its own front and back tiles. <code>coolingCapacity</code> counts its CFM as supply and as return, and the return drift (E21) pulls toward the middle of its back half. <code>buildAisleSets</code>/<code>zoneFor</code> classify each tile hot/cold/neutral; <code>returnDrainBtu(entry)</code> is a return's nameplate removal.</li>
-  <li><code>computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, peak, W, H, cell }</code>. It runs on the room's <code>coarseRoom</code> (see <a href="#floor-grid">floor grid</a>): one value per 1 ft cell, so <code>W</code> and <code>H</code> are the field's own, in feet, and <code>cell</code> is 12, the inches each value covers. A value reads as heat per 2 ft square; <code>peak</code> is the hottest 2 ft square, which <code>ROOM_HOTSPOT</code> tests. <code>hotAisleInfo</code> works the same way and also returns <code>cell</code>, <code>W</code> and <code>H</code>. Reflecting (insulating) wall boundary + per-wall heat trap; a blocked tile (F26) counts as wall and holds no heat. Interior walls (W1) and the wall types (W2) set how each side of each tile meets its neighbour through <code>wallCoefficients(room, W, H, blk)</code>; the default room gives exactly the field it gave before walls had types. See <a href="#heat-algorithm">algorithm</a>.</li>
-  <li><code>wallCost(room)</code> (W1/W2) - the build price of the walls: every interior wall by its type's <code>costPerFt</code> (each wall record is one inch of wall), plus each outer wall that isn't drywall along its floor tiles. <code>summarizeRoom</code> adds it to <code>cost</code> and reports it as <code>wallCost</code>, apart from <code>equipCost</code> and <code>coolCost</code>. The types live in <code>data.WALL_TYPES</code> (<code>costPerFt</code>, <code>pass</code>, <code>leak</code>, <code>trap</code>) and <code>data.WALL_TYPE_IDS</code>.</li>
-  <li><code>heatColor(t)</code> / <code>heatColorRGB(t)</code> - 9-stop HSL interpolation for the heat overlay (deep blue → cyan → green → yellow → orange → red).</li>
-</ul>
-
-<h2 id="room-module">room - state model and mutators</h2>
-<p><code>Hotrack.room</code> owns the canonical state shape and the mutation API:</p>
-<ul>
-  <li><code>DEFAULTS</code> - <code>{ widthTiles: 216, heightTiles: 192, coolingBtu: 6000, powerWatts: 3000, rackUnits: 48, maxWatts: 10000 }</code>: an 18 ft by 16 ft room in inches, the old 9 × 8 tiles of 2 ft (the starter room was shrunk from 30 × 14 / 60000 / 30000). Also <code>COOL_DEFAULTS</code> / <code>RETURN_DEFAULTS</code> (cool-source seeds) and <code>DC_UPS_DEFAULTS</code> (room-level UPS seed).</li>
-  <li><code>createRoom(opts?)</code>, <code>createRack(opts?)</code> - factories.</li>
-  <li><code>addRack(room, [x,y], orientation)</code>, <code>removeRack(room, rackId)</code>, <code>moveRack(room, rackId, [x,y])</code>, <code>rotateRack(room, rackId)</code>, <code>editRack(room, rackId, patch)</code>.</li>
-  <li><code>placeDevice(room, rackId, uStart, entry, opts?)</code> - <code>opts.locked</code> defaults to false.</li>
-  <li><code>moveDevice(room, fromRackId, fromU, toRackId, toU)</code> - refuses locked slots (<code>{ok:false, reason:'locked'}</code>).</li>
-  <li><code>removeDevice(room, rackId, uStart)</code> - refuses locked slots.</li>
-  <li><code>setDeviceLocked(room, rackId, uStart, on?)</code> - toggles when <code>on</code> is null.</li>
-  <li><code>addCustomCatalog(room, entry)</code> / <code>removeCustomCatalog(room, id)</code>.</li>
-  <li>In-row coolers (E22): a cool source with <code>kind:'inrow'</code>, role always supply, and an <code>orientation</code> that names its hot side as a rack's does. Its size is its catalog row's (<code>inrowSize(c)</code>: <code>widthIn</code> by <code>depthIn</code>, 12 by 36 in by default); <code>inrowRectAt(gridCell, orientation, size)</code> and <code>inrowBodyRect(c)</code> give its floor, <code>coolRect(c)</code> any cool source's; <code>inrowAt</code> and <code>inrowFits(room, gridCell, orientation, exceptId, size)</code>. <code>cellOccupied</code> counts racks and in-row coolers alike, so neither lands on the other (single and group moves too), no wall runs through one and its tiles can't be blocked. <code>addCoolSource(room, 'inrow', cell, { orientation, cfm, ... })</code>, <code>moveCoolSource</code>, <code>rotateCoolSource(room, csId)</code> (the next facing that fits); <code>editCoolSource</code> never changes its kind. In the catalog an in-row cooler is a <code>cooling</code> row tagged for the <code>rack</code> layer.</li>
-  <li><code>editRoom(room, patch)</code> - drops any rack, cooling unit or ISP box that a shrink leaves even partly outside the new bounds, and interior walls on or past the new outer walls; it clamps the extra doors and drops any that land on another door.</li>
-  <li>Interior walls (W1): <code>room.walls</code> is <code>[{ o, x, y, type, door? }]</code>. <code>o:'h'</code> is the edge between tile (x, y-1) and (x, y); <code>o:'v'</code> the edge between (x-1, y) and (x, y). <code>edgeValid</code>, <code>edgeTiles</code>, <code>edgeBetween</code>, <code>findWall</code>, <code>wallBetween</code>; <code>setWallRun(room, o, x, y, len, on, type?)</code> builds or takes down a straight run of inch edges all or nothing (Draw Walls), and <code>wallRuns(room)</code> lists the walls as runs <code>{ o, x, y, len, type }</code> with door edges left out (the 2D and 3D views draw these); <code>setWall(room, o, x, y, on, type?)</code> refuses an edge a rack straddles (<code>'occupied'</code>) and one on the outline (<code>'out-of-bounds'</code>), and building over a wall changes its type; <code>clearWalls</code>, <code>interiorWallFeet</code>. <code>footprintFits</code> and <code>checkMoveRacks</code> refuse a rack across a wall with <code>'wall'</code>.</li>
-  <li>Wall types (W2): <code>perimeterType(room, side)</code> and <code>setPerimeterType(room, side, type)</code>; <code>room.wallTypes</code> is <code>null</code> while all four are drywall.</li>
-  <li>Doors (W3): <code>room.door</code> stays the first outer door (<code>null</code> = south, centered) and <code>room.extraDoors</code> holds the rest. <code>perimeterDoors</code> lists them all, first door at index 0; <code>addPerimeterDoor</code>, <code>movePerimeterDoor(room, idx, wall, pos)</code>, <code>removePerimeterDoor(room, idx)</code> (removing the first promotes the next; the last can't go, <code>'last-door'</code>), <code>perimeterDoorAt</code>. Two doors can't share a spot (<code>'duplicate'</code>). <code>setWallDoor(room, o, x, y, on, type?)</code> puts a door in an interior wall, building one if the edge has none. <code>doorTiles</code> / <code>isDoorTile</code>: <code>setBlocked</code> refuses every tile a door opens onto.</li>
-  <li>Hinges (W4): a door hangs from its west jamb (north and south walls) or its north jamb (east and west walls) and swings into the room; <code>flip: true</code> on an outer door, or <code>doorFlip: true</code> on a wall holding a door, moves the hinge to the other jamb. <code>flipPerimeterDoor(room, idx)</code> and <code>flipWallDoor(room, o, x, y)</code> (<code>'no-door'</code> when the edge has none) toggle it. <code>setDoor(room, wall, pos, flip?)</code> keeps the hinge when <code>flip</code> is left out, and a flipped first door at the default spot stays a record instead of collapsing to <code>null</code>; moving or promoting a door keeps its hinge, and taking an interior door out drops its flag.</li>
-  <li><code>slotsFree(rack, uStart, uHeight, exceptInstanceId?)</code> - collision check.</li>
-  <li><code>findRack(room, rackId)</code>, <code>findSlot(rack, deviceId)</code>, <code>labelFor(room, rack)</code>.</li>
-  <li><code>nextId(prefix)</code>, <code>resetIds()</code> - module-local id factory (<code>r1</code>, <code>r2</code>, <code>d1</code>, <code>d2</code>, …). IDs are not stable across imports; the share code re-uses them but they aren't an external handle.</li>
-</ul>
-<p>Slots are stored sparsely - only the record at <code>uStart</code> holds the device. <code>slotsFree</code> walks slots and, for each non-null, expands the device to its full U footprint.</p>
-<p><strong>Side rails (R6).</strong> <code>rack.rails</code> is <code>[left, right]</code>, each null or a slot record, left and right as seen from the front. Every device operation addresses a rail by a negative U, <code>RAIL_L</code> (-1) or <code>RAIL_R</code> (-2), and reads and writes through <code>slotAt(rack, u)</code> and <code>setSlotAt</code>, so place, move, lock, lease, feed, edit, remove and <code>findSlot</code> work on rails unchanged. <code>railable(entry)</code> is a 0U <code>pdu</code> or <code>cablemgmt</code>; <code>railFree(rack, u, entry, exceptId)</code> refuses with <code>'not-0u'</code> or <code>'rail-taken'</code>; an edit on a rail keeps U at 0 and refuses another category (<code>'rail'</code>). In the UI, <code>renderRack</code> wraps the strip in <code>.hr-rack-row</code> with a <code>.hr-rail</code> on each side (swapped in the Back view), a rail device is <code>.hr-rail-dev</code> with <code>data-u-start</code> -1 or -2, and <code>railCableOverlay</code> draws the Back view's power cables to a rail PDU. Code that reads <code>rack.slots[u]</code> directly misses the rails: use <code>slotAt</code>. <code>rack.capFromPdus</code> (R7) caps the rack at its PDUs' rating; <code>editRack</code> takes it.</p>
-
-<h2 id="encoding-module">encoding - share code</h2>
-<p>Mirrors the ENE encoder discipline:</p>
-<ul>
-  <li><code>SUPPORTED_VERSION = 1</code>.</li>
-  <li><code>encodePayload({name, lab}, state)</code> - applies <code>stripState</code>, JSON-stringifies, then <code>LZString.compressToEncodedURIComponent</code>.</li>
-  <li><code>cleanupInput(s)</code> - trims whitespace, strips a leading <code>&lt;</code> and trailing <code>&gt;</code>, drops trailing <code>.,;:</code>. Runs before every decode (single chokepoint).</li>
-  <li><code>decode(raw)</code> → <code>{ok, payload}</code> or <code>{ok:false, error, message}</code>. Errors: <code>empty</code>, <code>decompress</code>, <code>json</code>, <code>shape</code>, <code>version</code>.</li>
-  <li><code>decodeUrlOrCode(raw)</code> - accepts a bare code or a full URL (extracts the <code>#fragment</code> if present), then routes through <code>decode</code>.</li>
-  <li><code>rehydrate(payload)</code> - restores factory defaults and re-expands sparse slot arrays.</li>
-  <li><code>applyHashIfPresent()</code> - called from boot after <code>menu.init()</code>. Decodes <code>location.hash</code>; returns the rehydrated state or <code>null</code>.</li>
-  <li><code>setHash(code)</code> / <code>clearHash()</code>, and <code>buildHash()</code> (UI36): the <code>#fragment</code> the build on screen grew from, the page's own at load or whatever <code>setHash</code>/<code>clearHash</code> wrote last. A share code pasted into the address bar of an open tab changes <code>location.hash</code> without loading it, so it is not this one.</li>
-  <li><code>selfCheck(state)</code> - encode → decode → shape compare; warns to console on mismatch. Runs at boot.</li>
-</ul>
-
-<h2 id="scenarios-module">scenarios - CSV-driven library</h2>
-<p>The library is data, not code. <code>Hotrack.scenarios</code> exports <code>LIBRARY</code> (array, filled at boot), <code>getMeta(name)</code>, <code>titleFor(meta)</code>, <code>loadScenario(name)</code>, <code>loadCsvScenarios()</code>, <code>onScenarioLoad(fn)</code>, and <code>parseCsv(text)</code>. Each row of <code>files/scenarios.csv</code> is five columns:</p>
-<pre><code>category,name,description,notes,state_code</code></pre>
-<p>The opaque <code>state_code</code> is a full LZ-compressed share code (same format the Generate URL/Load State modal produces); it carries the room dims, pre-placed racks/devices, custom catalog, and <code>state.scenario = { id, title, brief, goalText, locked, acceptance? }</code>. So <strong>everything the student sees rides in the code</strong> - there is no separate <code>lockedConstraints</code>/<code>startingRoom</code> object anymore. <code>loadScenario(name)</code> is just <code>decode → rehydrate</code>; <code>titleFor</code> peeks at the decoded <code>scenario.title</code>. <code>state.scenario.acceptance</code> (UI5) is an optional grade-rubric block read by <code>engine.evaluateAcceptance</code>; it survives the round-trip because <code>stripState</code> passes <code>state.scenario</code> whole.</p>
-<p>The CSV is required to be authored, not hand-typed: build in the app, <em>Generate URL/Load State</em> (or the Scenario Builder), and paste the resulting code into the <code>state_code</code> column. There is no embedded fallback - if <code>scenarios.csv</code> fails to load, the library is simply empty (scenarios are optional).</p>
-
-<h2 id="ui-module">ui - three-pane DOM, drag, zoom, resize</h2>
-<p>Public surface: <code>mount(rootEl, initialState, deps)</code>, <code>setState(newState)</code>, <code>getState()</code>, <code>onChange(fn)</code>, <code>scheduleRecompute()</code>, <code>toast(msg)</code>.</p>
-<p>Internally, the module owns:</p>
-<ul>
-  <li><strong>DOM skeleton</strong> built by <code>buildSkeleton</code>: the palette, the room view, and <code>#hr-bot</code> (<code>display: contents</code>, UI34) holding the vertical divider, the Detail pane <code>#hr-rack</code> (right of the room: the rack elevation, the edit forms and the layer panels) and the bottom pane <code>#hr-bottom</code> around <code>#hr-details</code>, all placed in <code>#hr-app</code>'s grid.</li>
-  <li><strong>Selection state</strong> - <code>{ kind: 'none'|'rack'|'device', rackId?, uStart? }</code>.</li>
-  <li><strong>Drag state machine</strong> - see <a href="#drag-drop">drag/drop</a>.</li>
-  <li><strong>Zoom state</strong> - <code>ui.zoom</code> (overhead room) and <code>ui.rackZoom</code> (rack elevation), each independently clamped. <code>ui.cellPx</code> is a computed value, never a constant; <code>computeCellPx()</code> recomputes it on resize, zoom, and pane-divider drag.</li>
-  <li><strong>Resize handlers</strong> for the H/V dividers (see <a href="#pane-resize">pane resize</a>).</li>
-  <li><strong>Raceways</strong> (N10) live on the Overhead layer, in <code>room.raceways</code>: <code>{ id, cid, gridCell, o, len, widthIn, costFt }</code>, a run <code>len</code> inches east (<code>'h'</code>) or south (<code>'v'</code>) from its top-left <code>gridCell</code>, <code>widthIn</code> wide (<code>racewayRect</code>). Catalog rows of category <code>raceway</code> price them: <code>cost_usd</code> is dollars a foot, <code>width_in</code> the width, and <code>abilities</code> <code>ladder</code>, <code>basket</code> or <code>fiber</code> sets the look. <code>addRaceway</code>, <code>moveRaceway</code> and <code>editRaceway</code> refuse a run under 6 in (<code>'short'</code>), one outside the room (<code>'out-of-bounds'</code>) and a second run on the same rectangle (<code>'occupied'</code>); racks, walls and blocked floor don't matter, since they hang overhead. <code>renderRaceways</code> draws them in <code>#hr-room-rw</code> under the overhead diffusers (<code>.hr-rw-ladder</code>, <code>-basket</code>, <code>-fiber</code>), shown on the Overhead layer and faded and inert on the Connections layer. With one armed (<code>armedRacewayEntry</code>), a press starts <code>startRacewayDraw</code>, whose drag sets the direction by its longer axis; otherwise a press picks one and <code>startRacewayDrag</code> moves it, and a palette drop places a 4 ft east-west run. Selection is <code>{ kind: 'raceway', rwId }</code> (<code>renderRacewayEditPane</code>). In 3D, <code>buildStatic</code> draws them in the content mesh (never faded) with <code>pushRaceway</code>, rungs at <code>ceilH - 0.16</code> so the cables lie on them, and a room with raceways drops the generic ceiling beams.</li>
-  <li><strong>In-row coolers</strong> (E22) live on the Racks layer: <code>renderRacks</code> draws each as <code>.hr-inrow</code> (one tile by 1.5k, labeled C1, C2 and so on) and <code>renderCoolSources</code> skips them and redraws the racks after a cooling edit. A palette entry for them arms <code>add-rack</code> with <code>ui.placeEntry</code> set (<code>armedInrowEntry</code>); selection is <code>{ kind: 'coolSource', csId }</code>, and R, Delete, drag, copy and paste work as for a rack. In 3D, <code>buildStatic</code> draws each from the real state with <code>inrowBox</code> as a 42U cabinet, blue front and orange back, and walk mode can't pass through it.</li>
-  <li><strong>Render functions</strong>: <code>renderPalette</code>, <code>renderRoom</code>, <code>renderGrid</code>, <code>renderHeat</code>, <code>renderWalls</code>, <code>renderRacks</code>, <code>renderRack</code>, <code>renderDetails</code>, <code>renderTopReadout</code>, <code>renderArmed</code>. <code>scheduleRecompute()</code> debounces engine recompute + redraw at ~80 ms.</li>
-  <li><strong>Layers.</strong> <code>ui.armed</code> doubles as the active layer: <code>null</code> is Racks, <code>'connections'</code>, <code>'add-diffuser'</code> is Overhead, <code>'add-floor'</code> is Raised Floor and <code>'airflow'</code> is Airflow (E24). The header badge's <code>cycleCoolMode</code> steps through them in that order, <code>currentLayer()</code> (exported) names the one showing, and <code>applyState</code> returns to Racks. On the Airflow layer a click on the floor only clears the selection and the right-click menu is off.</li>
-</ul>
-
-<h2 id="menu-module">menu - hamburger, theme, modals</h2>
-<p>Public surface: <code>init()</code>, <code>setTheme(mode)</code>, <code>toggleHiVis()</code>, <code>showModal(html)</code>, <code>closeModal()</code>.</p>
-<p>Internally:</p>
-<ul>
-  <li><strong>Theme cycle</strong> - ENE-style. <code>cycleTheme()</code> cycles <code>Auto → Dark → Light → Auto</code>. The state pill on the menu row reflects the current label. Light is the default (<code>DEFAULT_THEME</code>); a stored choice wins.</li>
-  <li><strong>localStorage keys</strong> - <code>hotrack.theme</code>, <code>hotrack.hivis</code>, <code>hotrack.hideNotes</code>, <code>hotrack.showKpis</code>, <code>hotrack.catalogExt</code>, and the palette layout (<code>hotrack.palettePinned</code>, <code>hotrack.paletteW</code>, <code>hotrack.palFilter</code>) and the folded panes (<code>hotrack.detailFolded</code>, <code>hotrack.bottomFolded</code>, UI34). All are sticky on every browser; only Clear All Local Data removes them.</li>
-  <li><strong>buildMenu()</strong> emits the menu HTML, including a left-popout flyout for Scenario library.</li>
-  <li><strong>handleAct(act)</strong> - single dispatcher for every <code>data-act</code> attribute.</li>
-</ul>
-
-<h2 id="app-module">app - boot wiring</h2>
+<h2 id="app-module">app: boot</h2>
 <pre><code>(function (NS) {
-  NS.menu.init();                                    // 1. theme + hi-vis
-  // 2. the build this tab saved before a reload (UI36), when it grew from the
-  //    URL's own #fragment; else the URL's share code; else an empty room
-  var initial = savedBuild() || NS.encoding.applyHashIfPresent() || NS.room.createRoom();
-  NS.ui.mount(document.getElementById('hr-app'), initial, {
-    room: NS.room, engine: NS.engine, encoding: NS.encoding,
-    scenarios: NS.scenarios, data: NS.data
-  });
-  if (initial &amp;&amp; initial.racks) NS.encoding.selfCheck(initial);
-})(window.Hotrack = window.Hotrack || {});</code></pre>
-<p>Critical ordering: <code>menu.init()</code> runs <em>first</em> so the loading and error screens are themed. Nothing in boot may clear <code>location.hash</code>: <code>applyHashIfPresent()</code> reads it directly.</p>
-<p>Reloads (UI36): after mount, <code>app.js</code> saves the build to <code>sessionStorage</code> (<code>hotrack.session</code>: the share code plus <code>encoding.buildHash()</code>) 400 ms after each change and again on <code>pagehide</code>, so a reload, Ctrl+Shift+R included, brings the same build back under the new code. The save comes back only when its hash matches the URL's at boot (both empty after a scenario load, which clears the hash), so a different share code in the URL still wins. <code>sessionStorage</code> is per tab: a new tab opens the starter room, and the undo history does not survive a reload.</p>
-
-<h2 id="share-code-schema">Share-code schema (v1)</h2>
-<p>Payload JSON shape (pre-compression):</p>
-<pre><code>{
-  "v": 1,
-  "name": "",                                  // optional metadata
-  "lab":  "",                                  // optional metadata
-  "ts":   "2026-05-26T...Z",
-  "s": {                                       // stripped state
-    "v": 1,
-    "gi":  1,          (CFG3: laid out in inches. A code without it is from before the
-                        1 inch grid: 2 ft tiles, or 1 ft with "gf": 1, and rehydrate
-                        converts it with room.fromLegacy)
-    "W":   widthTiles  (inches; always written in an inch code),
-    "H":   heightTiles (inches; always written),
-    "cb":  coolingBtu  (always written),
-    "pw":  powerWatts  (always written),
-    "r"?:  [                                   // racks (omitted if empty)
-      {
-        "id": "r1",
-        "gridCell": [x, y],
-        "m"?:  modelCid (R5: rack frame model; omitted if "rack-std-48u"),
-        "o"?:  "N|E|S|W" (omitted if "N"),
-        "u"?:  rackUnits (omitted if 48),
-        "mw"?: maxWatts  (omitted if 10000),
-        "cp"?: 1         (R7: the cap follows the rack's PDUs; omitted when typed),
-        "label"?: string,
-        "s"?:  [                               // non-empty slots only
-          { "u": uStart, "cid": "...", "l"?: 1, "r"?: 1 (leased),
-            "fu"?: [rackIdx, slotU] }          // E18: PDU power feed -> a UPS, as a positional ref
-        ]                                      // R6: a side rail rides here too, "u" -1 (left) or -2 (right);
-                                               //     "fu" may point at a rail the same way
+  NS.menu.init();                                         // 1. theme, hi-vis, menu chrome
+  setBootMessage('hr-boot-loading', 'Loading equipment catalog…');
+  Promise.all([NS.data.loadCsvCatalog(),                  // 2. required
+               NS.scenarios.loadCsvScenarios()])          //    optional
+    .then(function (res) {
+      if (!res[0] || (!res[0].defaults &amp;&amp; !res[0].extended)) {
+        setBootMessage('hr-boot-error', /* couldn't load the catalog */);
+        return;
       }
-    ],
-    "cc"?: [...custom catalog...],
-    "cs"?: [ { "k":"o|f|i", "g":[x,y], "cfm", "t", "co", "w", "rl"?:"r", "or"?:"N|E|S|W", "sz"?:[w,d] } ],  // cool sources; rl:"r" = a return (E16), else a supply; k:"i" = an in-row cooler facing "or" (E22), "sz" its size in inches when not 12 x 36
-    "du"?: { "kw", "rt", "co", "w" },          // E17: room-level UPS (omitted if none)
-    "bk"?: [x, y, w, h, ...],                  // F26/CFG3: blocked floor as canonical rectangles, flattened (omitted if none)
-    "wl"?: [ [o, x, y, len, type?] ],          // W1: interior wall runs; o 0 = 'h' (runs along x), 1 = 'v' (along y);
-                                               //     type "b" | "g" | "c" (block, glass, cage), omitted for drywall
-    "wd"?: [o, x, y, ...],                     // W3: the walls holding a door, flattened
-    "wf"?: [o, x, y, ...],                     // W4: the interior doors hinged on the other jamb, flattened
-    "wt"?: "dddd",                             // W2: outer wall types in n, s, e, w order (d b g c); omitted if all drywall
-    "d"?:  { "w", "p", "f"? },                 // the first door (omitted at the default, south center, unflipped);
-                                               //     f 1 = hinged on the other jamb (W4)
-    "xd"?: [ [wall, pos, 1?] ],                // W3: the other outer doors; a third element 1 flips the hinge (W4)
-    "gen"?: { "kw", "ts" },                    // E4: standby generator (omitted if none)
-    "up"?: [...uplinks...], "ln"?: [...links...],   // N9: a remote site adds "k": "s", "n" (name),
-                                               //     "md": "f" (fiber; copper omitted), "d" (traffic bps)
-    "rw"?: [ { "g": [x, y], "l", "c"?, "o"?, "w"?, "f"? } ],  // N10: raceways: start, length, catalog id,
-                                               //     "v" (east-west omitted), width (12 omitted), $ a foot (0 omitted)
-    "sc"?: { "id": "...", "locked": {...} }   // scenario metadata
+      mountApp();                                         // 3.
+    });
+
+  function mountApp() {
+    // the build this tab saved before a reload (when it grew from the URL's
+    // own #fragment), else the URL's share code, else the starter room
+    var initial = savedBuild() || NS.encoding.applyHashIfPresent() || NS.room.createRoom();
+    NS.ui.mount(document.getElementById('hr-app'), initial, {
+      room: NS.room, engine: NS.engine, encoding: NS.encoding,
+      scenarios: NS.scenarios, data: NS.data, faces: NS.faces
+    });
+    if (/[?&amp;](view|ro)\b/i.test(location.search)) NS.ui.setViewOnly(true);
+    if (initial &amp;&amp; initial.racks) NS.encoding.selfCheck(initial);
+    keepBuildAcrossReloads();
+    saveBuild();
   }
+})(window.Hotrack = window.Hotrack || {});</code></pre>
+<ul>
+  <li><strong><code>menu.init()</code> runs first</strong> so the loading and error screens are themed, and so the Scenarios lists refresh through <code>scenarios.onScenarioLoad</code> when the CSV arrives.</li>
+  <li><strong>The catalog is required.</strong> There is no embedded catalog: when <code>loadCsvCatalog</code> resolves to <code>null</code>, boot stops on the <code>.hr-boot-error</code> screen. A missing <code>scenarios.csv</code> only leaves the library empty.</li>
+  <li><strong>View only.</strong> <code>?view</code> or <code>?ro</code> in the query string opens the build read-only (<code>ui.setViewOnly(true)</code>).</li>
+  <li><strong>Reload persistence (UI36).</strong> <code>keepBuildAcrossReloads</code> saves the build to <code>sessionStorage</code> under <code>hotrack.session</code> as <code>{ hash: encoding.buildHash(), code }</code>, 400 ms after each <code>ui.onChange</code> and again on <code>pagehide</code>. <code>savedBuild()</code> restores it only when its <code>hash</code> equals the URL's <code>location.hash</code> at boot, so a different share code in the URL still wins. <code>sessionStorage</code> is per tab: a new tab opens the starter room, and the undo history does not survive a reload.</li>
+  <li><strong>Nothing in boot touches <code>location.hash</code>.</strong> <code>applyHashIfPresent()</code> reads it directly. Only menu actions change it (New Build, a scenario load and Load Scenario clear it through <code>encoding.clearHash()</code>).</li>
+</ul>
+
+<h2 id="data-module">data: the catalog</h2>
+<p><code>Hotrack.data</code> holds the equipment catalog and the per-entry math:</p>
+<ul>
+  <li><code>CATEGORIES</code>: <code>server</code>, <code>switch</code>, <code>firewall</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>cablemgmt</code>, <code>cooling</code>, <code>raceway</code>, <code>isp</code>, <code>site</code>, <code>other</code>. Rack frames use category <code>rack</code>, which is not in the list; the palette puts it first.</li>
+  <li><code>BUILTIN_CATALOG</code> (the default tier) and <code>EXTENDED_CATALOG</code> (the vendor tier) start empty and are filled in place by <code>loadCsvCatalog()</code>, so references taken before the load stay valid. An entry is <code>{ id, name, category, u, cost, watts, bwUpBps, bwDownBps, abilities[], layers[], vmCapacity?, gpuCount?, storageTB?, plugStyle?, runtimeMinAtLoad?, vendor?, model?, cfm?, supplyTempF?, role?, rentUsdMo?, widthIn?, depthIn? }</code>. <code>layers</code> defaults to <code>['rack']</code>; <code>role</code> is set on cooling entries only (<code>supply</code> or <code>return</code>).</li>
+  <li><code>loadCsvCatalog()</code>: see <a href="#csv-catalog">below</a>. <code>onCatalogLoad(fn)</code> subscribes to the load; <code>ui.mount</code> uses it to re-render the palette.</li>
+  <li><code>isBuiltin(id)</code>: in the default tier. <code>room.placeDevice</code> copies any other entry (extended or custom) into <code>state.customCatalog</code> when it is placed, so a share code carries it.</li>
+  <li><code>mergeCatalog(builtin, custom, opts)</code>: a de-duplicated list in the order custom, extended (only with <code>opts.includeExtended</code>), built-in; custom wins on an id clash.</li>
+  <li><code>getEntry(id, customCatalog)</code>: custom, then built-in, then extended, whatever the Extended badge says, so a shared code that names a vendor device always resolves. An old <code>uplink-&lt;n&gt;g</code> id maps to the matching <code>isp-</code> row.</li>
+  <li><code>GEOM</code>: the floor sizes in inches (see <a href="#floor-grid">Floor grid</a>). <code>sizeOf(entry, inrow)</code> gives a rack frame's or in-row cooler's <code>{ w, d }</code> from <code>widthIn</code> and <code>depthIn</code>; <code>rackSizeOf(cid, customCatalog)</code> looks the frame up first.</li>
+  <li><code>btuOf(entry)</code>: <code>entry.btu</code> when set, else watts &times; 3.412. <code>rentOf(entry)</code>: <code>rentUsdMo</code>, else cost &times; 1.05 / 36. <code>optionUnit(entry, 'gpu' | 'storage')</code>: the price of one more GPU ($7,500) or TB ($125), and its lease, unless the entry overrides them.</li>
+  <li><code>pduRating(entry)</code> (R7): a PDU's <code>{ amps, volts, phase3, va, watts }</code>, read from its name (<code>30A 208V</code>) or else its plug: NEMA 5 is 120 V, 6 is 208 V, 14 is 240 V, L15 and L21 are 208 V three-phase, L22 is 400 V three-phase, and IEC 60309 is 230 V. Three-phase multiplies by the square root of 3, and <code>watts</code> is 80% of the VA. <code>null</code> when neither gives a rating.</li>
+  <li><code>faceSpec(entry)</code> and <code>rearSpec(entry)</code>: the layout the procedural front and back faces draw from.</li>
+  <li><code>WALL_TYPES</code> and <code>WALL_TYPE_IDS</code>: <code>drywall</code>, <code>block</code>, <code>glass</code>, <code>cage</code>, each with <code>costPerFt</code> (60, 120, 300, 50), <code>pass</code> (0, 0, 0.1, 1), <code>leak</code> (0, 0, 0.1, 0.5) and <code>trap</code> (1, 1, 0.5, 0).</li>
+</ul>
+
+<h3 id="csv-catalog"><code>files/catalog.csv</code></h3>
+<p>The catalog has one source, <code>files/catalog.csv</code>. <code>loadCsvCatalog()</code> runs once at boot:</p>
+<pre><code>fetch('files/catalog.csv', { cache: 'no-cache' })
+  .then(r =&gt; r.ok ? r.text() : throw)
+  .then(parseCsv)                          // header-keyed row objects
+  .then(rows =&gt; split rowToEntry(row) by row.tier: 'extended' or else default)
+  .then(fill BUILTIN_CATALOG and EXTENDED_CATALOG in place, fire onCatalogLoad)
+  .then(() =&gt; ({ defaults, extended }))    // the counts
+  .catch(() =&gt; null)                       // app.js shows the boot error</code></pre>
+<p>Columns, matched by header name so their order doesn't matter: <code>tier, id, name, layers, category, u, cost_usd, rent_usd_mo, watts, bw_up_bps, bw_down_bps, abilities, vm_capacity, gpu_count, storage_tb, plug_style, runtime_min_at_load, vendor, model, cfm, supply_temp_f, role, width_in, depth_in</code>. <code>layers</code> and <code>abilities</code> use <code>|</code> between values. <code>layers</code> puts a row in the palette of each named layer: <code>rack</code>, <code>connections</code>, <code>overhead</code> or <code>floor</code> (an in-row cooler is a <code>cooling</code> row on the <code>rack</code> layer, a raceway a <code>raceway</code> row on <code>overhead</code>, an ISP <code>rack|connections</code>, a remote site <code>connections</code>). <code>width_in</code> and <code>depth_in</code> size rack frames, in-row coolers and raceways. Two tiers: <code>default</code> (54 generic teaching rows) and <code>extended</code> (53 vendor rows: APC, Arista, Cablofil, Chatsworth, Cisco, Dell, Eaton, HPE, Juniper, Lenovo, NVIDIA, NetApp, Netgate, Panduit, Pure Storage, QNAP, Raritan, Supermicro, Tripp Lite, Ubiquiti, Vertiv).</p>
+<p>The parser is deliberately minimal: no quoting, no escapes. That works because no value contains a comma. A value that needs one means reworking <code>parseCsv</code> in <code>data.js</code> (the scenarios parser in <code>scenarios.js</code> does handle quotes).</p>
+<p>To edit the catalog, change or add rows in Excel or any text editor and save. No regeneration step: the app reads the CSV at every boot (<code>no-cache</code>). The palette's <strong>Extended</strong> badge (<code>.hr-extcat-badge</code>) decides whether the vendor tier shows in the palette; it is on unless <code>hotrack.catalogExt</code> holds <code>'0'</code>.</p>
+
+<h3 id="device-faces">Device faces</h3>
+<p><code>Hotrack.faces</code> exports <code>FRONT_ART</code>, <code>REAR_ART</code>, <code>frontArt(id)</code> and <code>rearArt(id)</code>; the two functions return <code>images/faces/&lt;id&gt;-front.png</code> or <code>-rear.png</code> for a listed id and nothing otherwise. In 2D, <code>renderDeviceFace</code> and <code>renderDeviceRearFace</code> in <code>ui.js</code> draw a listed device as an <code>&lt;img&gt;</code> and every other device as procedural SVG from <code>data.faceSpec</code> and <code>data.rearSpec</code>. In 3D (3D12) a <code>FRONT_ART</code> device's cold face is a textured quad with the same PNG. The renderers trust the lists rather than probing for files, so add an id only after its PNG exists. The PNGs are built from the vendor stencils in <code>reference/stencils/</code> by <code>tools/extract-faces/</code> (see its README); credits are in <code>images/faces/ATTRIBUTION.md</code>, and <code>reference/device-faces.md</code> is the build-to reference for the procedural faces.</p>
+
+<h2 id="room-module">room: state model and mutators</h2>
+<p><code>Hotrack.room</code> owns the state shape and every change to it. A mutator takes the state first and returns <code>{ ok: true, ... }</code> or <code>{ ok: false, reason }</code>. While <code>setViewOnly(true)</code> is on, every mutator refuses with <code>'view-only'</code> (<code>isViewOnly()</code> reads it; <code>ui.setViewOnly</code> mirrors into it).</p>
+
+<h3 id="room-state">The state object</h3>
+<pre><code>createRoom(opts) → {
+  v: 1,
+  widthTiles, heightTiles,       // inches (CFG3)
+  coolingBtu, powerWatts,        // the room's base cooling plant and its power cap
+  desiredTempF,
+  netLoadPct, intraRackPct, betweenRackPct,   // N12: average load, in rack and between racks shares
+  racks: [ rack ],
+  customCatalog: [ entry ],      // edited and auto-copied entries
+  scenario: null,                // see scenarios
+  door: null,                    // the first outer door; null = south wall, centered
+  coolSources: [], uplinks: [], raceways: [], links: [],
+  generator: null,               // { capKw, transferSec }
+  dcUps: null,                   // { capKw, runtimeMin, cost, watts }
+  blocked: [],                   // [[x, y, w, h], ...]
+  walls: [],                     // [{ o, x, y, type, door?, doorFlip? }]
+  wallTypes: null,               // { n, s, e, w } or null while all four are drywall
+  extraDoors: []                 // [{ wall, pos, flip? }]
 }</code></pre>
-<p>Compression: <code>LZString.compressToEncodedURIComponent</code>. Typical codes: 200-3,000 chars. The default-elision discipline is what keeps codes small; <code>selfCheck</code> at boot guards against regressions in the strip/rehydrate symmetry.</p>
+<p><code>DEFAULTS</code> is <code>{ widthTiles: 216, heightTiles: 192, coolingBtu: 6000, powerWatts: 3000, rackUnits: 48, maxWatts: 10000, desiredTempF: 65, netLoadPct: 0.1, intraRackPct: 0.4, betweenRackPct: 0.4, rackCost: 1200, rackRentUsdMo: 35 }</code>: an 18 ft by 16 ft starter room. Ids come from <code>nextId(prefix)</code> (<code>r</code> racks, <code>d</code> devices, <code>cs</code> cool sources, <code>up</code> uplinks, <code>rw</code> raceways) and <code>resetIds()</code>. They are not stable: <code>rehydrate</code> issues fresh ones, so never use an id as an outside handle.</p>
+
+<h3 id="room-racks">Racks, slots and side rails</h3>
+<ul>
+  <li><code>createRack(opts)</code> gives <code>{ id, modelCid, label, description, color, gridCell, orientation, rackUnits, maxWatts, capFromPdus, cost, rentUsdMo, rent, portIn, portOut, slots, rails }</code>. <code>orientation</code> names the hot (back) side. The frame model (<code>DEFAULT_RACK_CID</code> is <code>rack-std-48u</code>, R5) seeds the U count, cost and lease; <code>rackModelEntry</code> and <code>setRackModel</code> read and change it.</li>
+  <li><code>addRack(room, gridCell, orientation, modelCid)</code>, <code>removeRack</code>, <code>moveRack(room, rackId, gridCell)</code>, <code>checkMoveRacks(room, ids, dx, dy)</code> and <code>moveRacks</code> (group moves), <code>rotateRack</code> (the next facing that fits), <code>setRackPort(room, rackId, which, offset)</code>, <code>editRack(room, rackId, patch)</code>, <code>setRackAcq</code> (buy or lease the frame), <code>findRack</code>, <code>labelFor(room, rack)</code>. <code>footprintFits(room, gridCell, orientation, exceptRackId, modelCid)</code> is the placement test.</li>
+  <li><code>placeDevice(room, rackId, uStart, entry, opts)</code> refuses <code>'no-rack'</code>, <code>'no-entry'</code> or <code>'overlap'</code>; <code>opts.locked</code> places it locked. <code>moveDevice(room, fromRackId, fromU, toRackId, toU)</code> and <code>removeDevice(room, rackId, uStart)</code> refuse a locked slot (<code>'locked'</code>). <code>setDeviceLocked(room, rackId, uStart, on)</code> toggles when <code>on</code> is null; <code>setDeviceAcq</code> buys or leases (E12); <code>setPduFeed(room, rackId, uStart, upsDeviceId)</code> points a PDU at a UPS (E18).</li>
+  <li><code>editDeviceProperties(room, rackId, uStart, patch)</code> edits the device's entry: a built-in or extended entry is first forked into <code>customCatalog</code> under a new id and the slot repointed to it; a custom entry is patched in place, so every device using it changes.</li>
+  <li>A slot record is <code>{ u, deviceId, cid, locked?, rent?, feedUps? }</code>, stored sparsely in <code>rack.slots</code> at its <code>uStart</code>. <code>slotsFree(rack, uStart, uHeight, exceptId)</code> expands each record to its full height; <code>findSlot</code> and <code>slotAt(rack, u)</code> find one.</li>
+  <li><strong>Side rails (R6).</strong> <code>rack.rails</code> is <code>[left, right]</code> as seen from the front, each null or a slot record. Every device operation addresses a rail by a negative U, <code>RAIL_L</code> (&minus;1) or <code>RAIL_R</code> (&minus;2), through <code>slotAt</code> and the internal <code>setSlotAt</code>, so place, move, lock, lease, feed, edit and remove all work on rails. <code>railable(entry)</code> is a 0U <code>pdu</code> or <code>cablemgmt</code>; <code>railFree</code> refuses <code>'not-0u'</code> or <code>'rail-taken'</code>; <code>isRailU(u)</code> tests the U; an edit on a rail keeps U at 0 and refuses another category (<code>'rail'</code>). Code that reads <code>rack.slots[u]</code> directly misses the rails: use <code>slotAt</code>, or <code>engine.rackRecords</code> to walk them all.</li>
+  <li><code>rack.capFromPdus</code> (R7) caps the rack at its PDUs' rating instead of <code>maxWatts</code>; <code>editRack</code> sets it.</li>
+  <li><code>addCustomCatalog(room, entry)</code> and <code>removeCustomCatalog(room, id)</code> manage the build's own entries.</li>
+</ul>
+
+<h3 id="room-floor-objects">Cooling, uplinks, raceways and links</h3>
+<ul>
+  <li><strong>Cool sources</strong> (<code>room.coolSources</code>): <code>{ id, kind, role, gridCell, cfm, supplyTempF, cost, watts }</code>, <code>kind</code> <code>overhead</code>, <code>floor</code> or <code>inrow</code>, <code>role</code> <code>supply</code> or <code>return</code>. Overhead and floor units are 24 in squares from their top-left <code>gridCell</code>. <code>addCoolSource(room, kind, gridCell, opts)</code>, <code>removeCoolSource</code>, <code>moveCoolSource</code>, <code>editCoolSource</code> (never changes the kind), <code>findCoolSource</code>, <code>coolCellOccupied</code>, <code>coolRectTaken</code>. Seeds: <code>COOL_DEFAULTS</code> (overhead 600 CFM at 65 F, floor 300 at 65, in-row 2,800 at 58) and <code>RETURN_DEFAULTS</code> (overhead 800, floor 500).</li>
+  <li><strong>In-row coolers</strong> (E22): <code>kind: 'inrow'</code>, always a supply, with an <code>orientation</code> that names its hot side as a rack's does and its own <code>widthIn</code> and <code>depthIn</code> (<code>inrowSize(c)</code>, 12 by 36 in by default). <code>inrowRectAt(gridCell, orientation, size)</code>, <code>inrowBodyRect(c)</code>, <code>inrowAt</code>, <code>inrowFits(room, gridCell, orientation, exceptId, size)</code> and <code>rotateCoolSource</code>. <code>cellOccupied</code> counts racks and in-row coolers alike, so neither lands on the other, no wall runs through one and its floor can't be blocked.</li>
+  <li><strong>Uplinks</strong> (<code>room.uplinks</code>): an ISP is <code>{ id, gridCell, maxBps, cost, watts, costMo }</code> (<code>UPLINK_DEFAULTS</code>: 100 Gbps, free); a remote site (N9) adds <code>kind: 'site'</code>, <code>name</code>, <code>media</code> (<code>copper</code> or <code>fiber</code>) and <code>demandBps</code> (<code>SITE_DEFAULTS</code>: 10 Gbps copper). <code>addUplink(room, gridCell, opts)</code>, <code>removeUplink</code>, <code>moveUplink</code>, <code>editUplink</code>, <code>findUplink</code>, <code>uplinkSize</code>, <code>isSite</code>, <code>isSiteId</code>, <code>uplinkRect</code>, <code>uplinkCellOccupied</code>, <code>uplinkRectTaken</code>.</li>
+  <li><strong>Links</strong> (<code>room.links</code>, N4): directed <code>{ from, to }</code> edges from a rack's or site's OUT port to a rack's IN port or an ISP. <code>addLink(room, from, to)</code> refuses a self loop, a source that is not a rack or site, a site as the target, a duplicate, a second OUT from one source and a cycle, so the graph stays a tree that flows toward the ISP. <code>removeLink</code> ignores direction; <code>hasLink</code>, <code>rackOutLink</code>.</li>
+  <li><strong>Raceways</strong> (<code>room.raceways</code>, N10): <code>{ id, cid, gridCell, o, len, widthIn, costFt }</code>, a run <code>len</code> inches east (<code>'h'</code>) or south (<code>'v'</code>) from its top-left <code>gridCell</code>, <code>widthIn</code> wide (<code>racewayRect</code>). A <code>raceway</code> catalog row prices it (<code>cost_usd</code> is dollars a foot, <code>width_in</code> the width) and its ability <code>ladder</code>, <code>basket</code> or <code>fiber</code> sets the look. <code>addRaceway(room, opts)</code>, <code>moveRaceway</code> and <code>editRaceway</code> refuse a run under 6 in (<code>'short'</code>), one outside the room (<code>'out-of-bounds'</code>) and a second run on the same rectangle (<code>'occupied'</code>); racks, walls and blocked floor don't matter, since raceways hang overhead. <code>removeRaceway</code>, <code>findRaceway</code>, <code>racewayFeet</code>, <code>racewayCost</code>, <code>RACEWAY_DEFAULTS</code>.</li>
+  <li><strong>Power backup</strong>: <code>room.generator</code> (E4) and <code>room.dcUps</code> (E17, seeded from <code>DC_UPS_DEFAULTS</code>: 20 kW, 10 min, $25,000, 250 W).</li>
+  <li><strong>The room itself</strong>: <code>editRoom(room, patch)</code> keeps each side at least 24 in, drops any rack, cool source, raceway or uplink a shrink leaves even partly outside (with its links), clips the blocked floor, drops interior walls past the new outline, clamps the doors and drops an extra door that lands on another. It holds <code>netLoadPct</code>, <code>intraRackPct</code> and <code>betweenRackPct</code> to 0 to 1, and cuts <code>betweenRackPct</code> so the two shares never pass 1 together (N12). <code>inBounds</code>, <code>placeable</code>.</li>
+</ul>
+
+<h3 id="room-walls">Walls, doors and blocked floor</h3>
+<ul>
+  <li><strong>Interior walls</strong> (W1): <code>room.walls</code> holds one record per inch edge. <code>o: 'h'</code> is the edge between tile (x, y&minus;1) and (x, y); <code>o: 'v'</code> the edge between (x&minus;1, y) and (x, y). <code>edgeValid</code>, <code>edgeTiles</code>, <code>edgeBetween</code>, <code>findWall</code>, <code>wallBetween</code>. <code>setWall(room, o, x, y, on, type)</code> refuses an edge on the outline (<code>'out-of-bounds'</code>) or one a rack or in-row cooler straddles (<code>'occupied'</code>), and building over a wall changes its type. <code>setWallRun(room, o, x, y, len, on, type)</code> builds or takes down a straight run all or nothing; <code>wallRuns(room)</code> merges the records into runs <code>{ o, x, y, len, type }</code>, door edges left out, for drawing. <code>clearWalls</code>, <code>interiorWallFeet</code>. <code>footprintFits</code> and <code>checkMoveRacks</code> refuse a rack across a wall with <code>'wall'</code>.</li>
+  <li><strong>Wall types</strong> (W2): <code>perimeterType(room, side)</code> and <code>setPerimeterType(room, side, type)</code>; <code>DEFAULT_WALL_TYPE</code> is drywall.</li>
+  <li><strong>Outer doors</strong> (W3): <code>room.door</code> is the first door and <code>room.extraDoors</code> the rest. <code>perimeterDoors</code> lists them all, the first at index 0; <code>addPerimeterDoor</code>, <code>movePerimeterDoor(room, idx, wall, pos)</code>, <code>removePerimeterDoor(room, idx)</code> (removing the first promotes the next; the last can't go, <code>'last-door'</code>), <code>perimeterDoorAt</code>. <code>setDoor(room, wall, pos, flip)</code> refuses blocked floor (<code>'blocked'</code>) and another door's spot (<code>'duplicate'</code>). <code>defaultDoor</code>, <code>effectiveDoor</code>, <code>clampDoorPos</code>, <code>doorTile</code>, <code>doorRects</code>, <code>doorRectAt</code>, <code>isDoorTile</code>.</li>
+  <li><strong>Interior doors</strong> (W3): <code>setWallDoor(room, o, x, y, on, type)</code> puts a door in an interior wall, building the wall if the edge has none. The door covers <code>DOOR_IN</code> edges from the record that carries <code>door</code> (<code>doorEdgesAt</code>; <code>wallDoorOwner</code> finds that record from any of them).</li>
+  <li><strong>Hinges</strong> (W4): a door hangs from its west jamb (north and south walls) or its north jamb (east and west walls) and swings into the room; <code>flip</code> on an outer door, or <code>doorFlip</code> on a wall record, moves the hinge to the other jamb. <code>flipPerimeterDoor(room, idx)</code> and <code>flipWallDoor(room, o, x, y)</code> (<code>'no-door'</code> when the edge has none) toggle it. Moving or promoting a door keeps its hinge.</li>
+  <li><strong>Blocked floor</strong> (F26): <code>room.blocked</code> is canonical <code>[x, y, w, h]</code> rectangles (<code>normBlocked</code>, <code>maskToRects</code> of <code>blockedMaskOf</code>), so equal rooms encode the same. <code>setBlockedRect(room, x0, y0, x1, y1, on)</code> works all or nothing and refuses floor in use (<code>'occupied'</code>) or floor a door opens onto (<code>'door'</code>); <code>setBlocked</code>, <code>unblockAreaAt(room, x, y)</code> (clears the whole connected area under a point), <code>blockedRects</code>, <code>blockedCount</code> (square inches), <code>isBlocked</code>, <code>clearBlocked</code>, <code>tileInUse</code>, <code>rectInUse</code>.</li>
+</ul>
 
 <h2 id="floor-grid">Floor grid: 1 inch tiles (CFG3)</h2>
-<p>The floor is a grid of 1 inch tiles: <code>widthTiles</code>, <code>heightTiles</code> and every position are inches. <code>data.GEOM</code> holds the sizes: <code>TILE_IN</code> 1, <code>REAR_CLEAR_IN</code> 12, <code>RACK_W_IN</code> 24 and <code>RACK_D_IN</code> 36 (a rack whose model gives no size), <code>INROW_W_IN</code> 12 and <code>INROW_D_IN</code> 36, <code>COOL_IN</code> 24, <code>UPLINK_IN</code> 24, <code>DOOR_IN</code> 36 and <code>HEAT_CELL_IN</code> 12. The catalog's <code>width_in</code> and <code>depth_in</code> columns give a rack frame or an in-row cooler its real size (<code>data.sizeOf</code>, <code>data.rackSizeOf</code>).</p>
+<p>The floor is a grid of 1 inch tiles: <code>widthTiles</code>, <code>heightTiles</code> and every position are inches. <code>data.GEOM</code> (also <code>room.GEOM</code>) holds the sizes: <code>TILE_IN</code> 1, <code>REAR_CLEAR_IN</code> 12, <code>RACK_W_IN</code> 24 and <code>RACK_D_IN</code> 36 (a rack whose model gives no size), <code>INROW_W_IN</code> 12 and <code>INROW_D_IN</code> 36, <code>COOL_IN</code> 24, <code>UPLINK_IN</code> 24, <code>SITE_IN</code> 8, <code>DOOR_IN</code> 36 and <code>HEAT_CELL_IN</code> 12.</p>
 <ul>
-  <li><strong>Rectangles.</strong> Every object is a rectangle of tiles, <code>[x0, y0, x1, y1]</code> with <code>x1</code> and <code>y1</code> one past its last tile. <code>orientRect(gridCell, o, w, depth)</code> runs a footprint <code>w</code> wide and <code>depth</code> deep from its front row at <code>gridCell</code> toward its hot side: S <code>[x, y, x+w, y+d]</code>, E <code>[x, y, x+d, y+w]</code>, W <code>[x-d+1, y, x+1, y+w]</code>, N <code>[x, y-d+1, x+w, y+1]</code>. <code>rackRect</code> is a rack's body plus <code>REAR_CLEAR_IN</code> behind it and <code>rackBodyRect</code> the body alone (likewise <code>inrowRectAt</code> and <code>inrowBodyRect</code>); a cooling unit or ISP box is a square from its top-left <code>gridCell</code> (<code>coolRect</code>, <code>uplinkRect</code>), and an outer door is <code>DOOR_IN</code> along its wall from <code>pos</code> (<code>doorRects</code>). <code>standers(room)</code> lists the racks and in-row coolers with their rectangles, <code>rectsOverlap</code> and <code>rectPlaceable</code> (inside the walls and off blocked floor) do the checks, and <code>blockFits</code> places a square.</li>
-  <li><strong>Blocked floor.</strong> <code>room.blocked</code> is canonical <code>[x, y, w, h]</code> rectangles (<code>maskToRects</code> of the blocked mask, so equal rooms encode the same); <code>blockedRects(room)</code> gives them as <code>[x0, y0, x1, y1]</code> and <code>blockedCount</code> counts square inches. <code>setBlockedRect(room, x0, y0, x1, y1, on)</code> blocks or clears a rectangle all or nothing, and <code>unblockAreaAt(room, x, y)</code> clears the whole connected blocked area under a point.</li>
-  <li><strong>Walls and doors.</strong> A wall is still one record per inch edge, so a run is many records; <code>wallRuns</code> merges them for drawing and <code>setWallRun</code> edits a run at once. An interior door covers <code>DOOR_IN</code> edges from the wall that carries <code>door</code> (<code>doorEdgesAt</code>; <code>wallDoorOwner</code> finds it from any of them).</li>
-  <li><strong>Engine.</strong> The heat field, the aisles and the cooling cells keep the model tuned on CFG2's 1 ft grid. <code>engine.coarseRoom(room)</code> is a copy of the room on <code>HEAT_CELL_IN</code> (12 in) cells in that form: the size in feet, rounded; a rack 2 cells wide, centered on its real width, with its 3 ft drawn back on its real back so the hot aisle between two rows keeps its real width; an in-row cooler 1 cell wide, its back on its real back; a cooling unit on the 2 &times; 2 cells nearest its square; a 1 ft edge walled when 6 or more of its 12 inch edges are (the commonest type among them); a cell blocked when half or more of it is. <code>computeHeatField</code> and <code>hotAisleInfo</code> take an inch room and work on its <code>coarseRoom</code>; the totals (power, cooling, cost, floor area, wall cost) read the inch room itself.</li>
-  <li><strong>Old share codes.</strong> A code without <code>gi</code> is from before CFG3. <code>rehydrate</code> reads it in its old tiles (2 ft, or 1 ft with <code>gf</code> 1; the old default room was 9 &times; 8 tiles) and <code>room.fromLegacy(room, tileFeet)</code> converts it in place: each tile becomes 24 or 12 in; a rack keeps its front face and side edge, so a 24 by 36 in rack lands exactly where it was drawn and a deeper model now reaches further back; an in-row cooler keeps its front face, centered on the tile it covered; cooling units and ISP boxes keep their corner; blocked tiles become rectangles; each wall edge becomes 24 or 12 inch edges; and a door becomes 36 in, centered on the 2 ft it covered or moved the least that fits. It returns <code>{ ok, notes }</code> naming anything that now overlaps. An inch code always writes <code>W</code>, <code>H</code>, <code>cb</code> and <code>pw</code>, so a later change to the default room can't change a saved build.</li>
-  <li><strong>2D.</strong> <code>ui.cellPx</code> is pixels per inch, fractional and set so a foot is a whole number of pixels (<code>MIN_PX_IN</code> 0.5 to <code>MAX_PX_IN</code> 10); grid lines are drawn every foot. Placement centers a rack's or cooler's body on the pointer (<code>pointToStander</code>), cooling units and ISP boxes drop centered on it (<code>pointToBlock</code>), and drags move by the pointer's travel in whole inches from where the object started (<code>dragDelta</code>), so the grab point stays put. Paste looks one footprint over, then scans the floor in 6 in steps. Block Tiles paints the square foot of the grid under the pointer, and Shift+drag blocks a rectangle to the inch; the blocked floor draws as one box per rectangle, every box painting one room-sized hatch shifted to its place. Draw Walls drags a straight run, and a click takes down or retypes the run under the pointer. Add Doors (<code>toggleDoorAt</code>) adds or removes an outer door when the click is within a few pixels of the outline (<code>nearestEdge</code>), else puts a 36 in door centered on the click into the nearest wall run, or takes out the door whose line or swing is under it; open floor gets a toast, since on an inch grid it says neither where a wall is nor which way it runs.</li>
-  <li><strong>3D.</strong> One world unit is 2 ft. <code>worldState(st)</code> in <code>threed.js</code> is a copy at 1/24 scale: each rack with its body box (<code>_box</code>), cooling units and ISP boxes scaled, the doors converted (<code>_doors</code>, <code>_dw</code> wide), the walls as runs with a length plus the door records, and the real state kept for the blocked floor and the heat field (<code>_src</code>). An ISP's or site's demarc box mounts halfway up the nearest wall within 1.6 units of its center, else stands as a floor cabinet; <code>uplinkAnchor</code> looks along the box's row and column for the outer walls, the walls along blocked floor and the interior walls, and the cables and traffic beads end on that box (3D14). A wall along blocked floor is its own mesh and fades only while the eye is on its blocked side; the outer and interior walls fade with their side when the eye is past the room's center (3D9).</li>
+  <li><strong>Rectangles.</strong> Every object is a rectangle of tiles, <code>[x0, y0, x1, y1]</code> with <code>x1</code> and <code>y1</code> one past its last tile. <code>orientRect(gridCell, o, w, depth)</code> runs a footprint <code>w</code> wide and <code>depth</code> deep from its front row at <code>gridCell</code> toward its hot side: S <code>[x, y, x+w, y+d]</code>, E <code>[x, y, x+d, y+w]</code>, W <code>[x&minus;d+1, y, x+1, y+w]</code>, N <code>[x, y&minus;d+1, x+w, y+1]</code>. <code>rackRect</code> is a rack's body plus <code>REAR_CLEAR_IN</code> behind it and <code>rackBodyRect</code> the body alone (likewise <code>inrowRectAt</code> and <code>inrowBodyRect</code>); <code>rackSize</code>, <code>modelSize</code>, <code>hotDir</code>, <code>widthDir</code>. A cooling unit or ISP box is a square from its top-left <code>gridCell</code> (<code>coolRect</code>, <code>uplinkRect</code>). <code>standers(room)</code> lists the racks and in-row coolers with their rectangles; <code>rectsOverlap</code>, <code>rectHas</code>, <code>rectInRoom</code>, <code>rectPlaceable</code> (inside the walls and off blocked floor), <code>blockRect</code> and <code>rectFits</code> (<code>'out-of-bounds'</code>, <code>'occupied'</code> or <code>'wall'</code>) do the checks.</li>
+  <li><strong>Engine.</strong> The heat field, the aisles and the cooling cells keep the model tuned on 1 ft cells. <code>engine.coarseRoom(room)</code> is a copy of the room on <code>HEAT_CELL_IN</code> (12 in) cells: the size in feet, rounded; a rack 2 cells wide, centered on its real width, its 3 ft drawn back on its real back so the hot aisle between two rows keeps its real width; an in-row cooler 1 cell wide, its back on its real back; a cooling unit on the 2 &times; 2 cells nearest its square; a 1 ft edge walled when 6 or more of its 12 inch edges are (the commonest type among them); a cell blocked when half or more of it is. It sets <code>tileFeet</code> 1, so <code>engine.gridK</code> gives k = 2. <code>computeHeatField</code>, <code>hotAisleInfo</code> and <code>bypassAir</code> take an inch room and work on its <code>coarseRoom</code>; the totals (power, cooling, cost, floor area, wall cost) read the inch room itself.</li>
+  <li><strong>Old network codes.</strong> A code without <code>nm</code> is from before N12: <code>rehydrate</code> reads its <code>al</code> as 1, its <code>ir</code> as 0.5 and its <code>br</code> as 0, so its network numbers never change. Saving it again writes <code>nm</code> and those values.</li>
+  <li><strong>Old share codes.</strong> A code without <code>gi</code> is from before the inch grid. <code>rehydrate</code> reads it in its old tiles (2 ft, or 1 ft with <code>gf</code> 1; the old default room was 9 &times; 8 tiles) and <code>room.fromLegacy(room, tileFeet)</code> converts it in place: each tile becomes 24 or 12 in; a rack keeps its front face and side edge, so a 24 by 36 in rack lands exactly where it was drawn and a deeper model reaches further back; an in-row cooler keeps its front face, centered on the tile it covered; cooling units and ISP boxes keep their corner; blocked tiles become rectangles; each wall edge becomes 24 or 12 inch edges; a door becomes 36 in, centered on the 2 ft it covered or moved the least that fits. It returns <code>{ ok, notes }</code>, the notes naming anything that now overlaps or leaves the floor.</li>
+  <li><strong>2D.</strong> <code>ui.cellPx</code> is pixels per inch, fractional and kept to a whole number of pixels per foot (<code>MIN_PX_IN</code> 0.5 to <code>MAX_PX_IN</code> 10); grid lines are drawn every foot. Placement centers a rack's or cooler's body on the pointer (<code>pointToStander</code>), cooling units and ISP boxes drop centered on it (<code>pointToBlock</code>), and drags move by the pointer's travel in whole inches from where the object started (<code>dragDelta</code>), so the grab point stays put. Paste looks one footprint over, then scans the floor in 6 in steps (<code>SCAN_IN</code>). Block Tiles paints the square foot under the pointer, and Shift+drag blocks a rectangle to the inch; the blocked floor draws as one box per rectangle. Draw Walls drags a straight run, and a click takes down or retypes the run under the pointer (<code>wallRunNear</code>). Add Doors (<code>toggleDoorAt</code>) adds or removes an outer door when the click is within a few pixels of the outline (<code>nearestEdge</code>), else puts a 36 in door centered on the click into the nearest wall run, or takes out the door whose line or swing is under it (<code>interiorDoorAt</code>); open floor gets a toast.</li>
+</ul>
+
+<h2 id="encoding-module">encoding: the share code</h2>
+<ul>
+  <li><code>SUPPORTED_VERSION</code> is 1.</li>
+  <li><code>encodePayload({ name, lab }, state)</code>: builds <code>{ v, name, lab, ts, s }</code> with <code>s</code> the stripped state (the internal <code>stripState</code>, <code>stripRack</code> and <code>stripWalls</code>), JSON-stringifies it and compresses it with <code>LZString.compressToEncodedURIComponent</code>.</li>
+  <li><code>cleanupInput(s)</code>: trims whitespace, strips a leading <code>&lt;</code> and a trailing <code>&gt;</code>, drops trailing <code>.,;:</code>. Every decode runs through it.</li>
+  <li><code>decode(raw)</code> → <code>{ ok: true, payload }</code> or <code>{ ok: false, error, message }</code>, <code>error</code> one of <code>empty</code>, <code>decompress</code>, <code>json</code>, <code>shape</code>, <code>version</code>. <code>decodeUrlOrCode(raw)</code> takes a bare code or a full URL (the text after <code>#</code>).</li>
+  <li><code>rehydrate(payload)</code>: rebuilds a full state from the defaults. Racks, devices, cool sources, uplinks and raceways get fresh ids; positional references (link endpoints, a PDU's UPS feed <code>fu</code>) are resolved after the racks exist; a site's name loses <code>&lt;</code> and <code>&gt;</code> and is cut to 40 characters; a link survives only if its source is a rack or site and its target is not a site; a cool source missing its cost or watts takes the seed's.</li>
+  <li><code>applyHashIfPresent()</code>: decodes <code>location.hash</code> and returns the rehydrated state, or <code>null</code>.</li>
+  <li><code>setHash(code)</code> and <code>clearHash()</code> (the latter with <code>history.replaceState</code>), and <code>buildHash()</code> (UI36): the <code>#fragment</code> the build on screen grew from, the page's own at load or whatever <code>setHash</code> or <code>clearHash</code> wrote last. A code pasted into the address bar of an open tab changes <code>location.hash</code> without loading it, so it is not this one.</li>
+  <li><code>selfCheck(state)</code>: encode, decode, rehydrate, then compare the room size, racks (model, U, cost, lease), cool sources (role, kind, facing, size), blocked floor, walls, wall types, doors, raceways, uplinks and links. A mismatch logs a <code>[hotrack] selfCheck</code> warning. It runs at boot.</li>
+</ul>
+
+<h2 id="share-code-schema">Share-code schema (v1)</h2>
+<p>The payload before compression. Keys marked <code>?</code> are left out at their default, which is what keeps codes short.</p>
+<pre><code>{
+  "v": 1,
+  "name": "", "lab": "",                  // from the Generate URL/Load State modal
+  "ts": "2026-12-07T12:00:00.000Z",
+  "s": {
+    "v": 1,
+    "gi": 1,                              // CFG3: laid out in inches (absent = an old tile code)
+    "W": widthTiles, "H": heightTiles,    // always written
+    "cb": coolingBtu, "pw": powerWatts,   // always written
+    "dt"?: desiredTempF,                  // left out at 65
+    "nm": 1,                              // N12: the average-load network model (absent = an old code)
+    "al"?: netLoadPct,                    // left out at 0.1
+    "ir"?: intraRackPct,                  // left out at 0.4
+    "br"?: betweenRackPct,                // left out at 0.4
+    "r"?: [{                              // racks
+      "id": "r1", "gridCell": [x, y],
+      "m"?: modelCid,                     // left out for "rack-std-48u"
+      "o"?: "E|S|W",                      // left out for "N"
+      "u"?: rackUnits,                    // left out at 48
+      "mw"?: maxWatts,                    // left out at 10000
+      "cp"?: 1,                           // R7: the cap follows the PDUs
+      "label"?: "", "dsc"?: description, "c"?: color,
+      "cost"?: frame cost,                // left out at 1200
+      "rmo"?: frame lease a month,        // left out at 35
+      "rent"?: 1,                         // the frame is leased
+      "pi"?: [dx, dy], "po"?: [dx, dy],   // N4: moved IN and OUT ports
+      "s"?: [{ "u": uStart, "cid": "...",
+               "l"?: 1,                   // locked
+               "r"?: 1,                   // leased
+               "fu"?: [rackIdx, slotU] }] // E18: a PDU's feed, as a positional ref
+    }],                                   // R6: a rail device rides in "s" with u -1 (left) or -2 (right)
+    "cc"?: [ entry, ... ],                // the custom catalog, whole
+    "cs"?: [{ "k": "o|f|i", "g": [x, y], "cfm", "t", "co", "w",
+              "rl"?: "r",                 // a return; else a supply
+              "or"?: "N|E|S|W",           // an in-row cooler's facing (k "i")
+              "sz"?: [w, d] }],           // its size, when not 12 x 36
+    "up"?: [{ "g": [x, y], "m": maxBps,
+              "co"?: cost, "w"?: watts, "cm"?: cost a month,
+              "k"?: "s", "n"?: name,      // N9: a remote site
+              "md"?: "f", "d"?: demandBps }],  // fiber (copper left out), its traffic
+    "ln"?: [[["r"|"u", idx], ["r"|"u", idx]], ...],  // links: rack or uplink by position
+    "rw"?: [{ "g": [x, y], "l": len, "c"?: cid,
+              "o"?: "v",                  // east-west left out
+              "w"?: widthIn,              // left out at 12
+              "f"?: dollars a foot }],     // left out at 0
+    "sc"?: state.scenario,                // the scenario object, whole
+    "gen"?: { "kw", "ts" },               // E4: generator
+    "du"?: { "kw", "rt", "co", "w" },     // E17: room-level UPS
+    "bk"?: [x, y, w, h, ...],             // blocked floor, canonical rectangles, flattened
+    "wl"?: [[o, x, y, len, type?], ...],  // W1: wall runs; o 0 = 'h', 1 = 'v';
+                                          //     type "b", "g" or "c", left out for drywall
+    "wd"?: [o, x, y, ...],                // W3: the wall records holding a door, flattened
+    "wf"?: [o, x, y, ...],                // W4: the interior doors hinged on the other jamb
+    "wt"?: "nsew",                        // W2: outer types as d, b, g, c; left out for "dddd"
+    "xd"?: [[wall, pos, 1?], ...],        // W3: the other outer doors; 1 flips the hinge
+    "d"?: { "w", "p", "f"? }              // the first door, left out at south center unflipped
+  }
+}</code></pre>
+<p>Device ids are not stored; <code>rehydrate</code> issues fresh ones, which is why the UPS feed and the links use positions. A code written for the inch grid always carries <code>W</code>, <code>H</code>, <code>cb</code> and <code>pw</code>, so a later change to the starter room can't change a saved build. <code>selfCheck</code> at boot guards the symmetry between <code>stripState</code> and <code>rehydrate</code>: add a key to both, and to <code>selfCheck</code>'s comparison.</p>
+<p>The Generate URL/Load State modal gives the URL as the page's address (origin, path and query) plus <code>#</code> and the code; Load accepts either form through <code>decodeUrlOrCode</code>.</p>
+
+<h2 id="scenarios-module">scenarios: the CSV library</h2>
+<p><code>Hotrack.scenarios</code> exports <code>LIBRARY</code> (filled at boot), <code>CATEGORY_ORDER</code> (<code>Templates</code>, <code>Introductory</code>, <code>Basic</code>, <code>Advanced</code>, <code>Complex</code>; other categories follow), <code>getMeta(name)</code> (case-insensitive), <code>titleFor(meta)</code>, <code>loadScenario(name)</code>, <code>loadCsvScenarios()</code>, <code>onScenarioLoad(fn)</code> and <code>parseCsv(text)</code>, which handles quoted fields. Each row of <code>files/scenarios.csv</code> has five columns:</p>
+<pre><code>category,name,description,notes,state_code</code></pre>
+<p><code>state_code</code> is a full share code: the room, the pre-placed gear, the custom catalog and <code>state.scenario</code>, so everything the student sees rides in the code. <code>loadScenario(name)</code> is decode then rehydrate; <code>titleFor</code> decodes the code once to read <code>scenario.title</code> and caches it. The scenario object is <code>{ id, title, goalText, locked, brief?, acceptance? }</code>, where <code>locked</code> may hold <code>budgetUsd</code>, <code>coolingBtu</code>, <code>powerWatts</code> and <code>allowedCategories</code> (which limits the palette's devices, not its rack frames). <code>acceptance</code> (UI5) is the grade rubric <code>engine.evaluateAcceptance</code> reads; it survives the round trip because <code>stripState</code> passes <code>state.scenario</code> whole.</p>
+<p>The file holds 25 rows: Templates 3, Introductory 3, Basic 6, Advanced 3, Complex 3 and SCHN 011 7. Author rows in the app, not by hand: build the room, then copy the code from Generate URL/Load State or the CSV row from the Scenario Builder (<strong>Copy CSV row</strong>). If the file fails to load, the library is empty and the app still runs.</p>
+<p>A faculty member's own scenarios arrive through <strong>Load Scenario</strong> (menu), which reads a CSV file and adds its rows to <code>LIBRARY</code> with <code>external: true</code>; the library lists them apart. <strong>Save Scenario</strong> in the Scenario Builder downloads a one-row CSV.</p>
+
+<h2 id="engine-module">engine: summaries, findings and heat</h2>
+<p>The engine is pure: no DOM and no state of its own. Most functions take <code>(room, catalog)</code>, where <code>catalog</code> is the room state too (so the function can reach <code>state.customCatalog</code>).</p>
+
+<h3 id="engine-summaries">Summaries and money</h3>
+<ul>
+  <li><code>rackRecords(rack)</code> (R6): a rack's device records, the U slots then the side rails.</li>
+  <li><code>summarizeRack(rack, catalog)</code> → <code>{ uUsed, uMax, watts, maxWatts, btu, pdu, capFromPdus, bwUpBps, bwDownBps, abilities, vmCapacity, gpuCount, storageTB, cost, rentMo, deviceCount, overU, overWatts, ups: { count, capW, protectedW, runtimeMin, overload, hasCritical } }</code>. A switch adds no VMs, GPUs or storage. A leased device adds its lease to <code>rentMo</code> instead of its price to <code>cost</code>. <code>maxWatts</code> is the cap in force: the PDUs' rating when <code>capFromPdus</code> is set and above 0, else the typed <code>maxWatts</code>.</li>
+  <li><code>rackPduCap(rack, catalog)</code> (R7) → <code>{ watts, count, list, unrated }</code>, the sum of <code>data.pduRating(e).watts</code> over the rack's PDUs, rails included.</li>
+  <li><code>summarizeRoom(room, catalog)</code> totals the racks and returns <code>watts</code>, <code>btu</code>, <code>powerCost</code>, <code>ispCostMo</code>, <code>rentCostMo</code>, <code>ispUsage</code>, <code>ispCapBps</code>, <code>resilience</code>, <code>bwUpBps</code>, <code>bwDownBps</code>, <code>vmCapacity</code>, <code>gpuCount</code>, <code>storageTB</code>, <code>cost</code>, <code>equipCost</code>, <code>coolCost</code>, <code>wallCost</code>, <code>racewayCost</code>, <code>racewayFeet</code>, <code>coolWatts</code>, <code>deviceCount</code>, <code>rackCount</code>, <code>abilities</code>, <code>powerCap</code>, <code>coolingBase</code>, <code>coolingAdded</code>, <code>coolingCap</code>, <code>powerHeadroom</code>, <code>coolingHeadroom</code> and <code>perRack</code>. <code>cost</code> is the capex: equipment, rack frames, uplinks and the room UPS (<code>equipCost</code>), plus cooling (<code>baseCoolCost</code> and the cool sources), walls and raceways. <code>ispCapBps</code> totals the ISPs at least one rack links into, which is what <code>minUplinkGbps</code> grades.</li>
+  <li><code>powerCost(watts)</code> (E9, progressive electricity), <code>ispCost</code> and <code>ispUsage</code> (E10), <code>upsCapacityVA(e)</code> and <code>upsCapacityW(e)</code> (VA &times; 0.9), <code>tco(room, catalog, years)</code> (E5: <code>{ years, capex, opexPerYear, opex, total, series, crossoverYears }</code>, 3 years by default, leases counted as opex), <code>pue(room, catalog)</code> (E15: IT watts plus fan watts plus the heat over a COP of 3.5, over IT watts).</li>
+  <li><code>powerResilience(room, catalog)</code> (E4, E17, E18): each rack's UPS covers its own rack first, then its spare covers racks whose PDU feeds it (<code>feedUps</code>), then the room UPS covers what is left. Returns the <code>tier</code> (<code>none</code>, <code>off</code>, <code>ups</code> or <code>generator</code>), the runtime and <code>byRack</code>.</li>
+  <li><code>wallCost(room)</code> (W1, W2): each interior wall record (one inch) at its type's <code>costPerFt</code>, plus each outer wall that isn't drywall along its floor. <code>racewaysCost(room)</code> (N10), <code>roomAreaSqFt</code>, <code>blockedMask</code>.</li>
+  <li><code>estimateRoomTemp(room, catalog)</code> → <code>{ f, c }</code>: <code>desiredTempF</code> plus 10 F for each 1.0 of heat over cooling capacity, capped at 140 F.</li>
+</ul>
+
+<h3 id="engine-findings">Findings and acceptance</h3>
+<ul>
+  <li><code>validateBuild(room, catalog)</code> → <code>[{ severity, code, location, message }]</code>. Codes: <code>RACK_OVER_U</code>, <code>RACK_OVER_WATTS</code>, <code>RACK_NO_UPS</code>, <code>RACK_UPS_OVER</code>, <code>MISSING_DEVICE_DEF</code>, <code>SLOT_OVERLAP</code>, <code>ROOM_OVER_POWER</code>, <code>ROOM_OVER_COOLING</code> (only when the room has base cooling), <code>COOL_RECIRC</code> (the returns take back under 85% of the supply air), <code>COOL_BYPASS</code>, <code>ROOM_OVER_BUDGET</code> (<code>scenario.locked.budgetUsd</code>), <code>BW_NEG</code>, <code>ROOM_GEN_UNDERSIZED</code>, <code>ROOM_GEN_TRANSFER</code>, <code>RACK_SWITCH_OVER</code>, <code>LINK_OVER</code>, <code>UPLINK_OVER</code>, <code>RACK_NO_UPLINK</code> and <code>ROOM_HOTSPOT</code> (the heat field's <code>peak</code> over 1,500, only when cool sources are placed and the cooling covers the load). The Issues chips label each code from <code>FINDING_LABELS</code> in <code>ui.js</code>; give a new code a label there.</li>
+  <li><code>evaluateAcceptance(room, catalog)</code> (UI5) → <code>{ rows: [{ key, label, ok, detail }], metCount, total, passed }</code>, or <code>null</code> when the scenario has no <code>acceptance</code>. Keys: <code>minVms</code>, <code>maxVms</code>, <code>minGpus</code>, <code>maxGpus</code>, <code>minStorageTb</code>, <code>maxStorageTb</code>, <code>minRacks</code>, <code>maxRacks</code>, <code>maxBudget</code>, <code>maxWatts</code>, <code>maxBtu</code>, <code>minUplinkGbps</code>, <code>maxPue</code>, <code>mustHaveUps</code>, <code>mustHaveGenerator</code>, <code>noErrors</code>; unknown keys are ignored.</li>
+</ul>
+
+<h3 id="engine-connections">Connections</h3>
+<ul>
+  <li><code>rackNetBw(rack, catalog)</code> → <code>{ cap, demandRaw }</code>: the <code>bwUpBps</code> of the rack's switches as its capacity, and that of everything else as its raw demand.</li>
+  <li><code>trafficMix(room)</code> (N12) gives <code>{ load, inRack, between, internet }</code> from <code>netLoadPct</code>, <code>intraRackPct</code> and <code>betweenRackPct</code>; a room without <code>netLoadPct</code> reads as the old model (1, 0.5, 0, 0.5).</li>
+  <li><code>connInfo(room, catalog)</code> (N4, N12) takes each rack's port speed (<code>rackNetBw</code>'s <code>demandRaw</code>) times the load and splits it by the mix. The rack whose OUT goes to the ISP, or the top of a chain with none, is the core: a link into a rack carries its subtree's between racks plus internet traffic, a link into the ISP the internet traffic only, so between racks traffic stops at the core. It returns <code>racks</code> (each <code>{ cap, line, demand, between, internet, inbound, flow, outTo, over, reachesIsp }</code>: <code>line</code> the port speed, <code>demand</code> what leaves the rack, <code>inbound</code> what its IN takes, <code>flow</code> what its OUT carries), <code>sites</code>, <code>uplinks</code> (ISPs only), <code>links</code>, <code>connectedRackIds</code> and <code>mix</code>, each with load against capacity. <code>RACK_SWITCH_OVER</code> still compares <code>demandRaw</code>, the full port speed, with the switches. A remote site (N9) feeds its <code>demandBps</code>, all of it internet traffic, into the rack it links to and comes back under <code>sites[id]</code> (<code>cap</code>, <code>demand</code>, <code>flow</code>, <code>over</code>, <code>reachesIsp</code>); its links carry <code>site: true</code>. A site over its <code>maxBps</code> raises <code>LINK_OVER</code>.</li>
+</ul>
+
+<h3 id="engine-cooling">Cooling capacity and bypass air</h3>
+<ul>
+  <li><code>coolSourceBtu(c)</code> is a supply's nameplate, 1.08 &times; CFM &times; (75 &minus; <code>supplyTempF</code>); <code>returnDrainBtu(c)</code> a return's, 1.08 &times; CFM &times; 20 (<code>ROOM_RETURN_F</code> is 75). <code>totalCoolBtu</code>, <code>baseCoolCost</code>.</li>
+  <li><code>coolingCapacity(room)</code>: the base plant (<code>room.coolingBtu</code>) plus the supplies' BTU scaled by the share of their air the returns take back, min(1, return CFM / supply CFM). An in-row cooler counts as its own return, and the base plant adds its own return air. <code>coolingCap</code>, <code>ROOM_OVER_COOLING</code>, <code>ROOM_HOTSPOT</code> and <code>estimateRoomTemp</code> all read this one number.</li>
+  <li><code>getSourceCells(rack, W, H, catalog, k)</code>: a rack's heat, spread evenly over its exhaust band on the coarse cells (<code>rackLanes</code> gives each lane's intake, under and exhaust bands). <code>getCoolSourceCells(room, W, H, sets)</code> (E16): directional cooling deposits. A supply cools its cold-aisle cells (reduced on a hot aisle), a return drains the hot cells. An in-row cooler (E22) is split: its supply over the intake cells of the racks whose fronts sit within <code>INROW_REACH</code> (3 runs of 2 ft) of its front, its return over the exhaust cells of the racks whose backs sit within reach of its back, each rack weighted 1 / (1 + d); with no rack in reach, over its own front and back. The internal <code>buildAisleSets</code> and <code>zoneFor</code> classify each cell hot, cold or neutral.</li>
+  <li><code>hotAisleInfo(room)</code> (UI7): racks back to back across a narrow aisle are contained, and their heat deposit is halved. It returns <code>contained</code>, the aisles, and the coarse <code>cell</code>, <code>W</code> and <code>H</code>.</li>
+  <li><code>bypassAir(room, catalog)</code> (E23) → <code>{ supplyCfm, rackCfm, bypassCfm, frac, fanW, pools, bySource, flagged }</code>, on the coarse room. A floor or overhead supply on a rack's intake cells, or a floor supply under a rack, feeds that rack and every rack whose intake lies within one 2 ft run of it (so a cold aisle pools); an in-row cooler feeds the racks within <code>INROW_REACH</code> of its front; a supply on a hot cell feeds none. Supplies that share a rack pool together (union-find), and a pool's bypass is its supply CFM beyond its racks' draw (<code>btu / (1.08 &times; 20)</code> each). <code>fanW</code> is each pool's fan watts times its bypass share. A pool at or over <code>BYPASS_WARN</code> (0.3) and 100 CFM raises <code>COOL_BYPASS</code> on its first rack, naming it "Row A" when its racks share a one or two letter label prefix, else listing them; supplies that feed no rack share one room-level finding. <code>flagged</code> holds the warned pools' supplies, which <code>renderCoolSources</code> and <code>renderRacks</code> tint (<code>.hr-cool-bypass</code>, <code>--byp</code>).</li>
 </ul>
 
 <h2 id="heat-algorithm">Heat-diffusion algorithm</h2>
-<p>Inside <code>engine.computeHeatField</code>:</p>
-<pre><code>S = Float32Array(W*H);                              // source map
+<p><code>engine.computeHeatField(room, catalog, opts)</code> → <code>{ field: Float32Array(W*H), max, peak, W, H, cell }</code>. An inch room is first turned into its <code>coarseRoom</code>, so <code>W</code> and <code>H</code> are the field's own, in feet, and <code>cell</code> is 12, the inches each value covers. On those 1 ft cells k = 2:</p>
+<pre><code>k2 = k * k                                     // 4
+iters = (opts.iterations || 12) * k2           // 6 * k2 when W*H &gt; 4000 * k2
+
+S = zeros(W*H)                                  // sources
+info = hotAisleInfo(room)
 for each rack r:
-  for each {x,y,btu} in getSourceCells(r):
-    S[y*W + x] += btu
+  f = info.contained[r.id] ? 0.5 : 1
+  for each {x, y, btu} in getSourceCells(r, W, H, catalog, k):
+    S[y*W + x] += btu * f
+for each {x, y, btu, drain} in getCoolSourceCells(room, W, H, buildAisleSets(...)):
+  S[i] = drain ? max(0, S[i] + btu) : S[i] + btu   // btu is negative
+S[i] = 0 for every blocked cell
 
-F = S.slice();
-for iter in 0..11:
-  F' = Float32Array(W*H)
-  for y in 0..H-1:
-    for x in 0..W-1:
-      i = y*W + x
-      n = (y>0)   ? F[i-W] : F[i]
-      s = (y&lt;H-1) ? F[i+W] : F[i]
-      w = (x&gt;0)   ? F[i-1] : F[i]
-      e = (x&lt;W-1) ? F[i+1] : F[i]
-      F'[i] = ((n+s+w+e+F[i]) * 0.2) * 0.92 + S[i] * 0.08
+wc = wallCoefficients(room, W, H, blocked)      // mode and k per side, trap per cell
+loss[i] = (0.92 + wc.trap[i] * 0.02 * k) ^ (1 / k2)
+drift (gx, gy) toward the placed returns and the in-row coolers' backs, if any
+
+F = S
+for it in 0 .. iters-1:
+  srcNow = ((it + 1) % k2 == 0) ? 0.08 : 0     // the source lands once per 2 ft pass
+  for each cell i (a blocked cell stays 0):
+    n, s, w, e = each side read through its wall mode
+    wN = wS = wW = wE = 0.2, tilted upwind by ADV_MAX * drift
+    F'[i] = (wN*n + wS*s + wW*w + wE*e + 0.2*F[i]) * loss[i] + S[i] * srcNow
   F = F'
-
-return { field: F, max: max(F), W, H }</code></pre>
-<p><code>getSourceCells</code> deposits the rack's total BTU on the cell on its hot-side neighbour (orientation N → row above; S → row below; etc.); if the neighbour is off-grid, the source falls back onto the rack's own cell. The 12-iteration loop is a 5-point Laplacian smoothing with a small loss factor and a source replenishment, giving a gradient that blooms outward from each source.</p>
-<p>Rendering: <code>display[i] = F[i] / max</code> clamped to <code>[0,1]</code>, interpolated through HSL stops (blue → green → yellow → red) by <code>engine.heatColor</code>. The overlay paints to a canvas with <code>globalAlpha = 0.55</code> and <code>pointer-events: none</code> so clicks pass through to racks.</p>
-<p>Walls (F26, W1, W2): the pseudocode above is the default room. Each side of each tile actually takes one of four modes from <code>wallCoefficients</code>: open floor reads the neighbour; a solid side (outer drywall or block, a blocked tile, a drywall or block interior wall) reads the tile's own value; a glass interior wall mixes <code>pass</code> of the neighbour with the rest of the tile's own value; and a glass or cage outer wall keeps <code>1 - leak</code> of the tile's own value, so heat escapes the room. A cage interior wall (<code>pass</code> 1) is open floor. The loss factor is <code>0.92 + 0.02 * trap</code>, where <code>trap</code> sums each side's type <code>trap</code> (1 for drywall, block and a blocked tile; 0.5 glass; 0 cage), which is the old per-wall count when every wall is drywall.</p>
-<p>The field runs on the room's <code>coarseRoom</code>, the 1 ft grid of CFG2 (k = 2, so each 2 ft pass is k&sup2; = 4 diffusion sub-passes, each keeping the k&sup2;-th root of the pass's loss, with the source added once at the end of each pass; wall <code>pass</code> and <code>leak</code>, <code>ADV_MAX</code> and <code>DRIFT_DECAY</code> are divided by k, the row against a wall takes k times the trap, and the field is multiplied by k&sup2; so a value reads as heat per 2 ft square and <code>HOTSPOT_BTU</code> and <code>HEAT_REF</code> hold). Adaptive cost guard: a coarse room with <code>W*H &gt; 4000 k&sup2;</code> cells drops to 6 passes. The default 18 &times; 16 ft room is 288 cells, well under it.</p>
-
-<h2 id="airflow-module">airflow - the Airflow layer (E24)</h2>
-<p>A room with enough cooling shows no heat on the heat map, which leaves a student asking where the heat went. <code>src/airflow.js</code> draws the air that carries it, on the fifth layer in 2D and behind the <strong>Airflow</strong> button in 3D. It reads the room and the catalog and changes nothing: no findings, no effect on the heat field or the totals.</p>
-<p>Public surface: <code>CELL_IN</code>, <code>RACK_RISE_F</code>, <code>model(room, catalog)</code>, <code>createSim(field, opts)</code>, <code>draw2D(ctx, sim, px, fade)</code>, <code>drawArrows(ctx, field, px)</code>, <code>colorRGB(u)</code>, <code>unitT(field, T)</code>, <code>legendGradient()</code>.</p>
-<h3>The model</h3>
+F *= k2                                         // a value reads as heat per 2 ft square
+max = max(F)
+peak = the hottest k x k window's mean</code></pre>
 <ul>
-  <li><strong>Cells.</strong> The inch room is laid out on <code>CELL_IN</code> (6 in) cells. A cell is solid when its center is in a rack body (<code>room.rackBodyRect</code>), an in-row cooler body (<code>room.inrowBodyRect</code>) or blocked floor. An air cell's edge is shut when 3 or more of its 6 inch edges carry a wall; a door counts as closed.</li>
-  <li><strong>Racks.</strong> A rack moves <code>btu / (1.08 &times; RACK_RISE_F)</code> CFM (<code>RACK_RISE_F</code> is 20 F), so an empty rack moves none. Its air runs in lanes across the body, from the open cell in front of its front face to the open cell behind its back face (the orientation names the hot side): the intake cell is a sink, the exhaust cell a source.</li>
-  <li><strong>In-row coolers.</strong> The reverse: the catalog <code>cfm</code> goes in at the back and out the front at <code>supplyTempF</code> (a CRD30 is 3,900 CFM at 51 F).</li>
-  <li><strong>Supplies and returns.</strong> A floor tile or ceiling diffuser acts over the open cells of its 24 in square. One wholly over a rack or cooler acts at that body's faces, a supply at its front and a return at its back (the Heat-Wave floor returns stand under the racks); otherwise one with no open cells grows outward to the nearest open ones.</li>
-  <li><strong>Balance.</strong> Each connected part of the floor gets a uniform source or sink for whatever its placed units leave unbalanced, so every part balances. The base plant (<code>room.coolingBtu</code>, <code>coolingBtu / (1.08 &times; 20)</code> CFM) has no place, so it only mixes its temperature in evenly.</li>
-  <li><strong>Solve.</strong> Successive over-relaxation of <code>&Sigma;(&phi;<sub>n</sub> &minus; &phi;<sub>c</sub>) = q<sub>c</sub></code> over each cell's open faces; the air across a face is <code>&phi;<sub>n</sub> &minus; &phi;<sub>c</sub></code> CFM (<code>fE</code>, <code>fS</code>). Velocity is <code>CFM / 17.5</code> in/s (a face 0.5 ft wide and 7 ft tall). Temperature comes from upwind mixing sweeps, clamped to 45 to 130 F.</li>
-  <li><strong>Color.</strong> Each room gets its own scale, <code>tLo</code> = the coldest air rounded and <code>tHi</code> = the hottest rounded, at least 20 F above <code>tLo</code>. The ramp runs blue, cyan, green, yellow, orange, red, plum, with no white, so streaks show on the light floor.</li>
-  <li><strong>Result.</strong> <code>{ cell, W, H, solid, openE, openS, vx, vy, vmax, T, tLo, tHi, q, fE, fS, lanes, bodies, spawn, moving, &hellip;, stats }</code>, where <code>stats</code> is <code>{ rackCfm, coolerCfm, supplyCfm, returnCfm, plantCfm, movingRacks, racks }</code>. The scenarios solve in 0 to 40 ms.</li>
+  <li><strong>Wall modes</strong> (F26, W1, W2). Each side of each cell takes one of four modes from <code>wallCoefficients</code>: open floor reads the neighbour; a solid side (outer drywall or block, a blocked cell, a drywall or block interior wall) reads the cell's own value, so heat reflects; a glass interior wall mixes <code>pass</code> of the neighbour with the rest of the cell's own value; a glass or cage outer wall keeps 1 &minus; <code>leak</code> of the cell's own value, so heat escapes. A cage interior wall (<code>pass</code> 1) is open floor. <code>trap</code> sums each side's type <code>trap</code>. The default room (drywall outside, no interior walls) must give exactly the same field whenever the wall code changes.</li>
+  <li><strong>Advection</strong> (E21). With returns placed, each cell gets a drift toward their CFM-weighted pull, fading with distance to the nearest (<code>DRIFT_DECAY</code> 0.12 / k a cell); the stencil then weights the upwind neighbour more (<code>ADV_MAX</code> 0.6 / k). The weights still sum to 1, so the pass stays stable. No returns, no drift.</li>
+  <li><strong>The 2 ft tuning.</strong> The constants were set on 2 ft cells. On 1 ft cells each pass is k&sup2; sub-passes, each keeping the k&sup2;-th root of the loss, the source added once at the end of each pass; only the row against a wall traps, so it takes k times the trap. Multiplying by k&sup2; keeps <code>HOTSPOT_BTU</code> (1,500) and <code>HEAT_REF</code> (3,000) valid.</li>
+  <li><strong>Rendering.</strong> <code>renderHeat</code> in <code>ui.js</code> maps each value to t = F / <code>HEAT_REF</code>, clamped to [0, 1]; a cell under 0.02 stays clear. <code>engine.heatColorRGB(t)</code> interpolates 9 HSL stops (<code>HEAT_STOPS</code>: deep blue, blue, cyan, green, lime, yellow, orange, red, dark red). The cells paint 1 px each onto a scratch canvas, which is drawn scaled up with smoothing onto <code>#hr-heat</code> at <code>globalAlpha</code> 0.55. The canvas has <code>pointer-events: none</code>, so clicks reach the racks. It is hidden on the Connections layer.</li>
+  <li><strong>Before deploying an engine change</strong>, load the previous <code>engine.js</code> into a second namespace and compare <code>computeHeatField</code> on every scenario: unless the change means to move the heat, the fields should match exactly.</li>
 </ul>
-<h3>The particles</h3>
+
+<h2 id="airflow-module">airflow: the Airflow layer (E24)</h2>
+<p>A room with enough cooling shows no heat on the heat map, which leaves a student asking where the heat went. <code>src/airflow.js</code> draws the air that carries it, on the Airflow layer in 2D and behind the <strong>Airflow</strong> toggle in 3D. It reads the room and the catalog and changes nothing: no findings, no effect on the heat field or the totals.</p>
+<p>Public surface: <code>CELL_IN</code>, <code>RACK_RISE_F</code>, <code>model(room, catalog)</code>, <code>createSim(field, opts)</code>, <code>draw2D(ctx, sim, px, fade)</code>, <code>drawArrows(ctx, field, px)</code>, <code>colorRGB(u)</code>, <code>unitT(field, T)</code>, <code>legendGradient()</code>.</p>
+<h3 id="airflow-model">The model</h3>
 <ul>
-  <li><code>createSim(field, { density, max, rackTop })</code> keeps <code>area &times; density</code> particles (2.5 a square foot in 2D, clamped 150 to 1600; 3.5 and 2200 in 3D). Display speed is compressed around 20 in/s (exponent 0.6, capped at 70) so slow air still visibly moves.</li>
+  <li><strong>Cells.</strong> The inch room is laid out on <code>CELL_IN</code> (6 in) cells. A cell is solid when its center is in a rack body (<code>room.rackBodyRect</code>) or an in-row cooler body (<code>room.inrowBodyRect</code>), or when blocked floor covers more than half of it. An air cell's edge is shut when half or more of its 6 inch edges carry a wall; a door counts as closed. A wall whose type has <code>pass</code> 1 (cage) shuts nothing, its doors included (E25).</li>
+  <li><strong>Racks.</strong> A rack moves <code>btu / (1.08 &times; RACK_RISE_F)</code> CFM (<code>RACK_RISE_F</code> is 20 F), so an empty rack moves none. Its air runs in lanes across the body from the open cell in front of its front face to the open cell behind its back face: the intake cell is a sink, the exhaust cell a source.</li>
+  <li><strong>In-row coolers.</strong> The reverse: the catalog <code>cfm</code> goes in at the back and out the front at <code>supplyTempF</code> (a Vertiv CRD30 row is 3,900 CFM at 51 F).</li>
+  <li><strong>Supplies and returns.</strong> A floor tile or ceiling diffuser acts over the open cells of its 24 in square. One standing wholly over a rack or cooler acts at that body's faces, a supply at its front and a return at its back; one with no open cells otherwise grows outward to the nearest open ones.</li>
+  <li><strong>Balance.</strong> Each connected part of the floor gets a uniform source or sink for whatever its placed units leave unbalanced. A part that touches an outer cage wall (<code>room.wallTypes</code>) takes it on its cells along that wall instead, weighted by the cage sides each touches, as the heat map leaks heat there (E25); <code>stats.cageOutCfm</code> and <code>cageInCfm</code> total it. The base plant (<code>room.coolingBtu</code>, <code>coolingBtu / (1.08 &times; 20)</code> CFM) has no place, so it only mixes its temperature in evenly.</li>
+  <li><strong>Solve.</strong> Successive over-relaxation of <code>&Sigma;(&phi;<sub>n</sub> &minus; &phi;<sub>c</sub>) = q<sub>c</sub></code> over each cell's open faces; the air across a face is <code>&phi;<sub>n</sub> &minus; &phi;<sub>c</sub></code> CFM (<code>fE</code>, <code>fS</code>). Velocity is CFM / 17.5 in/s (a face 0.5 ft wide and 7 ft tall). Temperature comes from upwind mixing sweeps, clamped to 45 to 130 F.</li>
+  <li><strong>Color.</strong> Each room gets its own scale: <code>tLo</code> is the coldest air rounded and <code>tHi</code> the hottest rounded, at least 20 F above <code>tLo</code>. The ramp runs blue, cyan, green, yellow, orange, red, plum, with no white, so streaks show on the light floor.</li>
+  <li><strong>Result.</strong> <code>model</code> returns the grid (<code>cell</code>, <code>W</code>, <code>H</code>, <code>solid</code>, <code>openE</code>, <code>openS</code>), the flow (<code>vx</code>, <code>vy</code>, <code>vmax</code>, <code>q</code>, <code>fE</code>, <code>fS</code>), the temperatures (<code>T</code>, <code>tLo</code>, <code>tHi</code>), what the particles need (<code>lanes</code>, <code>bodies</code>, <code>spawn</code>, <code>moving</code> and others) and <code>stats</code>: <code>{ rackCfm, coolerCfm, supplyCfm, returnCfm, plantCfm, cageOutCfm, cageInCfm, movingRacks, racks }</code>.</li>
+</ul>
+<h3 id="airflow-particles">The particles</h3>
+<ul>
+  <li><code>createSim(field, { density, max, rackTop })</code> keeps <code>area &times; density</code> particles (2.5 a square foot in 2D, clamped 150 to 1,600; 3.5 and 2,200 in 3D). Display speed is compressed around 20 in/s (exponent 0.6, capped at 70) so slow air still visibly moves.</li>
   <li>A particle reaching a sink is captured with the sink's share of that cell's throughput. Captured at a rack's front or a cooler's back, it crosses hidden in about 0.45 s and comes out the other face; captured at a return, it respawns at a supply, or else in a moving cell weighted by &radic;speed.</li>
   <li>Each particle carries a height (0 floor to 1 ceiling) for 3D: warm air rises, and a rack's front or a ceiling unit pulls it to its own height. <code>record()</code> keeps a 10 point trail.</li>
-  <li><code>setField(f)</code> swaps in a new solve without restarting the particles, so the streaks follow each edit.</li>
+  <li><code>setField(f)</code> swaps in a new solve without restarting the particles, so the streaks follow each edit. <code>step</code> advances them and <code>tempAt</code> reads the field.</li>
 </ul>
-<h3>Drawing</h3>
+<h3 id="airflow-drawing">Drawing</h3>
 <ul>
-  <li><strong>2D.</strong> <code>ui.js</code> owns a <code>#hr-air</code> canvas over the room (z-index 7, no pointer events, its backing store capped at 2.4 million pixels). <code>syncAir</code> builds or refreshes the field when <code>air.dirty</code> (set by <code>applyState</code> and the recompute timer); <code>airFrame</code> fades the canvas (<code>destination-in</code>, 0.88) and draws each particle's last move as a short segment, binned by color. It idles while the 3D view is open. With <code>prefers-reduced-motion</code> it draws <code>drawArrows</code> once instead. <code>.hr-air-mode</code> dims the heat map, shows the cooling units and makes the racks, coolers, doors and demarc inert. The details pane comes from <code>airflowHelp()</code>: the legend, the CFM rows and one verdict line.</li>
-  <li><strong>3D.</strong> <code>threed.js</code> runs a sim from <code>curState._src</code> with <code>rackTop</code> = the tallest rack over the ceiling. <code>airPoints</code> packs 8 floats a point for the point-sprite program (<code>ptProg</code>), sized by <code>canvas.height / 2 / tan(FOVY / 2)</code>; <code>drawAir</code> runs after the heat overlay. One loop, <code>tickAnim</code>, serves both the Connections beads and the air. The view opens with Airflow on when <code>NS.ui.currentLayer()</code> is <code>'airflow'</code>, and <code>snapshotView</code> keeps the toggle.</li>
+  <li><strong>2D.</strong> <code>ui.js</code> owns the <code>#hr-air</code> canvas over the room (<code>.hr-air</code>: z-index 7, no pointer events, its backing store capped at 2.4 million pixels). <code>syncAir</code> builds or refreshes the field when <code>air.dirty</code> is set (by <code>applyState</code> and the recompute); <code>airFrame</code> fades the canvas (<code>destination-in</code>, 0.88) and draws each particle's last move as a short segment, binned by color. It idles while the 3D view is open, and <code>stopAir</code> ends it off the layer. With <code>prefers-reduced-motion</code> it draws <code>drawArrows</code> once instead. <code>.hr-air-mode</code> dims the heat map, shows the cooling units and makes the racks, coolers, doors and demarcs inert. With nothing selected, the Detail pane shows <code>airflowHelp()</code>: the legend, the CFM rows and one verdict line.</li>
+  <li><strong>3D.</strong> <code>threed.js</code> runs its own sim from the real state with <code>rackTop</code> the tallest rack over the ceiling (<code>startAir</code>). <code>airPoints</code> packs 8 floats a point for the point-sprite program (<code>ptProg</code>), sized by <code>canvas.height / 2 / tan(FOVY / 2)</code>; <code>drawAir</code> runs after the heat overlay. One loop, <code>tickAnim</code>, serves both the Connections beads and the air.</li>
   <li><strong>The 2D limit.</strong> The plan can't route air over the rack tops, so an overhead return pulls its air around the ends of the rows.</li>
+</ul>
+
+<h2 id="ui-module">ui: panes, layers and editing</h2>
+<p>Public surface: <code>mount(root, initialState, deps)</code>, <code>setState(state)</code>, <code>getState()</code>, <code>onChange(fn)</code>, <code>scheduleRecompute()</code>, <code>toast(msg)</code>, <code>armPlace(mode)</code>, <code>cycleCoolMode()</code>, <code>setLayer(key)</code>, <code>layerList()</code>, <code>currentLayer()</code>, <code>setViewOnly(on)</code>, <code>isViewOnly()</code>, <code>refreshReadout()</code>, <code>undo()</code>, <code>redo()</code>, <code>canUndo()</code>, <code>canRedo()</code>, <code>refreshUndoButtons()</code>, <code>paneFolded(which)</code> and <code>resetPanes()</code>. The module keeps its own state in one <code>ui</code> object (<code>selection</code>, <code>armed</code>, <code>drag</code>, <code>zoom</code>, <code>cellPx</code>, <code>rackZoom</code>, <code>rackView</code>, <code>paletteQueue</code>, <code>findingFilters</code>, <code>connTool</code>, <code>placeEntry</code>, <code>wallType</code>, <code>viewOnly</code>, and the recompute caches).</p>
+
+<h3 id="ui-panes">Pane layout</h3>
+<p><code>buildSkeleton</code> fills <code>#hr-app</code>, a CSS grid (UI34):</p>
+<ul>
+  <li><strong>Palette</strong> (<code>#hr-palette</code>): the 18 px <code>.hr-palette-tab</code> on the left edge, which opens over the room, or pinned open with <code>.hr-pal-pin</code>. See <a href="#ui-palette">The palette</a>.</li>
+  <li><strong>Room</strong> (<code>#hr-top</code>): the toolbar (the view-only badge <code>.hr-vo-badge</code>; <strong>+ Rack</strong>, <strong>Rotate</strong>, <strong>Remove</strong>, <strong>+ ISP</strong> and <strong>Fit</strong>; <code>#hr-toolbar-bars</code>, <code>#hr-room-readout</code>, <code>#hr-room-armed</code>), <code>#hr-headroom-bars</code>, then <code>#hr-room-view</code> around <code>#hr-room</code>. Inside <code>#hr-room</code> the layers stack in this order: <code>#hr-heat</code> (canvas), <code>#hr-room-grid</code>, <code>#hr-room-aisle</code>, <code>#hr-room-cool-floor</code>, <code>#hr-room-racks</code>, <code>#hr-room-walls</code>, <code>#hr-room-rw</code>, <code>#hr-room-cool-overhead</code>, <code>#hr-room-conn</code>, <code>#hr-room-demarc</code> and <code>#hr-air</code> (canvas). <code>#hr-toasts</code> follows.</li>
+  <li><strong>Detail pane</strong> (<code>#hr-rack</code>, right of the room): a toolbar (<code>#hr-rack-label</code>, <strong>Front</strong> and <strong>Back</strong>, <strong>Fit</strong>, <code>#hr-rack-readout</code>, and its fold arrow) over <code>#hr-rack-elev</code>, which holds the rack elevation, an edit form or a layer panel.</li>
+  <li><strong>Bottom pane</strong> (<code>#hr-bottom</code>, under the room and the Detail pane): its fold arrow and <code>#hr-details</code>.</li>
+  <li><code>#hr-divider-h</code> sits above the bottom pane and <code>#hr-divider-v</code> left of the Detail pane. <code>#hr-bot</code> (<code>.hr-pane-row</code>, <code>display: contents</code>) wraps the vertical divider and both lower panes so they place straight into the grid.</li>
+</ul>
+<p>The grid is <code>0fr minmax(0, 1fr) 6px var(--hr-detail-w, 32%)</code> by <code>var(--hr-split-v, 62%) 6px minmax(0, 1fr)</code>; the bottom pane spans columns 2 to 4. <code>.hr-app::before</code> is the gutter the palette tab sits in: 18 px, or the palette's whole width (<code>--hr-palette-w</code>) while <code>.hr-pal-pinned</code>, so the panes start right of a pinned palette. The header controls (the Layer pill, the scenario title, <strong>Scenarios ▾</strong> and the menu button) live in <code>index.html</code>, outside <code>#hr-app</code>.</p>
+
+<h3 id="ui-layers">Layers and floor tools</h3>
+<ul>
+  <li><strong><code>ui.armed</code> doubles as the active layer.</strong> <code>LAYERS</code> maps each key to its <code>ui.armed</code> value: <code>rack</code> (Racks) is <code>null</code>, <code>connections</code> (Connections) is <code>'connections'</code>, <code>overhead</code> (Overhead) is <code>'add-diffuser'</code>, <code>floor</code> (Raised Floor) is <code>'add-floor'</code> and <code>airflow</code> (Airflow) is <code>'airflow'</code> (E24). <code>currentLayer()</code> names the one showing (Racks for any other armed value), <code>layerList()</code> lists them, <code>cycleCoolMode()</code> steps to the next in that order and <code>setLayer(key)</code> jumps to one; both clear the connection tool, the armed palette entry and the selection. <code>applyState</code> returns to Racks.</li>
+  <li><strong>The Layer pill</strong> (<code>#hr-cool-badge</code>, colored by its <code>data-layer</code>) is a split button (UI40): its name half (<code>#hr-layer-cur</code>, act <code>cool-cycle</code>) calls <code>cycleCoolMode</code>, and its arrow (<code>#hr-layer-arrow</code>, act <code>layer-menu</code>) opens the pull-down (UI39, <code>#hr-layer-popup</code>). <code>menu.js</code> builds the pull-down from <code>ui.layerList()</code> on each open, one <code>.hr-layer-item</code> a layer with act <code>setlayer-&lt;key&gt;</code>; a press outside, Esc, or opening Scenarios or the menu closes it.</li>
+  <li><strong><code>renderArmed</code></strong> sets the mode classes on <code>#hr-app</code> (<code>.hr-cool-mode</code> with <code>.hr-cool-mode-overhead</code> or <code>.hr-cool-mode-floor</code>, <code>.hr-conn-mode</code>, <code>.hr-air-mode</code>), the pill's <code>data-layer</code> and "Layer: &lt;name&gt;" text, and the toolbar: <strong>+ Rack</strong> and <strong>Rotate</strong> show on Racks only, <strong>+ ISP</strong> on Connections only.</li>
+  <li><strong>Other armed values.</strong> <code>'add-rack'</code> (the <strong>+ Rack</strong> button, a rack frame or an in-row cooler from the palette) and the floor tools the Data Center Floor panel arms: <code>'block-tiles'</code>, <code>'draw-walls'</code> and <code>'add-doors'</code> (<code>isFloorTool</code>). Floor tools stay armed across undo and redo; Esc disarms them.</li>
+  <li><strong>Layer rules.</strong> The Connections layer hides the heat map and fades the raceways; the Airflow layer turns a floor click into clearing the selection and turns the right-click menu off.</li>
+</ul>
+
+<h3 id="ui-detail">The Detail pane and the bottom pane</h3>
+<ul>
+  <li><strong><code>renderRack</code></strong> fills the Detail pane by selection: a cool source → <code>renderCoolEditPane</code>; an uplink → <code>renderUplinkEditPane</code>; a raceway → <code>renderRacewayEditPane</code>; the floor → <code>renderRoomEditPane</code> (the Data Center Floor panel, with the floor tools); several racks → <code>renderMultiRackPane</code>; a link → <code>renderLinkPane</code>; a port → <code>renderPortPane</code>. With nothing selected it shows the layer's panel from <code>activeLayerInfo()</code> (the Airflow layer's is <code>airflowHelp()</code>), or on Racks the Data Center Floor panel. Otherwise it draws the selected rack's elevation, Front or Back (<code>ui.rackView</code>).</li>
+  <li><strong>The elevation.</strong> <code>renderRack</code> wraps the strip in <code>.hr-rack-row</code> with a <code>.hr-rail</code> on each side (swapped in the Back view); a rail device is <code>.hr-rail-dev</code> with <code>data-u-start</code> &minus;1 or &minus;2, and <code>railCableOverlay</code> draws the Back view's power cables to a rail PDU. The rails are <code>max(16, min(60, 22 &times; zoom))</code> px wide and take their width out of the strip's.</li>
+  <li><strong><code>renderDetails</code></strong> fills the bottom pane (<code>#hr-details</code>): the selected device with its editor, a multi-rack summary (<code>multiRackSummaryHtml</code>), the rack's info, the room totals with the <strong>3D View</strong>, <strong>TCO Report</strong> and <strong>Power Report</strong> buttons (<code>data-act-det</code> <code>threed-view</code>, <code>tco-report</code>, <code>power-runtime</code>), the scenario, the findings (<code>renderFindingsBlock</code>, filtered by <code>ui.findingFilters</code>) and the rubric (<code>renderRubricBlock</code>).</li>
+</ul>
+
+<h3 id="ui-palette">The palette</h3>
+<ul>
+  <li><code>#hr-palette</code> holds the tab (<strong>Equipment ›</strong>), the pin (<code>.hr-pal-pin</code>), the <strong>Add</strong> badge (<code>.hr-addcustom-badge</code>, act <code>add-custom</code>), the <strong>Extended</strong> badge (<code>.hr-extcat-badge</code>, act <code>toggle-extended-cat</code>), the search box (<code>.hr-pal-search</code>), the sort chips (<code>.hr-pal-chip</code>, <code>data-sort</code> cost, power, btu or u), the type filter (<code>select.hr-pal-type</code>), the clear button (<code>.hr-pal-clear</code>), the queue (<code>#hr-pal-queue</code>), the groups (<code>.hr-palette-groups</code>) and the resize handle (<code>.hr-palette-resize</code>).</li>
+  <li><code>renderPalette</code> merges the catalog (<code>data.mergeCatalog</code>, extended only with the badge on), drops devices outside the scenario's <code>allowedCategories</code> (rack frames always stay) and entries not tagged for the current layer, groups by <code>rack</code> then <code>data.CATEGORIES</code>, and applies the search, sort and type filter.</li>
+  <li><strong>Queue</strong> (UI6): Shift+click on an entry adds it to <code>ui.paletteQueue</code>; the next plain click on an empty rack slot drops the queue there, stacking upward, and what doesn't fit stays queued. Esc clears it.</li>
+  <li><strong>Layout prefs.</strong> <code>initPalettePrefs</code> restores the pin (<code>hotrack.palettePinned</code>), the width (<code>hotrack.paletteW</code>, 160 to 800 px, 280 by default) and the filter (<code>hotrack.palFilter</code>, JSON <code>{ q, sort, sortDir, type }</code>, removed while no filter is active). <code>setPalettePinned</code> toggles <code>.hr-palette-pinned</code> and <code>#hr-app</code>'s <code>.hr-pal-pinned</code>; <code>setPaletteWidth</code> sets <code>--hr-palette-w</code> on <code>#hr-app</code>. Resizing pins the palette.</li>
+</ul>
+
+<h3 id="ui-selection">Selection, keyboard and clipboard</h3>
+<ul>
+  <li><strong><code>ui.selection</code></strong> is one of <code>{ kind: 'none' }</code>, <code>{ kind: 'floor' }</code>, <code>{ kind: 'rack', rackId }</code>, <code>{ kind: 'racks', ids }</code>, <code>{ kind: 'device', rackId, uStart }</code>, <code>{ kind: 'coolSource', csId }</code>, <code>{ kind: 'uplink', upId }</code>, <code>{ kind: 'raceway', rwId }</code>, <code>{ kind: 'link', from, to }</code> or <code>{ kind: 'port', rackId, portWhich }</code>. <code>select()</code> sets it and re-renders. <code>applyState</code> keeps it when the thing still exists.</li>
+  <li><strong>Room presses</strong> dispatch by layer and tool: Connections → <code>handleConnPointerDown</code>; Block Tiles → <code>startBlockPaint</code> (Shift: <code>startBlockRect</code>); Draw Walls → <code>startWallDraw</code>; Add Doors → <code>toggleDoorAt</code>; Airflow → <code>startFloorPan</code>. Otherwise a demarc, a door, an in-row cooler, a rack (<code>startRackDrag</code>), a cool source or a raceway (<code>startRacewayDrag</code>) under the pointer takes the press; with a raceway armed on Overhead, <code>startRacewayDraw</code>. On open floor, Shift+drag runs <code>startMarquee</code> and a plain drag <code>startFloorPan</code>.</li>
+  <li><strong>Keyboard</strong> (skipped while typing in a field): R rotates; 0 resets the room zoom; Delete or Backspace removes the selection (the link, on Connections); Esc cancels a drag, then disarms <strong>+ Rack</strong>, a floor tool, a palette entry or the connection tool, and clears the queue (left to the modal while one is open); Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes; Ctrl+C copies; Ctrl+V or Ctrl+P pastes (Cmd works for Ctrl). View-only blocks R and Delete.</li>
+  <li><strong>Clipboards</strong>: <code>rackClipboard</code>, <code>deviceClipboard</code>, <code>coolClipboard</code> and <code>uplinkClipboard</code>, with <code>lastClipboardKind</code> deciding what Ctrl+V pastes. Raceways have no copy.</li>
+</ul>
+
+<h3 id="ui-recompute">Recompute, undo and view-only</h3>
+<ul>
+  <li><strong><code>scheduleRecompute()</code></strong> waits 80 ms, then runs <code>computeHeatField</code>, <code>summarizeRoom</code> and <code>validateBuild</code> and re-renders the room, details, Detail pane, top readout and scenario title (<code>renderScenarioTitle</code> sets <code>#hr-header-scenario</code> and the document title). <code>mutated()</code>, called after every successful edit, is <code>scheduleRecompute</code> plus <code>onChange</code> listeners plus an undo snapshot.</li>
+  <li><strong><code>applyState(st)</code></strong> swaps in a state, marks the airflow dirty, keeps a still-valid selection, returns to Racks and re-renders. <code>setState</code> is <code>applyState</code> plus <code>resetUndo</code> plus <code>threed.resetView</code>: use it for a new build, never for an edit.</li>
+  <li><strong>Undo</strong> keeps JSON snapshots, 50 deep (<code>pushUndoSnapshot</code>, <code>UNDO_DEPTH</code>). Undo and redo do nothing in view-only or mid-drag. <code>refreshUndoButtons</code> marks the menu rows <code>.hr-menu-disabled</code>.</li>
+  <li><strong>View-only</strong>: <code>setViewOnly(on)</code> mirrors into <code>room.setViewOnly</code>, toggles <code>.hr-view-only</code> on <code>#hr-app</code> (which hides the palette and shows <code>.hr-vo-badge</code>) and clears any armed tool or drag. Set by <code>?view</code>, <code>?ro</code> or Settings ▸ View-Only Mode; not stored.</li>
+</ul>
+
+<h3 id="ui-raceways-inrow">Raceways and in-row coolers in 2D</h3>
+<ul>
+  <li><strong>Raceways</strong> live on the Overhead layer. <code>renderRaceways</code> draws them in <code>#hr-room-rw</code> under the overhead diffusers (<code>.hr-rw</code> with <code>.hr-rw-ladder</code>, <code>.hr-rw-basket</code> or <code>.hr-rw-fiber</code>; <code>.hr-rw-sel</code>, <code>.hr-rw-preview</code>), shown on Overhead and faded and inert on Connections. With one armed (<code>armedRacewayEntry</code>), a press starts <code>startRacewayDraw</code>, whose drag takes its direction from the longer axis; otherwise a press picks one and <code>startRacewayDrag</code> moves it. A palette drop places a 4 ft east-west run (<code>racewayDropRun</code>, <code>dropRacewayAt</code>). <code>racewayAt</code>, <code>racewayRunFor</code> and <code>racewayRefusal</code> help.</li>
+  <li><strong>In-row coolers</strong> live on the Racks layer. <code>renderRacks</code> draws each at its own size as <code>.hr-inrow</code>, labeled C1, C2 and so on (<code>inrowLabel</code>), and <code>renderCoolSources</code> skips them. A palette entry for one arms <code>add-rack</code> with <code>ui.placeEntry</code> set (<code>armedInrowEntry</code>, <code>placeInrowAt</code>); selection is <code>{ kind: 'coolSource', csId }</code>, and R, Delete, drag, copy and paste work as for a rack.</li>
+</ul>
+
+<h2 id="drag-drop">Drag and drop model</h2>
+<p>Pointer Events, not the HTML5 Drag and Drop API (Firefox's <code>dragstart</code> has a long tail of quirks). <code>ui.drag</code> holds the drag in progress, by <code>kind</code>:</p>
+<table>
+  <thead><tr><th><code>kind</code></th><th>Started by</th><th>Moves</th></tr></thead>
+  <tbody>
+    <tr><td><code>palette</code></td><td><code>startPaletteDrag</code></td><td>a palette entry into a rack slot or onto the floor</td></tr>
+    <tr><td><code>place</code></td><td><code>startPlaceDrag</code></td><td>an entry being placed on the floor</td></tr>
+    <tr><td><code>device</code></td><td><code>startDeviceDrag</code></td><td>a device between slots and racks</td></tr>
+    <tr><td><code>rack</code></td><td><code>startRackDrag</code></td><td>a rack, or the selected group (<code>groupIds</code>)</td></tr>
+    <tr><td><code>coolSource</code></td><td><code>startCoolSourceDrag</code></td><td>a cooling unit or in-row cooler</td></tr>
+    <tr><td><code>uplink</code></td><td><code>startUplinkDrag</code></td><td>an ISP box or remote site</td></tr>
+    <tr><td><code>door</code></td><td><code>startDoorDrag</code></td><td>an outer door along the walls</td></tr>
+    <tr><td><code>port</code></td><td><code>startPortDrag</code></td><td>a rack's IN or OUT port, or a new link from it</td></tr>
+  </tbody>
+</table>
+<p>Global <code>pointermove</code>, <code>pointerup</code> and <code>pointercancel</code> listeners on <code>document</code> run <code>onDragMove</code> and <code>onDragEnd</code>; <code>cancelDrag</code> (Esc) and <code>finishDrag</code> clean up. The ghost (<code>makeGhost</code>) is a floating <code>div.hr-ghost</code> with <code>pointer-events: none</code>, so drop targets resolve with <code>document.elementFromPoint</code> on every move. A press that travels under 4 px is a click (selection only), more is a drag. Floor pan, the marquee, blocked-floor painting, wall drawing and raceway drawing and dragging run as self-contained gestures with their own listeners (<code>startFloorPan</code>, <code>startMarquee</code>, <code>startBlockPaint</code>, <code>startBlockRect</code>, <code>startWallDraw</code>, <code>startRacewayDraw</code>, <code>startRacewayDrag</code>).</p>
+
+<h2 id="pane-resize">Pane resize, pan and zoom</h2>
+<ul>
+  <li><strong>Dividers.</strong> <code>wireDivider</code>: <code>#hr-divider-h</code> sets <code>--hr-split-v</code> (15 to 85%) and <code>#hr-divider-v</code> sets <code>--hr-detail-w</code> (15 to 70% of the app's width), both on <code>#hr-app</code>; then it calls <code>renderRoom()</code> and <code>renderRack()</code> so the cell and row sizes recompute.</li>
+  <li><strong>Folds</strong> (UI34). <code>.hr-pane-toggle</code> buttons: <code>data-fold="detail"</code> (&#9656;, in the Detail pane's toolbar) and <code>data-fold="bottom"</code> (&#9662;, at the bottom pane's top right). <code>setFold</code> toggles <code>.hr-detail-folded</code> (columns <code>0fr minmax(0, 1fr) 0 30px</code>) or <code>.hr-bottom-folded</code> (rows <code>minmax(0, 1fr) 0 30px</code>) on <code>#hr-app</code>, hides the divider, saves <code>hotrack.detailFolded</code> or <code>hotrack.bottomFolded</code> and re-renders. <code>paneFolded(which)</code> reads it; <code>resetPanes()</code> unfolds both.</li>
+  <li><strong>Floor pan</strong> (UI35). A left drag that starts on open floor runs <code>startFloorPan</code>: past a 4 px threshold it scrolls <code>#hr-room-view</code> by the pointer's travel (<code>.hr-room-panning</code>); a release short of it is a click. <code>floorPannable()</code> (no palette entry armed, and the Racks, Overhead, Raised Floor or Airflow layer with no other tool) sets <code>.hr-room-pannable</code> for the open hand. <code>wireRoomPan</code> also pans on a right or middle drag (on Connections a right press on a port moves the port instead). On Racks, a right click that doesn't move opens a context menu: <code>showRackContextMenu</code>, <code>showCoolSourceContextMenu</code> for an in-row cooler, or <code>showFloorContextMenu</code> for open floor and doors.</li>
+  <li><strong>Room zoom.</strong> <code>computeCellPx()</code> = <code>floor(min(availW / W, availH / H) &times; ui.zoom &times; 12) / 12</code> px per inch, clamped 0.5 to 10. <code>setZoom</code> clamps <code>ui.zoom</code> to 0.4 to 4. The wheel over <code>#hr-room-view</code> zooms by 1.1 a notch (no Ctrl needed); <strong>Fit</strong> and the 0 key reset it to 1. <code>sizeHeatCanvas</code> applies <code>ui.cellPx</code>, and the room centers across the view when it is narrower.</li>
+  <li><strong>Rack zoom.</strong> <code>setRackZoom</code> clamps <code>ui.rackZoom</code> to 0.5 to 4 and scales both the row height (16 to 48 px a U, <code>MIN_ROW_PX</code>, <code>MAX_ROW_PX</code>) and the strip's width. The toolbar's <strong>Fit</strong> sets it so the strip fills the pane's width (<code>rackFitWidthZoom</code>). The wheel scrolls the elevation; Ctrl or Shift scrolls it sideways.</li>
+</ul>
+
+<h2 id="threed-module">threed: the 3D view</h2>
+<p><code>Hotrack.threed</code> exports <code>open(state)</code>, <code>close()</code> and <code>resetView()</code>. The menu's <strong>3D View</strong> and the bottom pane's <strong>3D View</strong> button call <code>open</code>, which builds the <code>.hr-3d</code> overlay: a WebGL canvas, the hint "Drag to pan · Right-drag to rotate · Wheel to zoom · Esc to exit", the <code>.hr-3d-toggle</code> buttons (<code>data-3d</code> <code>cooling</code>, <code>conn</code>, <code>heat</code>, <code>air</code>) and <strong>Exit 3D</strong>. The camera is locked to orbit: the Orbit, Walk and Fly selector is in the markup but hidden. The view opens with Airflow on when <code>NS.ui.currentLayer()</code> is <code>'airflow'</code>.</p>
+<ul>
+  <li><strong>World.</strong> One world unit is 2 ft. <code>worldState(st)</code> is a copy at 1/24 scale (<code>_ts</code>): each rack with its body box (<code>_box</code>, from <code>rackBodyRect</code>), cooling units and uplinks scaled, raceways with their box from <code>racewayRect</code>, the doors converted (<code>_doors</code>, <code>_dw</code> wide), the walls as runs from <code>wallRuns</code> plus the door records, and the real state kept for the blocked floor, the heat field and the air (<code>_src</code>). <code>UNIT_H</code> is 0.05 a U, and <code>roomCeilH</code> is the tallest rack plus 0.6, at least 1.</li>
+  <li><strong><code>buildStatic</code></strong> returns <code>{ content, floor, walls, ceil }</code>, with <code>walls</code> as <code>n</code>, <code>s</code>, <code>e</code> and <code>w</code> (an interior wall joins the side of the room it stands in), <code>glass</code> (the translucent panes) and <code>inner</code> (the walls along blocked floor). Racks draw at their real size with procedural faces (<code>pushDeviceFace</code>) or the panel art (3D12). In-row coolers draw from <code>inrowBox</code> as cabinets, blue front and orange back. Raceways go into the content mesh, never faded, with <code>pushRaceway</code> (the look from <code>racewayLookOf</code>), rungs at <code>ceilH &minus; 0.16</code> so the cables lie on them; a room with raceways drops the generic ceiling beams.</li>
+  <li><strong>Cutaway</strong> (3D9). Structure between the eye and the racks draws last at 25% opacity (<code>FADE</code>): a side's walls when the eye is past the room's center on that side, the floor from below, the ceiling from above. A wall along blocked floor fades only while the eye is on its blocked side.</li>
+  <li><strong>Overlays.</strong> <code>buildHeat</code> (the heat field on the floor), <code>buildCooling</code>, and the connections: <code>buildConn</code> draws the cables and <code>buildConnPaths</code> runs the traffic beads along them. An ISP's or site's demarc box mounts halfway up the nearest wall within 1.6 units of its center, else stands as a floor cabinet; <code>uplinkAnchor</code> looks along the box's row and column for outer walls, walls along blocked floor and interior walls, and the cables end on that box (3D14).</li>
+  <li><strong>Cables along raceways</strong> (N11). <code>racewayNet</code> joins the runs' center lines where they cross or butt (within 8 in, so a T meets the other tray's center line) and runs on one line across a gap of up to 14 in (a wall). <code>racewayPath</code> runs Dijkstra from the point on the network nearest one end to the point nearest the other, a move off the trays costing five times its length, and gives up (null) when going straight is cheaper or nothing joins them. <code>cableRoute</code> squares the legs and shifts each link into one of five lanes 0.09 apart (<code>cableLane</code>, kept out of the wall at a wall-mounted box). A room without raceways keeps the riser, an X run, a Z run and the drop.</li>
+  <li><strong>View memory</strong> (3D11). <code>close</code> runs <code>snapshotView</code>, keeping the camera and the four toggles; the next <code>open</code> runs <code>applyLastView</code>. <code>ui.setState</code> calls <code>resetView</code>, so a new build opens on the default camera.</li>
+</ul>
+
+<h2 id="menu-module">menu: header, menu and modals</h2>
+<p>Public surface: <code>init()</code>, <code>setTheme(mode)</code>, <code>toggleHiVis()</code>, <code>extendedEnabled()</code>, <code>extendedTitle()</code>, <code>toggleExtended()</code>, <code>showModal(html, fullscreen)</code>, <code>closeModal()</code>, <code>showNotesPopup()</code>, <code>closeNotesPopup()</code>, <code>reopenNotes()</code>, <code>showScenarioBuilder()</code>, <code>closeScenarioBuilder()</code>, <code>showTcoModal()</code>, <code>showPowerRuntimeModal()</code> and <code>kpisEnabled()</code>.</p>
+<ul>
+  <li><strong><code>buildMenu()</code></strong> fills <code>nav#hr-menu.ect-nav-menu</code>, opened by <code>#hr-menu-btn</code>:
+    <ul>
+      <li>New Build</li>
+      <li>Generate URL/Load State</li>
+      <li>Scenarios ▸ Load Scenario, Scenario Builder, Library ▸ (one flyout a category, plus the loaded external scenarios)</li>
+      <li>3D View</li>
+      <li>TCO Report</li>
+      <li>Power Report</li>
+      <li>Dark Mode (its state pill shows Auto, Dark or Light)</li>
+      <li>Settings ▸ High-Visibility Mode, Hide Notes, Show KPIs, View-Only Mode, Clear All Local Data (<code>.hr-menu-danger</code>)</li>
+      <li>Undo/Redo ▸ Undo (Ctrl+Z), Redo (Ctrl+Y)</li>
+      <li>Getting Started</li>
+      <li>More ▸ Docs, About</li>
+    </ul>
+  </li>
+  <li><strong>Header controls.</strong> <strong>Scenarios ▾</strong> (<code>#hr-scenlib-btn</code>, act <code>scenlib-menu</code>) opens <code>#hr-scenlib-popup</code>, the library by category; the Layer pill's pull-down is built here too (<code>buildLayerPopupHtml</code>). <code>fitFlyout</code> and <code>fitMenu</code> keep flyouts on screen (UI31, UI32).</li>
+  <li><strong><code>handleAct(act, target)</code></strong> is the one dispatcher for every <code>data-act</code>. <code>scenario-&lt;name&gt;</code> loads that scenario, clears the hash and shows its notes unless Hide Notes is on. <code>new</code> clears the hash and calls <code>ui.setState(room.createRoom())</code>. <code>gen-code</code> opens the Generate URL/Load State modal (Name, Lab, the code and its URL), and its Load runs <code>encoding.decodeUrlOrCode</code>. <code>clear-local</code> removes the ten <code>localStorage</code> keys, unfolds the panes, turns Hide Notes and Show KPIs off and Extended on, and shows a toast.</li>
+  <li><strong>The Scenario Builder</strong> (<code>showScenarioBuilder</code>) is a floating window (<code>.hr-builder-window</code>) that starts from the loaded scenario or a new one (Source) and edits its category, title, description, notes, goal, locks (budget, cooling, power) and CSV name. <strong>Copy CSV row</strong> and <strong>Copy state code</strong> copy for <code>scenarios.csv</code>; <strong>Save Scenario</strong> downloads a one-row CSV; <strong>OK</strong> applies the changes to the library entry and the live room, keeping a loaded scenario's <code>acceptance</code> and <code>allowedCategories</code>, which have no field.</li>
+  <li><strong>About</strong> calls <code>IzAbout.show</code>, loading <code>src/iz-about.js</code> first if it isn't there.</li>
+  <li><code>init()</code> applies the stored theme, hi-vis and toggles, builds the menu, wires the header, subscribes to <code>scenarios.onScenarioLoad</code>, closes the layer pull-down on a press outside it, and lets Esc close the menu, modal, scenario popup and layer pull-down.</li>
 </ul>
 
 <h2 id="theme-architecture">Theme architecture</h2>
 <ul>
-  <li><strong>Selector base</strong> - <code>html[data-theme="auto|light|dark"]</code> plus <code>html.hr-hivis</code>. CSS variables defined three times: <code>:root</code> (light), <code>html[data-theme="dark"]</code> (dark), and <code>@media (prefers-color-scheme: dark) html[data-theme="auto"]</code> (auto-when-OS-dark).</li>
-  <li><strong>Cycle</strong> - <code>Auto → Dark → Light → Auto</code>, matching <a href="../../../ene/app.js">ENE's <code>cycleDarkMode()</code></a>.</li>
-  <li><strong>Specificity gotcha</strong> - <code>html[data-theme="dark"] .ect-nav-menu a</code> is 0,2,2; <code>.ect-nav-menu a.hr-menu-danger</code> is only 0,2,1. The danger rule is spelled out per-theme in <code>styles.css</code> so the dark-mode <code>a</code> color doesn't override it. Watch for this when adding themed menu states.</li>
+  <li><strong>Selectors.</strong> <code>html[data-theme="auto|light|dark"]</code> plus <code>html.hr-hivis</code>. The CSS variables are set three times: <code>:root</code> (light), <code>html[data-theme="dark"]</code>, and <code>@media (prefers-color-scheme: dark)</code> around <code>html[data-theme="auto"]</code>. <code>index.html</code> starts at <code>data-theme="light"</code>.</li>
+  <li><strong>Cycle.</strong> <code>cycleTheme()</code> steps Auto → Dark → Light → Auto (<code>NEXT</code>), and <code>setTheme</code> saves <code>hotrack.theme</code>. Light is the default (<code>DEFAULT_THEME</code>); a stored choice wins. <code>toggleHiVis()</code> toggles <code>html.hr-hivis</code> and saves <code>hotrack.hivis</code>.</li>
+  <li><strong>Specificity trap.</strong> <code>html[data-theme="dark"] .ect-nav-menu a</code> is 0,2,2; <code>.ect-nav-menu a.hr-menu-danger</code> is only 0,2,1. The danger rule is spelled out per theme in <code>styles.css</code> so the dark-mode link color doesn't override it. Watch for this when adding a themed menu state.</li>
 </ul>
 
-<h2 id="firefox-reset">Reload rules</h2>
-<p>A reload, Ctrl+Shift+R included, keeps everything on every browser. The build on screen comes back from <code>sessionStorage</code> (UI36, user 2026-12-06: "I want the current scenario to stay loaded and the new code to load"). Every preference in <code>localStorage</code> is sticky: the theme, high visibility, hide notes, show KPIs, the Extended toggle (<code>hotrack.catalogExt</code>) and the palette layout (<code>hotrack.palettePinned</code>, <code>hotrack.paletteW</code>, <code>hotrack.palFilter</code>) and the folded panes (<code>hotrack.detailFolded</code>, <code>hotrack.bottomFolded</code>, UI34). Only Clear All Local Data removes them. Firefox used to clear the Extended toggle and the palette layout at every boot (the Izzy umbrella's reset rule); the user dropped that for Hotrack on 2026-12-06 (UI37). <strong>Nothing in boot may touch <code>location.hash</code></strong>: a URL-fragment load (<code>index.html#code</code>) rebuilds the state because <code>encoding.applyHashIfPresent()</code> reads it directly.</p>
+<h2 id="firefox-reset">Reload rules and stored preferences</h2>
+<p>A reload, Ctrl+Shift+R included, keeps everything on every browser. The build on screen comes back from <code>sessionStorage</code> (see <a href="#app-module">app</a>), and every preference in <code>localStorage</code> is sticky until Clear All Local Data removes it. <strong>Nothing in boot may touch <code>location.hash</code></strong>: a URL with a share code after the <code>#</code> rebuilds the state because <code>encoding.applyHashIfPresent()</code> reads it directly.</p>
+<table>
+  <thead><tr><th>Key</th><th>Store</th><th>Holds</th><th>Set by</th></tr></thead>
+  <tbody>
+    <tr><td><code>hotrack.theme</code></td><td>local</td><td><code>auto</code>, <code>light</code> or <code>dark</code></td><td>Dark Mode</td></tr>
+    <tr><td><code>hotrack.hivis</code></td><td>local</td><td>high visibility on or off</td><td>High-Visibility Mode</td></tr>
+    <tr><td><code>hotrack.hideNotes</code></td><td>local</td><td>scenario notes hidden</td><td>Hide Notes</td></tr>
+    <tr><td><code>hotrack.showKpis</code></td><td>local</td><td>KPIs shown (off by default)</td><td>Show KPIs</td></tr>
+    <tr><td><code>hotrack.catalogExt</code></td><td>local</td><td><code>'0'</code> turns the vendor tier off; anything else leaves it on</td><td>Extended badge</td></tr>
+    <tr><td><code>hotrack.palettePinned</code></td><td>local</td><td><code>'1'</code> while pinned</td><td>palette pin, resize</td></tr>
+    <tr><td><code>hotrack.paletteW</code></td><td>local</td><td>palette width, 160 to 800 px</td><td>palette resize</td></tr>
+    <tr><td><code>hotrack.palFilter</code></td><td>local</td><td>JSON <code>{ q, sort, sortDir, type }</code></td><td>palette search, sort, type</td></tr>
+    <tr><td><code>hotrack.detailFolded</code></td><td>local</td><td>Detail pane folded</td><td>its fold arrow</td></tr>
+    <tr><td><code>hotrack.bottomFolded</code></td><td>local</td><td>bottom pane folded</td><td>its fold arrow</td></tr>
+    <tr><td><code>hotrack.session</code></td><td>session</td><td><code>{ hash, code }</code>, the build on screen</td><td><code>app.js</code></td></tr>
+  </tbody>
+</table>
+<p>Clear All Local Data removes the ten <code>localStorage</code> keys; <code>hotrack.session</code> is per tab and ends with it. A new stored preference belongs in this table and in the <code>clear-local</code> handler in <code>menu.js</code>.</p>
 
-<h2 id="drag-drop">Drag/drop model</h2>
-<p>Uses Pointer Events, not the HTML5 Drag-and-Drop API. Reason: Firefox <code>dragstart</code> has a long tail of quirks (we hit them in hostbound). One global <code>pointermove</code> listener on <code>document</code> + per-element <code>pointerdown</code> handlers.</p>
-<p>State machine: <code>idle | palette-drag | rack-drag | device-drag | rack-place</code>. Ghost element is a floating <code>div.hr-ghost</code> with <code>pointer-events: none</code> so it doesn't steal hit-tests. Drop targets are resolved every <code>pointermove</code> via <code>document.elementFromPoint(e.clientX, e.clientY)</code>. Escape cancels any in-progress drag.</p>
-<p>Click-vs-drag threshold: 4 px. Below that a <code>pointerdown</code>/<code>pointerup</code> pair is treated as a click (selection only), above that as a drag.</p>
-
-<h2 id="pane-resize">Pane resize and zoom</h2>
+<h2 id="verification">Verifying a change</h2>
 <ul>
-  <li><strong>Grid (UI34)</strong> - <code>#hr-app</code> has columns <code>0fr minmax(0, 1fr) 6px var(--hr-detail-w, 32%)</code> (the palette's gutter, the room, the vertical divider, the Detail pane) and rows <code>var(--hr-split-v, 62%) 6px minmax(0, 1fr)</code>; the bottom pane spans columns 2 to 4. The gutter is the palette's 18 px tab, or its whole width (<code>--hr-palette-w</code>, set on <code>#hr-app</code>) while <code>.hr-pal-pinned</code>, so the panes start right of a pinned palette.</li>
-  <li><strong>Dividers</strong> - <code>#hr-divider-h</code> above the bottom pane sets <code>--hr-split-v</code> (15 % to 85 %), <code>#hr-divider-v</code> left of the Detail pane sets <code>--hr-detail-w</code> (15 % to 70 % of the app's width), both on <code>#hr-app</code>. The drag handler updates the variable, then calls <code>renderRoom()</code> + <code>renderRack()</code> so cell/row sizes recompute.</li>
-  <li><strong>Folds (UI34)</strong> - Preen's arrows: <code>.hr-pane-toggle</code> buttons with <code>data-fold="detail"</code> (&#9656;, in the Detail pane's toolbar) and <code>data-fold="bottom"</code> (&#9662;, at the bottom pane's top right). <code>setFold</code> toggles <code>.hr-detail-folded</code> (columns <code>... 0 30px</code>, the arrow mirrored) or <code>.hr-bottom-folded</code> (rows <code>... 0 30px</code>, the arrow turned over) on <code>#hr-app</code>, hides the divider, saves <code>hotrack.detailFolded</code> / <code>hotrack.bottomFolded</code> and re-renders. <code>ui.paneFolded(which)</code> reads it; <code>ui.resetPanes()</code> unfolds both for Clear All Local Data.</li>
-  <li><strong>Floor pan (UI35)</strong> - a left drag that starts on open floor runs <code>startFloorPan</code> (a 4 px threshold, then it scrolls <code>#hr-room-view</code> by the pointer's travel, <code>.hr-room-panning</code>); a release short of it is a click. <code>floorPannable()</code> (no armed tool, no palette entry armed) sets <code>.hr-room-pannable</code> for the open hand. Shift+drag runs <code>startMarquee</code>, which keeps the selection when Ctrl or Cmd is down too.</li>
-  <li><strong>Overhead zoom</strong> - <code>computeCellPx()</code> = <code>floor(min(viewW/W, viewH/H)) × ui.zoom</code>, clamped 12-96 px per cell. Wheel zooms (no Ctrl); Fit resets to 1; the room centers when smaller than the view.</li>
-  <li><strong>Rack-elevation zoom</strong> - <code>setRackZoom</code> scales <em>both</em> the per-row height AND the strip width. <code>ui.rackZoom</code> clamped 0.5-4.0×. The wheel scrolls (Ctrl or Shift+wheel sideways); Fit fits the strip's width (<code>rackFitWidthZoom</code>). The strip's natural height drives the <code>.hr-rack-elev</code> scroll on overflow. The side rails (R6) are <code>max(16, min(60, 22 x zoom))</code> px wide and take their width out of the strip's.</li>
+  <li><strong>Serve over HTTP.</strong> Run any static server in the repo root (for example <code>python -m http.server 8848</code>) and open <code>http://localhost:8848/index.html</code>. From the root, <code>../iz.css</code> resolves to the repo's own <code>iz.css</code>. A <code>file://</code> load shows <code>.hr-boot-error</code>, which is a quick check of the error path.</li>
+  <li><strong>Watch the console.</strong> The app's own messages start with <code>[hotrack]</code>. A <code>[hotrack] selfCheck</code> warning at boot means <code>stripState</code> and <code>rehydrate</code> disagree.</li>
+  <li><strong>Engine changes.</strong> Compare <code>computeHeatField</code> against the previous <code>engine.js</code> on every scenario (see <a href="#heat-algorithm">Heat-diffusion algorithm</a>).</li>
+  <li><strong>Share-code changes.</strong> Load every scenario in the library and round-trip a build through Generate URL/Load State; old codes (no <code>gi</code>) must still load through <code>room.fromLegacy</code>.</li>
+  <li><strong>Scenario rows.</strong> <code>gen-schn.html</code> is a maintainer scratch page that loads data, faces, engine, room and encoding, builds the SCHN 011 layouts and prints their <code>scenarios.csv</code> rows. It isn't linked from the app.</li>
+  <li>The repo holds no automated test suite.</li>
 </ul>
-
-<h2 id="verification">Verification harness</h2>
-<p>Headless Edge over Chrome DevTools Protocol, driven from PowerShell. The session helper <code>$env:TEMP\hotrack-smoke\cdp.ps1</code> exposes <code>Connect-Cdp</code>, <code>Invoke-CdpEval</code>, <code>Save-CdpScreenshot</code>. (Regenerate it from <a href="../CLAUDE.md">CLAUDE.md</a> if missing - it's a session-only artifact, not in the repo.)</p>
-<pre><code>$edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-$userdata = "$env:TEMP\hotrack-edge-cdp"
-Remove-Item -Recurse -Force $userdata -ErrorAction SilentlyContinue
-Start-Process $edge -ArgumentList @(
-  "--headless=new","--disable-gpu","--hide-scrollbars",
-  "--no-first-run","--no-default-browser-check",
-  "--remote-debugging-port=9229","--user-data-dir=$userdata",
-  "--window-size=1600,1000","file:///W:/tools/hotrack/index.html"
-) -WindowStyle Hidden
-Start-Sleep -Milliseconds 1800
-
-. "$env:TEMP\hotrack-smoke\cdp.ps1"
-$sock = Connect-Cdp 9229 'hotrack'         # URL-substring filter
-Invoke-CdpEval $sock "JSON.stringify({...})"
-Save-CdpScreenshot $sock "$env:TEMP\hotrack-smoke\shot.png"</code></pre>
-<p>Edge spawns a <code>edge://sync-confirmation-dialog</code> tab on first launch; <code>Connect-Cdp</code> filters by URL substring so the helper attaches to the right tab.</p>
 
 <h2 id="deploy">Deploy</h2>
-<p>Copy the <code>w:\tools\hotrack\</code> directory to the deploy target (USB, network share, or web docroot). No build, no install. The static URL form for this department is the convention <code>https://www.its.ohio.edu/tools/hotrack/</code> (configured at the web-server level, matching hostbound and subatlas).</p>
+<p>The site serves <code>W:\tools\hotrack</code> as <a href="https://www.its.ohio.edu/tools/hotrack/">https://www.its.ohio.edu/tools/hotrack/</a>, with the shared <code>iz.css</code> in <code>W:\tools</code>, so every file saved there is live to students at once. Work and test on a copy, then copy the changed files over; no build and no install. Check a deploy by comparing each file&#39;s MD5 with the one the site returns. <code>reference/</code>, <code>tools/</code> and <code>gen-schn.html</code> are maintainer files the app never loads.</p>
 
 </main>
 

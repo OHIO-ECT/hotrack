@@ -12,7 +12,7 @@
  * Source of truth: files/scenarios.csv (Excel-editable, HTTP only). The
  * runtime fetches it at boot and fills LIBRARY in place. There is no
  * embedded fallback; if the fetch fails the scenario library is simply
- * empty (the app still works - scenarios are optional). Each row's
+ * empty (the app still works; scenarios are optional). Each row's
  * state_code is an LZ-compressed state produced by the Generate URL/Load
  * State modal and carries everything: room dims, pre-placed racks,
  * custom catalog, and state.scenario = { id, title, brief, goalText,
@@ -172,7 +172,7 @@
         if (typeof console !== 'undefined' && console.warn) {
           console.warn('[hotrack] scenarios.csv load failed (' +
             (err && err.message ? err.message : 'unknown') +
-            ') - using embedded fallback library.');
+            '); the scenario library stays empty.');
         }
         return null;
       });

@@ -151,7 +151,13 @@
     out.cb = state.coolingBtu;
     out.pw = state.powerWatts;
     if (state.desiredTempF != null && state.desiredTempF !== D.desiredTempF) out.dt = state.desiredTempF;
+    // N12: nm 1 marks a code from the average-load network model; without
+    // it, rehydrate reads the old model (full NIC speed, 50% in rack,
+    // nothing between racks), so an old code's numbers never change.
+    out.nm = 1;
+    if (state.netLoadPct != null && state.netLoadPct !== D.netLoadPct) out.al = state.netLoadPct;
     if (state.intraRackPct != null && state.intraRackPct !== D.intraRackPct) out.ir = state.intraRackPct;
+    if (state.betweenRackPct != null && state.betweenRackPct !== D.betweenRackPct) out.br = state.betweenRackPct;
     if (state.racks && state.racks.length) {
       out.r = state.racks.map(stripRack);
       // E18: a PDU's power feed points at a UPS deviceId, which regenerates on
@@ -440,7 +446,9 @@
       coolingBtu:  (s.cb != null) ? s.cb : D.coolingBtu,
       powerWatts:  (s.pw != null) ? s.pw : D.powerWatts,
       desiredTempF: (s.dt != null) ? s.dt : D.desiredTempF,
-      intraRackPct: (s.ir != null) ? s.ir : D.intraRackPct,
+      netLoadPct:     (s.al != null) ? s.al : (s.nm ? D.netLoadPct : 1),          // N12
+      intraRackPct:   (s.ir != null) ? s.ir : (s.nm ? D.intraRackPct : 0.5),
+      betweenRackPct: (s.br != null) ? s.br : (s.nm ? D.betweenRackPct : 0),
       racks: [],
       customCatalog: s.cc ? s.cc.slice() : [],
       scenario: s.sc || null,

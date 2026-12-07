@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ECT Hotrack - Faculty Guide</title>
+<title>ECT Hotrack: Faculty Guide</title>
 <link rel="stylesheet" href="docs.css">
 <link rel="icon" href="../images/ducky-small-canvas-clear-rack.png">
 </head>
@@ -11,7 +11,7 @@
 <header class="page-header">
   <a class="back-link" href="index.html">&larr; Documentation index</a>
   <h1>Faculty Guide</h1>
-  <p class="subtitle">Teaching uses, scenario authoring, locked constraints, allowed-category gates, custom catalog entries, reviewing student builds, and the planned MCP authoring server.</p>
+  <p class="subtitle">Teaching with Hotrack: what each layer teaches, the scenario library, authoring scenarios with locked constraints, allowed categories and rubrics, custom equipment, and reviewing student builds.</p>
 </header>
 
 <nav class="toc" aria-label="Contents">
@@ -19,9 +19,13 @@
     <summary>Contents</summary>
     <ul>
       <li><a href="#teaching-uses">Teaching uses</a></li>
+      <li><a href="#workspace">The workspace</a></li>
+      <li><a href="#layers">The five layers</a></li>
+      <li><a href="#scenario-library">The scenario library</a></li>
+      <li class="toc-sub"><a href="#schn-011">The SCHN 011 layouts</a></li>
       <li><a href="#assignment-workflow">Assignment workflow</a></li>
-      <li><a href="#authoring">Authoring a scenario (built-in vs. ad-hoc)</a></li>
-      <li><a href="#walls-and-doors">Walls and doors</a></li>
+      <li><a href="#authoring">Authoring a scenario</a></li>
+      <li><a href="#walls-and-doors">Walls, doors and blocked floor</a></li>
       <li><a href="#locked-constraints">Locked constraints</a></li>
       <li><a href="#allowed-categories">Allowed categories</a></li>
       <li><a href="#starter-equipment">Starter equipment and locks</a></li>
@@ -30,9 +34,11 @@
       <li class="toc-sub"><a href="#custom-devices">In-app custom devices</a></li>
       <li class="toc-sub"><a href="#auto-copy">Auto-copy on place</a></li>
       <li><a href="#reviewing-builds">Reviewing student builds</a></li>
+      <li class="toc-sub"><a href="#view-only">View-only links</a></li>
+      <li class="toc-sub"><a href="#three-d">The 3D view</a></li>
       <li><a href="#grading-rubrics">Grade rubrics (acceptance criteria)</a></li>
       <li><a href="#scenario-builder">The Scenario Builder</a></li>
-      <li><a href="#mcp-server">MCP authoring server (future)</a></li>
+      <li><a href="#mcp-server">MCP authoring server (planned)</a></li>
       <li><a href="#troubleshooting">Troubleshooting and gotchas</a></li>
     </ul>
   </details>
@@ -41,151 +47,263 @@
 <main class="doc-body">
 
 <h2 id="teaching-uses">Teaching uses</h2>
-<p>Hotrack is built around one core idea: <strong>every choice in a data-center build trades against another</strong>. The fixed budgets (dollars, watts, BTU, U-space, bandwidth) and the spatial heat constraint force students to reason about <em>opportunity cost</em> instead of optimizing one variable in isolation.</p>
+<p>Hotrack is built around one idea: <strong>every choice in a data-center build trades against another</strong>. Fixed budgets (dollars, watts, BTU/hr, rack units, floor space and bandwidth) and the spatial heat constraint force students to reason about <em>opportunity cost</em> instead of optimizing one variable in isolation.</p>
 <p>Concrete classroom uses:</p>
 <ul>
-  <li><strong>In-class demo</strong> - open Hotrack, place a few high-watt servers, point at the red heat bloom and the over-cooling readout, ask the class which choice to back out.</li>
-  <li><strong>Solo homework</strong> - hand out a scenario code, ask students to deliver a finished build code that meets a stated goal (e.g. "fit ≥ 16 VMs and ≥ 20 TB on $5,000").</li>
-  <li><strong>Group challenge</strong> - same scenario, multiple teams. Compare builds side-by-side by loading each team's code in turn. Discuss the trade-offs each made.</li>
-  <li><strong>Diff exercise</strong> - start with a build that fails a constraint (say, over the cooling cap). Hand it out. Ask students which one change reduces the violation the most.</li>
-  <li><strong>Capstone framing</strong> - Hotrack is intentionally <em>not</em> a CFD model. The lesson is planning under constraints, not airflow simulation. That focuses discussion on procurement decisions, not thermal analysis.</li>
+  <li><strong>In-class demo.</strong> Load a scenario, place a few high-watt servers, point at the heat bloom and the red Cooling bar, and ask the class which choice to back out. Switch to the Airflow layer to show where the hot air goes.</li>
+  <li><strong>Solo homework.</strong> Hand out a scenario code and ask for a finished build code that meets a stated goal (for example, at least 16 VMs and 20 TB on $5,000). A rubric can score it live.</li>
+  <li><strong>Group challenge.</strong> Same scenario, several teams. Load each team's code in turn and discuss the trade-offs each one made.</li>
+  <li><strong>Diff exercise.</strong> Hand out a build that fails a constraint (say, more heat than the cooling can carry) and ask which single change helps most.</li>
+  <li><strong>A real room.</strong> The <a href="#schn-011">SCHN 011 layouts</a> start from real floor plans, real equipment and measured network traffic, with problems left in on purpose.</li>
+  <li><strong>Capstone framing.</strong> Hotrack is not a CFD model. The heat map is a planning proxy and the Airflow layer is a picture of the air, so the discussion stays on procurement and layout decisions rather than thermal analysis.</li>
 </ul>
+
+<h2 id="workspace">The workspace</h2>
+<p>This guide names every control as the app labels it.</p>
+<ul>
+  <li><strong>Header.</strong> The <strong>Layer</strong> button (see <a href="#layers">The five layers</a>), the loaded scenario's title (the browser tab reads "ECT Hotrack: <em>title</em>" too), the <strong>Scenarios</strong> button, which lists the library by category, and the &#9776; menu.</li>
+  <li><strong>Room.</strong> The floor plan fills the top left under its toolbar: <strong>+ Rack</strong>, <strong>Rotate</strong>, <strong>Remove</strong>, <strong>+ ISP</strong> (Connections layer only) and <strong>Fit</strong>, the readout, and the Power, Cooling and Budget headroom bars. The wheel zooms, a drag on open floor pans, and Shift+drag draws a selection box.</li>
+  <li><strong>Detail pane</strong> (right). The selected rack's elevation (<strong>Front</strong>, <strong>Back</strong>, <strong>Fit</strong>) between its two side rails, the edit form for whatever else is selected, or the current layer's instructions. On the Racks layer with nothing selected it holds the <strong>Data Center Floor</strong> editor.</li>
+  <li><strong>Bottom pane.</strong> Details of the selection. With nothing selected: the room's totals, the <strong>3D View</strong>, <strong>TCO Report</strong> and <strong>Power Report</strong> buttons, the scenario's goal, locks and rubric, and the <strong>Issues</strong> list.</li>
+  <li><strong>Equipment palette</strong> (left edge). Hover to open it, or pin it open. It lists the current layer's equipment by group, with a search box, sort buttons, a type filter, <strong>Add</strong> for custom devices and <strong>Extended</strong> for the vendor tier.</li>
+</ul>
+<p>The Detail pane and the bottom pane each fold away with their arrow (&#9656; and &#9662;) and stay folded across reloads; the dividers between the panes drag to resize them.</p>
+
+<h2 id="layers">The five layers</h2>
+<p>The header's <strong>Layer</strong> button comes in two halves, in the current layer's color. The name half ("Layer: Racks") steps to the next layer on a click; the &#9662; half opens a menu of all five, the one showing checked. Each layer has its own palette, its own edit forms and its own instructions in the Detail pane, and changing layers clears the selection.</p>
+<table>
+  <thead>
+    <tr><th>Layer</th><th>What goes on it</th><th>What it teaches</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Racks</strong></td>
+      <td>Rack frames (the standard 48U rack and two APC NetShelter models), the equipment in their U slots, 0U PDUs and vertical cable managers on each rack's two side rails, and in-row coolers.</td>
+      <td>Space and power. Each rack has its U count and a <strong>Power cap</strong>: <strong>Typed</strong> (its <strong>Max W</strong>) or <strong>PDU rating</strong> (80% of its PDUs' amps times volts). A UPS backs its own rack first, and a PDU's <strong>Powered by UPS</strong> setting draws on the spare capacity of a UPS in another rack. A rack's orientation sets its cold intake (blue edge) and hot exhaust (orange edge), so rotating racks builds the hot and cold aisles the heat map rewards. An in-row cooler stands in the row like a narrow rack: cold air out its front, hot air back in at its back.</td>
+    </tr>
+    <tr>
+      <td><strong>Connections</strong></td>
+      <td>Links, the ISP connection (<strong>+ ISP</strong> or the palette) and remote sites.</td>
+      <td>Network and uplinks. Each rack has a purple OUT port and an orange IN port; drag a rack's OUT onto another rack or the ISP to link them. Each device sends its network speed times an average load (10% to start), split among in rack, between racks and internet traffic (40%, 40% and 20%), and only the internet traffic reaches the ISP. Traffic adds up along the chain, each link capped by its source rack's switch bandwidth and the ISP by its <strong>Network Gbps</strong>, and ISP transit is priced by use. A remote site is another room or building: it has an OUT port only, links into a rack, and adds its own traffic (its form sets <strong>Name</strong>, <strong>Media</strong>, <strong>Link Gbps</strong> and <strong>Traffic Gbps</strong>). A Network headroom bar joins the others on this layer.</td>
+    </tr>
+    <tr>
+      <td><strong>Overhead</strong></td>
+      <td>Ceiling supply diffusers, return grilles, overhead cooling and return units, and raceways.</td>
+      <td>Ceiling delivery: supply belongs over the cold aisle and returns over the hot aisle. Raceways (ladder rack, wire basket tray and fiber raceway, with vendor versions in the Extended tier) are cable pathways priced by the foot: pick one and drag across the room to run it. The 3D view routes the link cables along them.</td>
+    </tr>
+    <tr>
+      <td><strong>Raised Floor</strong></td>
+      <td>Perforated floor tiles (25% and 56% open), a high-flow grate, an active fan tile and a floor return grille.</td>
+      <td>Underfloor delivery: a supply tile belongs in the cold aisle, or directly under an open-bottom rack, which it feeds from below. Supply dumped on the hot aisle is bypass air and barely helps.</td>
+    </tr>
+    <tr>
+      <td><strong>Airflow</strong></td>
+      <td>No equipment.</td>
+      <td>Where the air goes and how warm it is. Streaks run from the cooling through the racks to the returns, colored on the room's own temperature scale, and the Detail pane lists the air each part moves with one verdict: bypass, recirculation, or no cooling. It answers the common question of why a well cooled room shows no heat: the moving air carries it out. The picture raises no findings, and the heat map and totals don't read it.</td>
+    </tr>
+  </tbody>
+</table>
+<p>Every placed cooling unit, wall and raceway counts in the build's cost, and every layer's equipment rides in the share code. The <a href="student.html#the-heat-map">Student Guide</a> covers the heat map and airflow from the student's side.</p>
+
+<h2 id="scenario-library">The scenario library</h2>
+<p>The header's <strong>Scenarios</strong> button lists the library by category: hover a category to see its scenarios, each with a one-line description (its notes show as a tooltip), and click one to load it. The &#9776; menu reaches the same list through <strong>Scenarios &rarr; Library</strong>. A scenario with notes opens them in a floating window as it loads, unless <strong>Settings &rarr; Hide Notes</strong> is on, and the <strong>Notes</strong> button beside <strong>Data Center Floor</strong> in the bottom pane opens them again.</p>
+<p>The library holds 25 scenarios in six categories, read at boot from <code>files/scenarios.csv</code>:</p>
+<table>
+  <thead>
+    <tr><th>Category</th><th>Scenarios</th><th>What they practice</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Templates</td><td>Empty Room, Single Rack Start, Two Row Floor</td><td>Getting oriented: place a rack and a server, fill one rack within its U and power limits, orient two rows into proper aisles.</td></tr>
+    <tr><td>Introductory</td><td>Budget Lab, Power Primer, Cooling 101</td><td>One cap at a time: a $5,000 budget, a 3 kW power cap, a 20,000 BTU/hr cooling cap.</td></tr>
+    <tr><td>Basic</td><td>Heat Wave, Heat Wave 2, Heat Wave 3, Heat Wave 4, Storage Build, Aisle Order</td><td>Hot-aisle and cold-aisle cooling with placed supplies and returns (raised-floor tiles in the cold aisles, a floor tile under each open-bottom cabinet, and a maximum-density stress test), a storage and VM target on a budget, and arranging aisles to shed heat.</td></tr>
+    <tr><td>Advanced</td><td>GPU Crunch, Diffuser Drop, Uplink Squeeze</td><td>A 4-GPU pod inside 18 kW (with a rubric), placing diffusers to clear a stubborn hot spot, and wiring racks to the ISP without oversubscribing.</td></tr>
+    <tr><td>Complex</td><td>ISP Scale, Thermal Crunch, Capacity Cliff</td><td>Many racks into one capped ISP, dense heat with limited cooling, and a big VM target under a tight budget and power cap.</td></tr>
+    <tr><td>SCHN 011</td><td>Combined 009-011; 011 Single Row; 011 Twin Rows; 011 Twin Rows, End Cooler; 011 Twin Rows, Split Coolers; Combined 009-011, Facing West; Combined 007-011</td><td>A real room, built from its floor plans (below).</td></tr>
+  </tbody>
+</table>
+<p>Categories come from the CSV's <code>category</code> column. Templates, Introductory, Basic, Advanced and Complex list first, in that order; any other category, such as SCHN 011, lists after them.</p>
+
+<h3 id="schn-011">The SCHN 011 layouts</h3>
+<p>Seven layouts of room SCHN 011, alone and joined with its neighbors 009 and 007, built from the real floor plans. Each places four APC NetShelter SX AR3150 racks (30 &times; 41 in) and three Vertiv CRD30 in-row coolers (12 &times; 43 in) where the plans draw them, at their real sizes, and blocks the floor that isn't part of the room. The room has no base cooling plant: the three in-row coolers do all of it.</p>
+<ul>
+  <li><strong>Equipment.</strong> Each rack holds the kit from the room's equipment budget (an APC SRT5K UPS with its battery pack, a shelf, a horizontal cable manager, an AP8841 PDU on the left side rail and AR7580A cable managers on the right) plus a load: a top-of-rack switch, five 1 kW servers and a 3 kW AI server. That is about 8.6 kW a rack against the UPS's and PDU's 4.8 kW, so every layout opens with four <strong>UPS load</strong> warnings on purpose. Each rack's power cap and the room's power sit about 25% above the draw.</li>
+  <li><strong>Network.</strong> The layouts follow the real network. One 1 Gbps ISP connection stands on 011's east wall and links only to Rack 1, which holds a Netgate 8200 MAX firewall (pfSense Plus) at U42 over a UniFi Enterprise Campus 48 PoE core switch at U41. Racks 2 to 4 each have the same UniFi switch at the top and link into Rack 1, and so do seven remote sites: SCHN 002, 004, 006 and 009 on 10G copper, SCHN 362 and Scripps 230D on 10G fiber, and RTVC 229 on 1G fiber. Each site carries its measured traffic (the 30-day 95th percentile of its busier direction), 0.1 to 23.5 Mbps. The racks hold 900 Gbps of server ports; at the default 10% load with 20% of it bound for the internet, they send about 18 Gbps to the 1 Gbps ISP, so the <strong>Uplink</strong> error fires on purpose too.</li>
+  <li><strong>Raceways.</strong> On the Overhead layer the plans' new ladder rack (the Chatsworth Universal Cable Runway, $20 a foot) runs above each row and on to the east wall. The Combined layouts also show the existing wire basket tray in the rooms joined to 011, at no cost.</li>
+  <li><strong>Other findings.</strong> Every layout also opens with a <strong>Bypass air</strong> warning, and 011 Twin Rows, Split Coolers with a <strong>Hotspot</strong>. The SRT5K carries no runtime figure in the catalog, so the Power Report gives these racks 0 minutes of backup.</li>
+</ul>
+<p>All seven share one goal: watch power, the network and the heat map, and work out what the racks need. They suit open-ended work: compare layouts, fix the UPS and uplink shortfalls under a budget you set, or justify the cooling placement.</p>
 
 <h2 id="assignment-workflow">Assignment workflow</h2>
 <ol>
-  <li>Open Hotrack and either pick a built-in scenario from the menu or build a starter state by hand.</li>
-  <li>Optionally lock starter equipment (so students can't accidentally remove the parts of the build you want fixed) - see <a href="#starter-equipment">Starter equipment and locks</a>.</li>
-  <li>Open <strong>Hamburger → Generate code</strong>. Add a Name (e.g. <em>ITS-3450-W1</em>) and Lab tag if you want them embedded in the payload.</li>
-  <li>Copy either the bare code or the URL form. Hand it out by Blackboard, email, Slack, or chat. Both forms work; the URL form is one-click for the student.</li>
-  <li>Students load the code, build their answer, and hand back <em>their</em> generated code.</li>
-  <li>You load each student's code via <strong>Load code</strong> and inspect the build - readouts, findings list, scenario goal text are all immediately visible in the details pane.</li>
+  <li>Open Hotrack and pick a scenario from <strong>Scenarios</strong>, or build a starter room by hand (see <a href="#authoring">Authoring a scenario</a>).</li>
+  <li>Optionally lock starter equipment so students can't move or remove it by accident (see <a href="#starter-equipment">Starter equipment and locks</a>).</li>
+  <li>Open <strong>&#9776; &rarr; Generate URL/Load State</strong>. The optional <strong>Name</strong> and <strong>Lab</strong> fields are stored in the code as labels; the app doesn't show them when it loads a code.</li>
+  <li>Copy the URL (<strong>Copy URL</strong>) or the bare code (<strong>Copy State Code</strong>) and hand it out through your course site, email or chat. The URL opens straight into the build; the bare code goes into the same window's <strong>Load state from code or URL</strong> box.</li>
+  <li>Students build their answer and hand back <em>their</em> URL or code.</li>
+  <li>Load each one and review it (see <a href="#reviewing-builds">Reviewing student builds</a>), read-only if you like.</li>
 </ol>
 
 <h2 id="authoring">Authoring a scenario</h2>
-<p>There are four layers, from least to most effort:</p>
+<p>There are four routes, from least to most effort:</p>
 <ol>
-  <li><strong>Pick a built-in scenario</strong> from the header's <em>Scenarios</em> dropdown. The dozen-plus entries span Introductory → Complex and cover the canonical trade-offs (budget, cooling, power, resilience, bandwidth); several are useful directly as homework prompts.</li>
-  <li><strong>Hand out a custom starter state.</strong> No file change required. Open Hotrack, use the Data Center Floor editor to dial in the cooling/power/budget you want (and <strong>Block Tiles</strong> to carve an L-shaped or merged room out of the rectangle, <strong>Draw Walls</strong> for interior walls and partitions, the <strong>Outer Walls</strong> types, <strong>Add Doors</strong> for more entrances, and <strong>Tile size</strong> for a 1 ft grid when a layout needs half-width units; all of it rides in the code), optionally place and lock some starter equipment, then <em>Generate URL/Load State</em>. The resulting code is your scenario; students load it and build from there. The state-snapshot approach means the scenario doesn't need to be registered anywhere - it lives entirely in the code you distribute.</li>
-  <li><strong>Use the Scenario Builder</strong> (Hamburger → Scenarios → Scenario Builder) to author a named entry with title, description, notes, goal text, and locked budget/cooling/power, then save it as a one-row CSV or copy the row - see <a href="#scenario-builder">below</a>.</li>
-  <li><strong>Add a permanent entry to the library</strong> by dropping a row into <code>files/scenarios.csv</code> (category, name, description, notes, state_code). The runtime reads it at boot; see <a href="maintainer.html#scenarios-module">Maintainer Guide → Scenarios</a>.</li>
+  <li><strong>Pick a library scenario</strong> from the header's <strong>Scenarios</strong> button and hand out its code. Several work as homework prompts as they stand.</li>
+  <li><strong>Hand out a custom starter state.</strong> No file changes. Start from <strong>&#9776; &rarr; New Build</strong> (an 18 &times; 16 ft room with 6,000 BTU/hr of cooling and 3 kW of power) or from any scenario, and shape the room in the <strong>Data Center Floor</strong> editor (in the Detail pane on the Racks layer with nothing selected, or click <strong>Data Center Floor</strong> in the bottom pane): <strong>Width</strong> and <strong>Height</strong> in feet and inches, <strong>Block Tiles</strong>, <strong>Draw Walls</strong>, <strong>Outer Walls</strong> and <strong>Add Doors</strong> (see <a href="#walls-and-doors">below</a>), <strong>Cooling (BTU/hr)</strong>, <strong>Power (kW)</strong>, <strong>Desired temp (&deg;F)</strong>, a standby <strong>Generator (kW)</strong> with its <strong>Generator transfer (s)</strong>, and a room-level <strong>DC UPS (kW)</strong> with its <strong>DC UPS runtime (min)</strong>. Place and lock any starter equipment, then <strong>Generate URL/Load State</strong>. The code is the scenario; it needs no library entry.</li>
+  <li><strong>Use the Scenario Builder</strong> (<strong>&#9776; &rarr; Scenarios &rarr; Scenario Builder</strong>) to give the build a title, goal text and locked budget, cooling and power, and to save it as a one-row CSV that others load with <strong>Load Scenario</strong> (see <a href="#scenario-builder">below</a>).</li>
+  <li><strong>Add a permanent library entry</strong> by adding a row to <code>files/scenarios.csv</code> (columns <code>category</code>, <code>name</code>, <code>description</code>, <code>notes</code>, <code>state_code</code>). The app reads the file at boot; see the <a href="maintainer.html#scenarios-module">Maintainer Guide</a>.</li>
 </ol>
-<p>For most semester-to-semester use, layer 2 - distributing a starter share code - is the right balance; reach for the Scenario Builder (3) when you want a reusable, named lab with a rubric.</p>
+<p>The floor is a 1 inch grid with a line every foot, and racks and in-row coolers take their models' real width and depth, so a layout measured from a floor plan goes in as drawn. For most semester-to-semester use, a starter share code (route 2) is the right balance; reach for the Scenario Builder (route 3) when you want a named, reusable lab with locked caps.</p>
 
-<h2 id="walls-and-doors">Walls and doors</h2>
-<p>Interior walls run along the tile edges, so a room can be split into suites or given a shape that isn't a rectangle. Each wall, and each of the four outer walls, has a type, and the type changes both the price and the heat map. That makes a few lessons easy to set up:</p>
+<h2 id="walls-and-doors">Walls, doors and blocked floor</h2>
+<p>The Data Center Floor editor shapes the room beyond a rectangle, and all of it rides in the share code:</p>
 <ul>
-  <li><strong>Drywall versus a cage.</strong> A drywall partition between two rows traps each row's heat on its own side. A cage (wire mesh) in the same place secures the space but leaves the heat map exactly as it was with no wall at all. Ask students why colocation suites use cages.</li>
-  <li><strong>Glass.</strong> A glass wall lets some heat through and costs the most per foot. As an outer wall it lets heat escape the room, as a cage outer wall does more strongly.</li>
-  <li><strong>Block.</strong> Holds heat exactly like drywall at twice the price. The difference is fire rating and security, which the heat map doesn't show, so it's a good prompt for a written justification.</li>
+  <li><strong>Blocked Tiles.</strong> <strong>Block Tiles</strong> marks floor that isn't part of the room, a square foot per click or drag; Shift+drag blocks a rectangle to the inch. Use it for an L-shaped room, a column, or rooms merged into one. <strong>Clear Blocked Tiles</strong> makes every tile floor again. Nothing on the floor can stand on blocked floor (raceways hang overhead and may cross it), the heat map treats it as wall, and the floor area leaves it out.</li>
+  <li><strong>Interior Walls.</strong> <strong>Draw Walls</strong> draws a straight wall along the grid lines, to the inch, of the type picked beside it; a click on a wall takes it down or changes it to that type. <strong>Clear Interior Walls</strong> removes them all. A rack can't stand across a wall.</li>
+  <li><strong>Outer Walls.</strong> A type picker for each of the North, South, East and West walls.</li>
+  <li><strong>Doors.</strong> <strong>Add Doors</strong> adds a door where you click the room's outline or an interior wall, and removes a door you click. Drag an outer door to move it; right-click any door for <strong>Flip Hinge</strong> and <strong>Remove Door</strong> (the last outer door can't go). Doors are free and don't change the heat map, and no door can open onto blocked floor.</li>
 </ul>
-<p>Prices per linear foot (about 10 ft tall): drywall $60, block $120, glass $300, cage $50. The room's own outer drywall is free; every interior wall, and every outer wall of another type, is priced and counts against a locked budget. Doors are free and don't change the heat map; a rack can't stand across a wall, and no door can open onto a blocked tile.</p>
+<p>A wall's type changes both its price and the heat map, which makes a few lessons easy to set up:</p>
+<ul>
+  <li><strong>Drywall versus a cage.</strong> A drywall partition between two rows traps each row's heat on its own side. A cage (wire mesh) in the same place secures the space but leaves the heat map exactly as it was with no wall at all, and on the Airflow layer the air goes straight through it. Ask students why colocation suites use cages.</li>
+  <li><strong>Glass.</strong> A glass wall lets some heat through and costs the most per foot. As an outer wall it lets some heat escape the room; a cage outer wall lets out more, and on the Airflow layer it is where the air the cooling leaves unbalanced comes and goes.</li>
+  <li><strong>Block.</strong> Holds heat exactly like drywall at twice the price. The difference is fire rating and security, which the heat map doesn't show, so it makes a good prompt for a written justification.</li>
+</ul>
+<p>Prices per linear foot of wall about 10 ft tall: drywall $60, block $120, glass $300, cage $50. The room's own outer drywall is free; every interior wall, and every outer wall of another type, is priced and counts against a locked budget.</p>
+
+<h2 id="network-traffic">Network traffic</h2>
+<p>The ISP's pane in the Detail pane holds the room's traffic settings: <strong>Average load % (all gear)</strong>, and the <strong>In rack</strong>, <strong>Between racks</strong> and <strong>Internet</strong> shares, which add up to 100%. Each device sends its Network Gbps times the average load. In rack traffic stays on the rack's switch, between racks traffic rides the links to the core rack (the one linked to the ISP), and internet traffic goes on to the ISP, which bills only that. The Switch check still uses full port speed, since a switch has to carry every port at once. A remote site's measured traffic all counts as internet traffic.</p>
+<ul>
+  <li><strong>Defaults.</strong> 10% load and 40 / 40 / 20. Industry surveys find most data center traffic stays inside the building and servers run well below their port speed, so this is a teaching estimate, not a measurement.</li>
+  <li><strong>Students can change them.</strong> A scenario doesn't lock the settings, so a student can model a busier or quieter room. Setting the internet share to 0 leaves the ISP only the remote sites' traffic, which is worth a question on a write-up.</li>
+  <li><strong>Uplink Squeeze and ISP Scale</strong> run at full port speed (100% load, 50% in rack, none between racks, 50% internet), the model before these settings, so their link puzzles work as written. Every other library scenario uses the defaults.</li>
+  <li><strong>Old share codes.</strong> A code saved before these settings opens at full port speed, 50% in rack and 50% internet, so a student's earlier build grades the same.</li>
+</ul>
 
 <h2 id="locked-constraints">Locked constraints</h2>
-<p>A scenario can specify a <code>locked</code> block (inside <code>state.scenario</code>) that gets applied to the room on load <em>and</em> snapshotted into the share code:</p>
+<p>A scenario can carry a <code>locked</code> block inside <code>state.scenario</code>. It rides in the share code, and the bottom pane lists it under the scenario's goal:</p>
 <ul>
-  <li><code>budgetUsd</code> - the build's dollar cap. It paints a green/red budget chip in the top readout and cost token, and an over-budget build raises a finding.</li>
-  <li><code>coolingBtu</code> - the room's own cooling plant. The Data Center Floor editor greys this field out and marks it <strong>Scenario Locked</strong> when a scenario locks it. Supply diffusers, tiles and in-row coolers the student places add their BTU/hr on top of it, as far as the return vents can take their air back (an in-row cooler takes its own air back), so a locked value fixes the plant, not the total: students can still buy more cooling with budget and power. The over-cooling error and the room temperature both use that total.</li>
-  <li><code>powerWatts</code> - hard cap on the room's power (the Data Center Floor field is in <strong>kW</strong>; the value rides the code in watts). Same greyed-out, Scenario-Locked editor behaviour as <code>coolingBtu</code>.</li>
-  <li><code>allowedCategories</code> - an array of catalog categories the student is permitted to use. See <a href="#allowed-categories">below</a>.</li>
+  <li><code>budgetUsd</code>: the build's dollar budget. The cost in the readout becomes a chip showing the cost against the budget, green under it and red over it, the Budget headroom bar fills against it, and going over raises a <strong>Budget</strong> error.</li>
+  <li><code>coolingBtu</code>: the room's own cooling plant. The Data Center Floor's <strong>Cooling (BTU/hr)</strong> field greys out with a <strong>Scenario Locked</strong> tag. Supply diffusers, tiles and in-row coolers the student places add their BTU/hr on top of it, as far as return vents can take their air back (an in-row cooler takes its own air back), so the lock fixes the plant, not the total: students can still buy more cooling with budget and power.</li>
+  <li><code>powerWatts</code>: the room's power cap, in watts. The <strong>Power (kW)</strong> field greys out the same way.</li>
+  <li><code>allowedCategories</code>: the catalog categories the palette may show. See <a href="#allowed-categories">below</a>.</li>
 </ul>
-<p>For graded assignments, pair <code>locked</code> (the hard caps the student can't exceed) with an <a href="#grading-rubrics"><code>acceptance</code></a> block (the goals they must hit). The Scenario goal text and these constraints all show in the details pane's <em>Scenario</em> section.</p>
-<p>For a one-off custom scenario (no library entry), you don't write lockedConstraints - you just set the room's cooling and power yourself in the Data Center Floor editor, then export the code. Students who load it inherit those budgets; if they open the Data Center Floor editor they can change them, but the build they hand back will reflect whatever they did. If you want hard-locked budgets, use a built-in library scenario or the Scenario Builder.</p>
+<p>The engine reads the room's own Cooling and Power values, and a lock freezes those fields. The Scenario Builder writes a locked cooling or power value into the room as well, so the two always agree; if you write a <code>locked</code> block by hand, set the room's values to match.</p>
+<p>Without locks, a student who opens the Data Center Floor editor can change the room's cooling and power, and the build they hand back reflects it. To lock the caps on a one-off scenario, set them in the Scenario Builder, click <strong>OK</strong>, then generate the code. For graded work, pair the locks (the caps the student can't change) with an <a href="#grading-rubrics"><code>acceptance</code></a> block (the goals they must hit).</p>
 
 <h2 id="allowed-categories">Allowed categories</h2>
-<p>The catalog categories include <code>server</code>, <code>switch</code>, <code>nas</code>, <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>cooling</code> (diffusers, returns and in-row coolers; a cooling row whose <code>layers</code> is <code>rack</code> is an in-row cooler that stands in the row), <code>isp</code> (uplinks), <code>site</code> (remote sites: another room or building feeding a rack, with a link speed, media and traffic), <code>firewall</code> (rack firewalls such as the Netgate 8200 MAX, drawn like a switch), <code>cablemgmt</code>, <code>other</code> (blanking panels, shelves and battery packs: they take rack space and cost but draw no power), and <code>rack</code>. When a scenario lists <code>allowedCategories</code>, the palette only shows items from those categories. <em>Budget Lab</em> uses this to hide GPU pods and UPS units so students reason about a basic compute lab without being tempted by overkill kit.</p>
-<p>Custom devices are also gated by category, so naming a custom device under one of the listed categories is the way to include it in a category-restricted scenario.</p>
+<p>When a scenario lists <code>allowedCategories</code>, the palette shows only equipment in those categories, on every layer. The category names are <code>server</code>, <code>switch</code>, <code>firewall</code>, <code>nas</code> (storage), <code>gpu</code>, <code>ups</code>, <code>pdu</code>, <code>cablemgmt</code>, <code>cooling</code> (diffusers, returns, floor tiles and in-row coolers), <code>raceway</code>, <code>isp</code>, <code>site</code> (remote sites) and <code>other</code> (blanking panels, shelves and battery packs, which take space and cost but draw no power). Rack frames always show, since the list limits equipment, not racks, and anything already placed stays placed.</p>
+<p><em>Budget Lab</em> allows <code>server</code>, <code>switch</code>, <code>nas</code> and <code>pdu</code>, which hides GPU systems and UPS units so students reason about a basic compute lab without being tempted by overkill kit. Leaving <code>cooling</code> out hides every diffuser and tile on the Overhead and Raised Floor layers as well.</p>
+<p>The Scenario Builder has no field for the list, but it keeps an existing one when you edit a scenario. To set one, use the browser console the way <a href="#grading-rubrics">rubrics</a> are added, with <code>st.scenario.locked.allowedCategories = ['server', 'switch', 'pdu'];</code> in place of the acceptance line. Custom devices are gated by their category too, so give a custom device one of the listed categories to include it.</p>
 
 <h2 id="starter-equipment">Starter equipment and locks</h2>
-<p>If you want students to start with specific equipment in specific U slots, place it before exporting the scenario code. Then <strong>lock</strong> any device you want them not to remove:</p>
+<p>To start students with specific equipment in specific slots, place it before you generate the code. Then <strong>lock</strong> any device you want them to keep:</p>
 <ol>
-  <li>Place the device in the rack.</li>
-  <li>Select it in the rack elevation.</li>
-  <li>Click <strong>Lock in place</strong> in the details pane.</li>
-  <li>Export the share code.</li>
+  <li>Place the device in a rack (a U slot or a side rail).</li>
+  <li>Select it in the rack elevation in the Detail pane.</li>
+  <li>Click <strong>Lock in place</strong> in the bottom pane.</li>
+  <li>Generate the share code.</li>
 </ol>
-<p>The lock state rides in the payload (<code>l: 1</code> on the slot). When a student loads the code, the device shows the 🔒 badge, the Remove button is disabled, drag attempts toast "Device is locked.", and the lesson centres on what they build <em>around</em> the locked anchor.</p>
-<p>Common patterns: lock a core switch so students can't accidentally take the network down; lock a starter UPS so they don't trade away resiliency for budget; lock a NAS that "production" depends on.</p>
+<p>The lock rides in the code (<code>l: 1</code> on the slot). A student who loads it sees the 🔒 badge; <strong>Edit Properties</strong>, <strong>Remove</strong> and the right-click <strong>Delete</strong> are disabled ("Unlock first"), and a drag stops with "Device is locked." The lesson centers on what they build <em>around</em> the locked anchor.</p>
+<p>A lock guards against accidents, not against a determined student: the <strong>Unlock</strong> button works for anyone, and removing a rack removes everything in it, locked or not. Back a lock with a rubric or a written requirement when it matters.</p>
+<p>Common patterns: lock a core switch so students can't take the network down by accident; lock a starter UPS so they don't trade resilience away for budget; lock a NAS that "production" depends on.</p>
 
 <h2 id="custom-catalog">Custom catalog</h2>
-<p>There are two ways to give students additional equipment beyond the default-tier built-ins:</p>
-<h3 id="extended-tier">Extended (vendor) tier - toggle on the palette</h3>
-<p>A pre-populated tier of 29 real-vendor items ships with the app: Dell PowerEdge R650 / R660 / R750 / R760xa / XE9680; HPE ProLiant DL360 / DL380 Gen11 + Apollo 6500; Lenovo SR630 V3; Supermicro 1029U / 821GE; NVIDIA DGX H100; Cisco Catalyst 9300-48P + Nexus 93180YC-FX3; Arista 7050SX3 + 7060CX-32S; Juniper QFX5120; NetApp AFF C250; Pure FlashArray //X20; Dell PowerStore 500T; QNAP TS-h2490FU; APC Smart-UPS / Symmetra / AP8959 / AP8941; Eaton 9PX / ePDU; Raritan PX3. They are in the device list by default; click the <strong>Extended</strong> pill at the top of the palette to hide them and show only the generic teaching items. Specs are educational approximations from public datasheets - round numbers for teaching clarity, not vendor-configurator-exact.</p>
-<p>The canonical source for this tier is <code>files/catalog.csv</code>. Edit it in Excel or any text editor to add or revise vendor entries; the runtime reads it at boot (under HTTP). Columns are documented in the <a href="maintainer.html#data-module">Maintainer Guide</a>. On <code>file://</code> the CSV can't be fetched, so file-mode students see only the default tier - distribute via the live URL to ensure everyone has access to the vendor list.</p>
+<p>Beyond the default tier of generic teaching equipment, there are two ways to give students more.</p>
+<h3 id="extended-tier">Extended (vendor) tier: the Extended button on the palette</h3>
+<p>The app ships 53 real-vendor items from 21 vendors: servers (Dell PowerEdge, HPE ProLiant, Lenovo ThinkSystem, Supermicro), GPU systems (NVIDIA DGX H100, Supermicro HGX H100, HPE Apollo 6500, Dell PowerEdge XE9680), switches (Cisco, Arista, Juniper and six Ubiquiti UniFi models), the Netgate 8200 MAX firewall, storage (NetApp, Pure Storage, Dell PowerStore, QNAP), UPS units and PDUs (APC, Eaton, Raritan, Tripp Lite), two APC NetShelter racks, two in-row coolers (Vertiv CRD30, APC InRow), cable managers, a blanking panel, a shelf, a battery pack, and three raceways (Chatsworth, Cablofil, Panduit). Each lists with its vendor's tag. The tier is on by default; click <strong>Extended</strong> at the top of the palette to hide it and show only the generic items. Specs are teaching approximations from public datasheets, not configurator quotes.</p>
+<p>A share code resolves vendor equipment whether the Extended button is on or off; the button only changes what the palette offers.</p>
+<p>The source is <code>files/catalog.csv</code>, whose <code>tier</code> column reads <code>default</code> or <code>extended</code>. Edit it in Excel or a text editor to add or revise entries; the app reads it at boot. The columns are documented in the <a href="maintainer.html#csv-catalog">Maintainer Guide</a>.</p>
 <h3 id="custom-devices">In-app custom devices</h3>
-<p>For one-off gear that isn't in the extended tier (or shouldn't be):</p>
+<p>For one-off gear that isn't in the catalog:</p>
 <ol>
-  <li><strong>Hamburger → Add Custom Device</strong>, or <strong>Add</strong> at the top of the Equipment palette.</li>
-  <li>Fill in id (e.g. <code>poweredge-r650</code>), name, category, U size, cost, watts, uplink/downlink Gbps, VMs, GPUs, storage TB.</li>
-  <li>Click <em>Add</em>. The device appears in the palette under its category with an orange <em>custom</em> tag, ready to drag.</li>
+  <li>Click <strong>Add</strong> at the top of the Equipment palette. The <strong>Add Custom Device</strong> window opens.</li>
+  <li>Fill in <strong>Id</strong> (for example <code>acme-r1</code>), <strong>Name</strong>, <strong>Category</strong>, <strong>U size</strong>, <strong>Cost ($)</strong>, <strong>Watts</strong>, <strong>Uplink Gbps</strong>, <strong>Downlink Gbps</strong>, <strong>VMs</strong>, <strong>GPUs</strong> and <strong>Storage TB</strong>.</li>
+  <li>Click <strong>Add</strong>. The device lists on the Racks layer under its category with a <em>custom</em> tag, ready to drag.</li>
 </ol>
-<p>The custom entry is stored on <code>state.customCatalog</code>, which is part of the share-code payload. When a student loads your code, the custom device comes along - they see it in their palette and any pre-placed instance you put in a rack works for them too.</p>
+<p>The entry is stored in <code>state.customCatalog</code>, which is part of the share code. A student who loads your code gets the device in their palette, and any copy you placed in a rack works for them too.</p>
 
 <h3 id="auto-copy">Auto-copy on place (the share-code mechanic)</h3>
-<p>When any non-default-tier device is <em>placed</em> in a rack - whether from the extended tier or a custom-added entry - Hotrack automatically copies its full spec into <code>state.customCatalog</code>. That means the entire share code carries everything a recipient needs to reproduce the build, even if they:</p>
-<ul>
-  <li>have the Extended pill turned off,</li>
-  <li>are running from a USB stick on <code>file://</code> where the vendor CSV can't load, or</li>
-  <li>are on an offline laptop that never fetched the catalog.</li>
-</ul>
-<p>This eliminates the "missing device" failure mode in shared codes. The trade-off: codes that use many vendor entries are larger than codes that stick to default-tier items, because each unique vendor spec rides verbatim. Typical 5-rack builds stay under 1 kB; very large builds (20+ racks, all-vendor) can hit 5-10 kB. Both fit comfortably in a URL hash in most chat tools.</p>
-
+<p>When a device that isn't in the default tier (a vendor item or a custom one) is <em>placed</em> in a rack, Hotrack copies its full spec into <code>state.customCatalog</code>. The share code then carries everything needed to rebuild the build, even if a later revision of <code>files/catalog.csv</code> changes or drops that id.</p>
+<p>The trade-off is size, since each distinct vendor spec rides in the code. The library's codes run from about 260 characters (Empty Room) to about 4,400 (the SCHN 011 layouts, full of vendor gear, remote sites and raceways), well inside what a URL carries.</p>
+<p>Editing a placed device (its fields in the bottom pane, or <strong>Edit Properties</strong>) rides in the code too. A default-tier device becomes its own custom entry, so the edit changes that one device; a vendor or custom device's spec is shared by every copy in the build, so the edit changes them all.</p>
 <blockquote>
-  <p>If two faculty distribute scenarios that both define a custom device with id <code>acme-r1</code> but different specs, the more-recently-loaded code wins on collision. Pick distinctive ids (vendor prefix + model) to avoid surprises.</p>
+  <p>Ids are per build. <strong>Add</strong> with an id the build already has replaces that entry, and every copy placed from it; a custom id that matches a catalog id overrides the catalog entry in that build. Pick distinctive ids (a vendor prefix plus the model) to avoid surprises.</p>
 </blockquote>
 
 <h2 id="reviewing-builds">Reviewing student builds</h2>
 <p>The fastest review loop:</p>
 <ol>
-  <li>Open Hotrack (a fresh tab works).</li>
-  <li><strong>Hamburger → Generate URL/Load State</strong>. Paste the student's code (or URL) and Load. For a hands-off review, append <code>?view</code> to the share URL to open it in <strong>View-Only Mode</strong> - the palette hides and every edit is blocked, so you can't accidentally change the build while grading.</li>
-  <li>If the scenario carries a rubric, read the <strong>Acceptance checklist</strong> first - met/total and the per-criterion ✓/✗ tell you at a glance whether the goal was hit.</li>
-  <li>Scan the top readout for over-budget reds (power, cooling, the budget chip). Turn on <em>Show KPIs</em> to also see opex, TCO, resilience, and PUE.</li>
-  <li>Read the <em>Issues</em> list in the details pane - structural problems (rack-over-U, slot overlap, no UPS, over-cooling, uplink over capacity, missing device def) surface there.</li>
-  <li>Click each rack to inspect its loadout; read the heat map for hot-side concentration, and check that supply diffusers sit on the cold aisles and return grilles on the hot aisle.</li>
-  <li>Open the <em>Power Report</em> (hamburger or the room-details button) to check backup posture at a glance - the per-rack table shows which racks are on a local UPS, a cross-rack PDU feed, the room UPS, or unbacked.</li>
+  <li>Paste the student's URL into a new tab's address bar, or open <strong>&#9776; &rarr; Generate URL/Load State</strong>, paste their code or URL into <strong>Load state from code or URL</strong> and click <strong>Load</strong>. To grade hands-off, open it <a href="#view-only">read-only</a>.</li>
+  <li>The header shows the scenario's title. If the scenario carries a rubric, read the <strong>Acceptance</strong> checklist in the bottom pane first: the met and total tally, a ✓ or ✗ per criterion, and a <strong>PASS</strong> badge when everything is met.</li>
+  <li>Scan the readout and the Power, Cooling and Budget headroom bars for red. Turn on <strong>&#9776; &rarr; Settings &rarr; Show KPIs</strong> to add the monthly power and ISP costs, power-cut resilience, the 3-year TCO, PUE and bypass air.</li>
+  <li>Read the <strong>Issues</strong> list. A chip for each kind of finding (click one to hide that kind) heads the messages. Errors include Rack U, Rack W, Room W, Room BTU, Budget, Switch, Link, Uplink, Overlap and Missing; warnings include Hotspot, No UPS, UPS load, No uplink, Recirculation, Bypass air, Generator and Gen transfer.</li>
+  <li>Click each rack to see its elevation in the Detail pane and its details below. Check that the racks face into proper aisles, with supply on the cold aisles and returns on the hot aisles; the Airflow layer shows bypass and recirculation at a glance.</li>
+  <li>Open the <strong>Power Report</strong> (in the &#9776; menu or the bottom pane) for backup posture: its per-rack table shows each rack on its own UPS (with runtime), on a feed from another rack's UPS, on the room UPS, or unbacked. The <strong>TCO Report</strong> charts cost over 1, 3 or 5 years.</li>
+  <li>Open the <a href="#three-d">3D view</a> to look around the layout.</li>
 </ol>
-<p>You're not modifying the student's code - generating a new code from your review will produce a different payload. To keep an immutable copy, save the original code text.</p>
+<p>Generating a new code from your review produces a different payload from the student's. To keep an untouched copy, save the original code text.</p>
+
+<h3 id="view-only">View-only links</h3>
+<p>Put <code>?view</code> (or <code>?ro</code>) in a share URL before the <code>#</code>, as in <code>https://www.its.ohio.edu/tools/hotrack/?view#</code> followed by the code, and the build opens in View-Only Mode: the palette and the build tools hide, a 👁 View-Only badge shows in the room's toolbar, and every edit, undo and redo is blocked, so nothing changes by accident while you grade. The 3D View, TCO Report, Power Report, Notes and the Issues filters all work. Placed after the code, <code>?view</code> does nothing.</p>
+<p><strong>&#9776; &rarr; Settings &rarr; View-Only Mode</strong> turns it on or off in any tab. The mode belongs to the tab and never rides in a share code.</p>
+
+<h3 id="three-d">The 3D view</h3>
+<p><strong>&#9776; &rarr; 3D View</strong>, or the <strong>3D View</strong> button in the bottom pane, opens the room in 3D at its real dimensions: racks and their equipment, in-row coolers, walls, doors and raceways. Drag to pan, right-drag to rotate and wheel to zoom. The <strong>Cooling</strong>, <strong>Connections</strong>, <strong>Heat</strong> and <strong>Airflow</strong> toggles add the diffusers, the link cables (riding the raceways) with their moving traffic, the heat field on the floor and the air streaks; Airflow starts on when 3D opens from the Airflow layer. <strong>Exit 3D</strong> or Esc returns to the plan. It is a good way to show a class a student's layout, and it works in View-Only Mode.</p>
 
 <h2 id="grading-rubrics">Grade rubrics (acceptance criteria)</h2>
-<p>A scenario can carry an <code>acceptance</code> block that drives a live <strong>checklist</strong> in the details pane: each criterion shows the build's current value and flips ✗ (red) → ✓ (green) the moment it's met, with a <em>met / total</em> tally and a green <strong>PASS</strong> badge when all pass. It re-evaluates on every edit, so for the student it's a running scorecard and for you, reviewing reduces to glancing at the card. It is a scorecard, not a gate - it never blocks a build that fails.</p>
-<p>The block lives in <code>state.scenario.acceptance</code> and rides inside the share code beside the locked constraints. The supported criteria keys (mix as many as you like; unknown keys are ignored):</p>
+<p>A scenario can carry an <code>acceptance</code> block that drives a live <strong>Acceptance</strong> checklist in the bottom pane: each criterion shows the build's current value and flips from ✗ to ✓ the moment it is met, with a met and total tally and a <strong>PASS</strong> badge when all pass. It re-evaluates on every edit, so for the student it is a running scorecard and for you, reviewing comes down to a glance at the card. It is a scorecard, not a gate: it never blocks a build that fails.</p>
+<p>The block lives in <code>state.scenario.acceptance</code> and rides in the share code beside the locked constraints. The supported keys (mix as many as you like; unknown keys are ignored):</p>
 <ul>
-  <li><strong>Compute / capacity:</strong> <code>minVms</code> / <code>maxVms</code>, <code>minGpus</code> / <code>maxGpus</code>, <code>minStorageTb</code> / <code>maxStorageTb</code>, <code>minRacks</code> / <code>maxRacks</code>.</li>
-  <li><strong>Budgets:</strong> <code>maxBudget</code> (capex ≤ $N), <code>maxWatts</code>, <code>maxBtu</code>, <code>maxPue</code> (cooling efficiency ≤ N), <code>minUplinkGbps</code> (total capacity of the ISP uplinks at least one rack is wired to ≥ N Gbps; an ISP nothing links into doesn't count).</li>
-  <li><strong>Posture flags (set to <code>true</code>):</strong> <code>mustHaveUps</code> (no critical gear left unprotected), <code>mustHaveGenerator</code> (rides a cut on a generator), <code>noErrors</code> (zero build-blocking errors).</li>
+  <li><strong>Compute and capacity:</strong> <code>minVms</code> and <code>maxVms</code>, <code>minGpus</code> and <code>maxGpus</code>, <code>minStorageTb</code> and <code>maxStorageTb</code>, <code>minRacks</code> and <code>maxRacks</code>.</li>
+  <li><strong>Budgets:</strong> <code>maxBudget</code> (capex at most $N), <code>maxWatts</code>, <code>maxBtu</code>, <code>maxPue</code> (cooling efficiency at most N), and <code>minUplinkGbps</code> (the total capacity of the ISPs at least one rack links into, at least N Gbps; an ISP nothing links into doesn't count).</li>
+  <li><strong>Posture flags</strong> (set to <code>true</code>): <code>mustHaveUps</code> (no critical gear left unprotected), <code>mustHaveGenerator</code> (rides a power cut on a generator), and <code>noErrors</code> (no error findings; warnings such as Hotspot, No UPS and Bypass air don't count).</li>
 </ul>
-<p>The shipped <em>GPU Crunch</em> scenario carries <code>{ minGpus: 4, maxWatts: 18000 }</code> as a worked example. To add a rubric to your own scenario, author the block into the encoded state - the easiest path is the browser console:</p>
+<p>The library's <em>GPU Crunch</em> carries <code>{ minGpus: 4, maxWatts: 18000 }</code> as a worked example. To add a rubric to your own build, use the browser console (F12) with the build loaded:</p>
 <pre><code>var st = Hotrack.ui.getState();
+st.scenario = st.scenario || { id: 'my-lab', title: 'My Lab', locked: {} };
 st.scenario.acceptance = { minVms: 30, maxBudget: 50000, mustHaveUps: true, noErrors: true };
 Hotrack.ui.setState(st);
-console.log(Hotrack.encoding.encodePayload({}, st));   // paste this into the state_code</code></pre>
-<p>Paste the logged code into the <code>state_code</code> column of your row in <code>files/scenarios.csv</code> (or hand it to students as a <code>#code</code> URL). The Scenario Builder preserves an existing acceptance block when you edit a scenario's title / goal / budgets, so you won't lose it on a round-trip.</p>
+console.log(Hotrack.encoding.encodePayload({}, st));   // the share code</code></pre>
+<p>The checklist appears at once. Hand out the logged code (or the Hotrack URL with the code after its <code>#</code>), or paste it into the <code>state_code</code> column of a row in <code>files/scenarios.csv</code>. The Scenario Builder keeps an existing rubric when you edit a scenario's title, goal or locks, so a round trip through it won't lose one.</p>
 
 <h2 id="scenario-builder">The Scenario Builder</h2>
-<p><strong>Hamburger → Scenarios → Scenario Builder</strong> opens a floating, non-modal window for wrapping the current live build into a named scenario - the room stays interactive while you author, so you can tweak the build and the metadata together.</p>
+<p><strong>&#9776; &rarr; Scenarios &rarr; Scenario Builder</strong> opens a floating window that wraps the current build into a named scenario. The room stays live while it is open, so you can tweak the build and the metadata together; drag the window by its title bar, and close it with &times; or Esc.</p>
 <ul>
-  <li>Pick <em>(new scenario)</em> or load an existing one to edit. Fill in <strong>category, title, description, notes</strong> (the student-facing auto-popup), <strong>goal text</strong>, and the <strong>locked budget / cooling / power</strong> (power is entered in <strong>kW</strong>, matching the rest of the app).</li>
-  <li><strong>OK</strong> applies your edits to the live scenario and the in-memory library so the entry appears in the flyout immediately. A locked cooling or power value is also written to the live room as its actual cap, so the lock and the bars / validation always agree (the Data Center Floor field then shows that value, greyed and tagged <em>Scenario Locked</em>). An existing scenario's <code>acceptance</code> rubric and <code>allowedCategories</code> are preserved through the edit.</li>
-  <li><strong>Save Scenario</strong> downloads a one-row CSV you can email or drop into <code>files/scenarios.csv</code>. The <em>Administrative Tools</em> drawer also exposes <em>Copy CSV row</em> and <em>Copy state code</em> for hand-assembly.</li>
+  <li><strong>Source:</strong> <em>(new scenario)</em>, or a library scenario to edit (picking one loads it into the room).</li>
+  <li><strong>Scenario metadata:</strong> <strong>Category</strong> (Templates, Introductory, Basic, Advanced or Complex), <strong>Title</strong>, <strong>Description</strong> (the line under the title in the Scenarios lists) and <strong>Notes</strong> (the window that opens on load).</li>
+  <li><strong>Goal Text:</strong> what the student is trying to achieve, shown in the bottom pane.</li>
+  <li><strong>Locked constraints:</strong> <strong>Budget ($)</strong>, <strong>Cooling (BTU/hr)</strong> and <strong>Power (kW)</strong>. Leave one blank to leave it unlocked.</li>
+  <li><strong>Administrative Tools</strong> (a folded drawer): <strong>CSV Name</strong> (the row's <code>name</code>, filled in from the Title unless you edit it), an output preview of the CSV row, <strong>Copy CSV row</strong> and <strong>Copy state code</strong>.</li>
 </ul>
-<p>The Builder has no field for the <code>acceptance</code> rubric (it's authored via the console snippet in <a href="#grading-rubrics">Grade rubrics</a>), but it will not drop an existing rubric when you re-save.</p>
+<p>The buttons along the bottom:</p>
+<ul>
+  <li><strong>OK</strong> applies your edits to the live build and to this tab's library, so the entry appears in the Scenarios lists at once. A locked cooling or power value is written into the room as its cap, so the lock and the bars and findings always agree (the Data Center Floor field then shows that value, greyed and tagged <strong>Scenario Locked</strong>). After OK, <strong>Generate URL/Load State</strong> gives a code that carries the title, goal and locks.</li>
+  <li><strong>Save Scenario</strong> downloads a CSV file named for the CSV Name, holding the header and one row, ready to email or to add to <code>files/scenarios.csv</code>.</li>
+  <li><strong>Cancel</strong> closes the window without applying anything.</li>
+</ul>
+<p>To use a saved CSV, open <strong>&#9776; &rarr; Scenarios &rarr; Load Scenario</strong> and pick the file. Every row in it joins the library (under <strong>Library &rarr; External</strong> in the &#9776; menu, and under its own category in the header's Scenarios list), and the first one loads, notes and all. Loaded rows and rows added with OK last until the page reloads; a reload rebuilds the library from <code>files/scenarios.csv</code>.</p>
+<p>A share code carries a scenario's title, goal, locks and rubric, but its description and notes live only in its CSV row. When the notes matter, hand out the CSV rather than the code. The Builder has no fields for the <code>acceptance</code> rubric or <code>allowedCategories</code> (add those as in <a href="#grading-rubrics">Grade rubrics</a>), but it keeps both when you edit a scenario that has them.</p>
 
-<h2 id="mcp-server">MCP authoring server (future)</h2>
-<p>Item <strong>MCP1</strong> in the backlog adds a Model Context Protocol server at <code>mcp/hotrack-assign/</code> exposing tools for faculty agents (Claude Desktop / Code via <code>mcp.json</code>):</p>
+<h2 id="mcp-server">MCP authoring server (planned)</h2>
+<p>A Model Context Protocol server for faculty agents (Claude Desktop or Claude Code, configured through <code>mcp.json</code>) is on the backlog and not built yet. As planned, it would live at <code>mcp/hotrack-assign/</code> and offer three tools:</p>
 <ul>
-  <li><code>make_scenario(constraints, prompt)</code> - generate a scenario JSON and share-code from natural-language constraints.</li>
-  <li><code>validate_scenario(code)</code> - run the constraint engine server-side to confirm the assignment is solvable.</li>
-  <li><code>list_solutions(code, count)</code> - enumerate a small set of legal builds for a rubric reference.</li>
+  <li><code>make_scenario(constraints, prompt)</code>: generate a scenario and its share code from natural-language constraints.</li>
+  <li><code>validate_scenario(code)</code>: run the constraint engine server-side to confirm the assignment is solvable.</li>
+  <li><code>list_solutions(code, count)</code>: list a small set of legal builds as a rubric reference.</li>
 </ul>
-<p>The implementation is a thin Node wrapper around the already-DOM-free <code>engine.js</code> / <code>room.js</code> / <code>encoding.js</code> modules; a CommonJS shim makes them importable. Stdio transport per the MCP spec. This page will be updated when the server ships.</p>
+<p>The design is a thin Node wrapper, over stdio, around the DOM-free <code>engine.js</code>, <code>room.js</code> and <code>encoding.js</code> modules (a CommonJS shim makes them importable), reusing the rubric schema above and the <code>files/scenarios.csv</code> row format.</p>
 
 <h2 id="troubleshooting">Troubleshooting and gotchas</h2>
 <ul>
-  <li><strong>A reload keeps everything, on every browser.</strong> The build on screen comes back (a reload in the same tab brings it back, scenario and all), URL-fragment loads (<code>index.html#code</code>) still work, and the theme, high visibility, hide notes, KPIs, Extended toggle and palette layout are all kept. Settings → Clear All Local Data resets the preferences.</li>
-  <li><strong>Very large share codes</strong> (large rooms with many devices and custom catalog entries) can exceed ~8,000 characters, which some chat tools refuse as a URL. Hand out the bare code in chat in that case; the Load Code modal accepts either.</li>
-  <li><strong>Custom-device id collisions</strong> are resolved by overwrite, most-recent-wins. Namespace your ids (e.g. <code>dellr650</code>, <code>hpe-dl380g11</code>) to keep distinct.</li>
+  <li><strong>A reload keeps the build.</strong> Each tab keeps its build across a reload, Ctrl+Shift+R included, on every browser, as long as the URL holds the code the build grew from; a different code in the URL wins. A new tab starts with the starter room, <strong>New Build</strong> clears the current one, and undo history starts over after a reload.</li>
+  <li><strong>Preferences stick.</strong> Dark Mode, High-Visibility Mode, Hide Notes, Show KPIs, the Extended button, the palette's pin, width and filters, and folded panes all survive reloads on every browser. <strong>&#9776; &rarr; Settings &rarr; Clear All Local Data</strong> resets them and leaves the build alone.</li>
+  <li><strong>Very large share codes</strong> (over about 8,000 characters) can break as URLs in some chat tools. Hand out the bare code there; the Load box accepts either form.</li>
+  <li><strong>View-only needs <code>?view</code> before the <code>#</code>.</strong> After the code it does nothing.</li>
+  <li><strong>A share URL pasted into a tab already showing Hotrack</strong> changes only the part after the <code>#</code>, which loads nothing until you reload. Open it in a new tab, or use the Load box.</li>
   <li><strong>Lock state persists in the code.</strong> If you forget to unlock something before exporting a "blank" starter, students inherit the lock. Double-check before distributing.</li>
-  <li><strong>Resizing the room</strong> in the Data Center Floor editor drops racks whose cells fall outside the new dimensions. Warn before shrinking a populated room.</li>
+  <li><strong>Shrinking the room</strong> in the Data Center Floor editor drops every rack, cooling unit, raceway, ISP and remote site it leaves even partly outside, with their links, and forgets blocked floor and walls past the new edge. Undo (Ctrl+Z) brings them back.</li>
+  <li><strong>Category names must match exactly.</strong> An <code>allowedCategories</code> entry that isn't one of the names in <a href="#allowed-categories">Allowed categories</a> matches nothing; ISP connections, for example, are <code>isp</code>.</li>
+  <li><strong>Editing a vendor device changes every copy</strong> of it in the build (see <a href="#auto-copy">Auto-copy on place</a>).</li>
+  <li><strong>The catalog must load.</strong> Hotrack needs <code>files/catalog.csv</code> over HTTP to start; if the request fails it shows "Couldn&rsquo;t load the equipment catalog" instead of the app. Opening <code>index.html</code> straight from disk always fails this way.</li>
 </ul>
 
 </main>
