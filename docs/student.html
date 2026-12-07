@@ -230,6 +230,7 @@
   <li>A PDU has <strong>Powered by UPS</strong>. See <a href="#power-resilience">Power resilience</a>.</li>
 </ul>
 <p><strong>Edit Properties</strong> (also on the device's right-click menu) opens the full form, adding the category, U size, uplink and downlink speeds, plug style, vendor, model and abilities. Your changes travel with the build's share code.</p>
+<p>Editing a generic device changes that one device only. A vendor device, or one you added, is a single entry that every copy in the build shares, so editing one changes them all; when there is more than one copy, both editors say so with a <strong>Shared</strong> note and the count.</p>
 
 <h3 id="power-cap">A rack's power cap</h3>
 <p>A rack's <strong>Max W</strong> is the most it may draw before the Issues list flags it. <strong>Power cap</strong> sets where that limit comes from:</p>
@@ -313,7 +314,7 @@
 
 <h3 id="the-isp">The ISP</h3>
 <p>The ISP is the room's connection to the outside world, a 2 ft box on the floor. Place one with <strong>+ ISP</strong> in the room toolbar on the Connections layer (then click a tile), or from the palette's <strong>ISP</strong> group, which offers 1G, 10G, 40G, 100G and 400G links on the Racks and Connections layers. The box shows on every layer, and you can select and drag it on any of them. Right-click it for Copy, Paste and Delete.</p>
-<p>Select it to edit it in the Detail pane: <strong>Network Gbps</strong>, <strong>Cost (per month) $</strong>, <strong>Cost (one-time) $</strong> and <strong>Watts</strong>, then the room's traffic settings, which apply to every rack: <strong>Average load % (all gear)</strong>, <strong>In rack %</strong>, <strong>Between racks %</strong> and <strong>Internet %</strong>. A usage line gives its monthly transit cost at its current load.</p>
+<p>Select it to edit it in the Detail pane: <strong>Network Gbps</strong>, <strong>Cost (per month) $</strong>, <strong>Cost (one-time) $</strong> and <strong>Watts</strong>, then the room's traffic settings, which apply to every rack without its own (see <a href="#traffic">How traffic is counted</a>): <strong>Average load % (all gear)</strong>, <strong>In rack %</strong>, <strong>Between racks %</strong> and <strong>Internet %</strong>. A usage line gives its monthly transit cost at its current load.</p>
 
 <h3 id="traffic">How traffic is counted</h3>
 <p>Every server, GPU server and storage unit has a <strong>Network Gbps</strong>, the speed of its network ports. Real gear seldom runs flat out, so Hotrack counts each device's speed times the <strong>Average load %</strong> (10% to start). That traffic splits three ways, which always add up to 100%:</p>
@@ -323,6 +324,7 @@
   <li><strong>Internet</strong> (20%) leaves the building. It rides the links to the core rack and on to the ISP, and it is the only traffic the ISP carries and bills.</li>
 </ul>
 <p>Change the in rack or between racks share and the internet share takes up the difference; change the internet share and the between racks share does. A rack's switch still has to handle every device at full speed, so the <strong>Switch</strong> check uses the full Network Gbps whatever the load. A remote site's traffic is measured, not estimated, so all of it counts as internet traffic. A build saved before these settings existed opens at 100% load, 50% in rack, none between racks and 50% internet, so its numbers stay the same.</p>
+<p><strong>A rack's own settings.</strong> Select a rack on the Connections layer, and the bottom pane's <strong>Traffic</strong> section has <strong>Room</strong> and <strong>This Rack</strong>. Room, where every rack starts, follows the ISP's settings. This Rack gives that rack its own <strong>Average load %</strong> and shares, starting from the room's, for a rack that runs busier than the rest or talks mostly to its neighbors, such as a storage rack. Click <strong>Room</strong> to go back. A copied rack keeps its settings, and they travel in the share code.</p>
 
 <h3 id="remote-sites">Remote sites</h3>
 <p>A remote site stands for another room or building on the network. Place one from the palette's <strong>Remote Sites</strong> group on the Connections layer. It is a small box, blue for copper and orange for fiber, with only an OUT port: drag its OUT onto a rack to link it. Select it to set its <strong>Name</strong>, <strong>Media</strong> (Copper or Fiber), <strong>Link Gbps</strong>, <strong>Traffic Gbps</strong> and <strong>Cost (one-time) $</strong>. Its traffic joins the rack it feeds on the way to the ISP, and a site sending more than its link carries is flagged.</p>

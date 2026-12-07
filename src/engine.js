@@ -254,12 +254,12 @@
           if (backedW <= 0.5 && s.ups.count === 0) {
             out.push({ severity: 'warn', code: 'RACK_NO_UPS',
               location: { kind: 'rack', rackId: r.id },
-              message: label + ' has powered equipment but no UPS - it drops on a power cut.' });
+              message: label + ' has powered equipment but no UPS, so it drops on a power cut.' });
           } else {
             out.push({ severity: 'warn', code: 'RACK_UPS_OVER',
               location: { kind: 'rack', rackId: r.id },
               message: label + ' is only partly backed (' + Math.round(backedW) + ' of ' +
-                Math.round(load) + ' W) - the rest drops on a power cut.' });
+                Math.round(load) + ' W); the rest drops on a power cut.' });
           }
         }
       }
@@ -307,7 +307,7 @@
     if (ccap.supCfm > 0 && ccap.returnedFrac < 0.85) {
       out.push({ severity: 'warn', code: 'COOL_RECIRC',
         location: { kind: 'room' },
-        message: 'Cold supply exceeds return capacity - about ' +
+        message: 'Cold supply exceeds return capacity: about ' +
           Math.round((1 - ccap.returnedFrac) * 100) +
           '% of the cold air recirculates (no cooling). Add or enlarge return vents.' });
     }
@@ -357,7 +357,7 @@
         location: { kind: 'room' },
         message: 'UPS runtime (' + (Math.round(rez.runtimeMin * 10) / 10) +
           ' min) is shorter than the ' + rez.transferSec +
-          ' s generator transfer - load drops before the generator starts.' });
+          ' s generator transfer, so load drops before the generator starts.' });
     }
     // N6: intra-rack switching capacity. Every non-switch device's traffic
     // must land on the rack's switch ports (east-west included, so the full
@@ -439,7 +439,7 @@
           out.push({ severity: 'warn', code: 'ROOM_HOTSPOT',
             location: { kind: 'room' },
             message: 'Aggregate cooling sufficient, but a tile peaks at ' +
-              Math.round(hf.peak) + ' BTU/hr - place a diffuser closer to the hot zone.' });
+              Math.round(hf.peak) + ' BTU/hr; place a diffuser closer to the hot zone.' });
         }
       }
     }
@@ -494,10 +494,16 @@
   // share (betweenRackPct) rides the links to the core rack, and the rest is
   // internet traffic. A room without netLoadPct (an older state) reads as
   // before N12: full NIC speed, 50% in rack, nothing between racks, the
-  // rest to the internet.
-  function trafficMix(room) {
-    var legacy = !room || room.netLoadPct == null;
+  // rest to the internet. N13: a rack with its own `traffic`
+  // ({ load, inRack, between }) uses that instead of the room's.
+  function trafficMix(room, rack) {
     var c01 = function (v) { v = +v; return v > 0 ? (v < 1 ? v : 1) : 0; };
+    var t = rack && rack.traffic;
+    if (t) {
+      var ti = c01(t.inRack), tb = Math.min(c01(t.between), 1 - ti);
+      return { load: c01(t.load), inRack: ti, between: tb, internet: Math.max(0, 1 - ti - tb), own: true };
+    }
+    var legacy = !room || room.netLoadPct == null;
     var load = legacy ? 1 : c01(room.netLoadPct);
     var inr = (room && room.intraRackPct != null) ? c01(room.intraRackPct) : 0.5;
     var btw = (!legacy && room.betweenRackPct != null) ? Math.min(c01(room.betweenRackPct), 1 - inr) : 0;
@@ -512,8 +518,8 @@
   // into the ISP the internet traffic only. A rack's OUT link is capped by
   // that rack's switch capacity; the ISP by its own Network Gbps. A remote
   // site's measured traffic is all internet traffic. Returns:
-  //   racks[id]    = { cap, line, demand, between, internet, inbound, flow,
-  //                    outTo, over, reachesIsp }
+  //   racks[id]    = { cap, line, own, demand, between, internet, inbound,
+  //                    flow, outTo, over, reachesIsp }
   //                  line: its gear's NIC speed in all; demand: what leaves
   //                  the rack (between + internet); inbound: what its IN
   //                  port takes; flow: what its OUT link carries
@@ -554,11 +560,11 @@
 
     // Per-rack capacity + own traffic.
     for (var r = 0; r < racks.length; r++) {
-      var bw = rackNetBw(racks[r], cat), avg = bw.demandRaw * mix.load;
+      var bw = rackNetBw(racks[r], cat), rm = trafficMix(room, racks[r]), avg = bw.demandRaw * rm.load;
       out.racks[racks[r].id] = {
-        cap: bw.cap, line: bw.demandRaw,
-        between: avg * mix.between, internet: avg * mix.internet,
-        demand: avg * (mix.between + mix.internet), inbound: 0,
+        cap: bw.cap, line: bw.demandRaw, own: !!rm.own,          // N13: own = its own traffic settings
+        between: avg * rm.between, internet: avg * rm.internet,
+        demand: avg * (rm.between + rm.internet), inbound: 0,
         flow: 0, outTo: outTo[racks[r].id] || null, over: false, reachesIsp: false
       };
     }

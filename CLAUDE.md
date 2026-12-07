@@ -330,6 +330,7 @@ Room state:
       id, modelCid,                   // R5: frame model (a `rack` catalog id); share code "m"
       label, gridCell: [x, y], orientation, rackUnits, maxWatts,   // gridCell: its front row; size from its model
       capFromPdus?,                   // R7: cap at the PDUs' rating (80% of amps x volts) not maxWatts; "cp": 1
+      traffic,                        // N13: null, or its own { load, inRack, between }; "nt": [l, i, b]
       cost, rentUsdMo, rent,          // seeded from the model, then editable
       slots: [null | { u, deviceId, cid, locked? } ...],  // sparse
       rails: [left | null, right | null]   // R6: 0U PDUs and cable managers, as seen from the front;
@@ -468,7 +469,9 @@ rides the links up to the core rack (the one whose OUT goes to the ISP)
 and stops; only internet traffic reaches the ISP and its bill. A site's
 measured traffic is all internet. `RACK_SWITCH_OVER` keeps full port speed.
 The settings sit in the ISP's pane and are never locked by a scenario
-(user: "let students change them as needed"). A share code without
+(user: "let students change them as needed"). A rack can have its own
+(N13, `rack.traffic`, the Traffic section of its Connections block):
+`trafficMix(room, rack)` uses it in place of the room's. A share code without
 `nm` decodes as the old model (load 1, in rack 0.5, between 0), so old
 codes never change; Uplink Squeeze and ISP Scale stay on it on purpose
 (their link puzzles need full speed), every other library row moved to

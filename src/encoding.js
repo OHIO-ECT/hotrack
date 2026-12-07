@@ -33,6 +33,7 @@
     if (r.rackUnits && r.rackUnits !== D.rackUnits) out.u = r.rackUnits;
     if (r.maxWatts != null && r.maxWatts !== D.maxWatts) out.mw = r.maxWatts;
     if (r.capFromPdus) out.cp = 1;                          // R7: cap follows the PDUs
+    if (r.traffic) out.nt = [r.traffic.load, r.traffic.inRack, r.traffic.between];   // N13
     if (r.label) out.label = r.label;
     if (r.description) out.dsc = r.description;
     if (r.color) out.c = r.color;
@@ -407,6 +408,7 @@
       rackUnits: rackUnits,
       maxWatts: (r.mw != null) ? r.mw : D.maxWatts,
       capFromPdus: !!r.cp,                      // R7
+      traffic: (r.nt && r.nt.length === 3) ? { load: +r.nt[0] || 0, inRack: +r.nt[1] || 0, between: +r.nt[2] || 0 } : null,   // N13
       // E12: rack-frame pricing (catalog default when elided).
       cost: (r.cost != null) ? r.cost : D.rackCost,
       rentUsdMo: (r.rmo != null) ? r.rmo : D.rackRentUsdMo,

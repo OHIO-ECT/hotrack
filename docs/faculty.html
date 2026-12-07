@@ -171,6 +171,7 @@
 
 <h2 id="network-traffic">Network traffic</h2>
 <p>The ISP's pane in the Detail pane holds the room's traffic settings: <strong>Average load % (all gear)</strong>, and the <strong>In rack</strong>, <strong>Between racks</strong> and <strong>Internet</strong> shares, which add up to 100%. Each device sends its Network Gbps times the average load. In rack traffic stays on the rack's switch, between racks traffic rides the links to the core rack (the one linked to the ISP), and internet traffic goes on to the ISP, which bills only that. The Switch check still uses full port speed, since a switch has to carry every port at once. A remote site's measured traffic all counts as internet traffic.</p>
+<p>A rack can override the room's settings: select it on the Connections layer and set its <strong>Traffic</strong> to <strong>This Rack</strong>, which starts from the room's numbers. Its own load and shares ride the share code, so a scenario can ship a busy storage rack or a quiet archive rack.</p>
 <ul>
   <li><strong>Defaults.</strong> 10% load and 40 / 40 / 20. Industry surveys find most data center traffic stays inside the building and servers run well below their port speed, so this is a teaching estimate, not a measurement.</li>
   <li><strong>Students can change them.</strong> A scenario doesn't lock the settings, so a student can model a busier or quieter room. Setting the internet share to 0 leaves the ISP only the remote sites' traffic, which is worth a question on a write-up.</li>

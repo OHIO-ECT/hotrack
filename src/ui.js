@@ -415,8 +415,6 @@
       if (act === 'add-uplink-tool') { ui.connTool = (ui.connTool === 'uplink') ? null : 'uplink'; ui.placeEntry = null; renderArmed(); renderPalette(); return; }
       if (act === 'rotate-rack') { rotateSelectedRack(); return; }
       if (act === 'remove-rack') { removeSelectedRack(); return; }
-      if (act === 'zoom-in')   { setZoom(ui.zoom * 1.25); return; }
-      if (act === 'zoom-out')  { setZoom(ui.zoom / 1.25); return; }
       if (act === 'zoom-fit')  { setZoom(1); return; }
       if (act === 'show-notes' && NS.menu && NS.menu.reopenNotes) { NS.menu.reopenNotes(); return; }
     });
@@ -428,8 +426,6 @@
       var act = b.dataset.act;
       if (act === 'rack-front') { ui.rackView = 'front'; renderRack(); markRackViewButton(); return; }
       if (act === 'rack-back')  { ui.rackView = 'back';  renderRack(); markRackViewButton(); return; }
-      if (act === 'rack-zoom-in')  { setRackZoom(ui.rackZoom * 1.25); return; }
-      if (act === 'rack-zoom-out') { setRackZoom(ui.rackZoom / 1.25); return; }
       if (act === 'rack-zoom-fit') { setRackZoom(rackFitWidthZoom()); return; }
     });
 
@@ -1414,6 +1410,7 @@
       rackUnits: src.rackUnits,
       maxWatts: src.maxWatts,
       capFromPdus: !!src.capFromPdus,   // R7
+      traffic: src.traffic || null,     // N13: createRack copies it
       cost: src.cost,
       rentUsdMo: src.rentUsdMo,
       rent: src.rent,
@@ -1600,7 +1597,7 @@
     var r = deps.room.findRack(state, rackId);
     var sl = r ? deps.room.slotAt(r, uStart) : null;
     if (!sl || !sl.cid) return;
-    if (sl.locked) { toast('Device is locked - unlock first.'); return; }
+    if (sl.locked) { toast('Device is locked: unlock it first.'); return; }
     var entry = deps.data.getEntry(sl.cid, state.customCatalog);
     if (!entry) { toast('Catalog entry missing.'); return; }
 
@@ -1625,6 +1622,26 @@
     }
   }
 
+  // UI41: how many devices in the build use a catalog id, and in how many
+  // racks (side rails included).
+  function copiesOf(cid) {
+    var n = 0, racks = 0;
+    (state.racks || []).forEach(function (r) {
+      var here = 0;
+      (r.slots || []).concat(r.rails || []).forEach(function (s) { if (s && s.cid === cid) here++; });
+      if (here) { n += here; racks++; }
+    });
+    return { n: n, racks: racks };
+  }
+  // UI41: the inline editor's note when its fields change more than this device.
+  function sharedNoteHtml(e) {
+    if (!e || !customCatalogHas(e.id)) return '';
+    var c = copiesOf(e.id);
+    if (c.n < 2) return '';
+    return '<p class="hr-field-note hr-shared-note"><b>Shared:</b> these fields change all ' + c.n +
+           ' copies of this device in the build' + (c.racks > 1 ? ' (in ' + c.racks + ' racks)' : '') + ', not just this one.</p>';
+  }
+
   function customCatalogHas(id) {
     if (!state.customCatalog) return false;
     for (var i = 0; i < state.customCatalog.length; i++) {
@@ -1635,9 +1652,13 @@
 
   function buildEditPropsHtml(e, rackLabel, uStart, willFork) {
     var abilities = (e.abilities || []).join(', ');
+    var cp = copiesOf(e.id);   // UI41
     var srcNote = willFork
       ? 'Editing forks <b>' + esc(e.id) + '</b> into this build\'s custom catalog so the change rides inside the share code without disturbing other instances of the original.'
-      : 'Editing <b>' + esc(e.id) + '</b> in place. Other slots referencing this id will pick up the same change.';
+      : (cp.n > 1
+        ? '<b>Shared:</b> ' + cp.n + ' devices in this build' + (cp.racks > 1 ? ', in ' + cp.racks + ' racks,' : '') +
+          ' use <b>' + esc(e.id) + '</b>, so editing it changes all of them, not just this one.'
+        : 'Editing <b>' + esc(e.id) + '</b> in place; a copy placed later shares the change.');
     var bwUp   = (e.bwUpBps   || 0) / 1e9;
     var bwDown = (e.bwDownBps || 0) / 1e9;
     var catOpts = deps.data.CATEGORIES.map(function (c) {
@@ -1703,7 +1724,7 @@
     };
     var res = deps.room.editDeviceProperties(state, rackId, uStart, patch);
     if (!res.ok) {
-      if (res.reason === 'locked')      toast('Device is locked - unlock first.');
+      if (res.reason === 'locked')      toast('Device is locked: unlock it first.');
       else if (res.reason === 'overlap') toast('New U-height does not fit at this position.');
       else                              toast('Edit failed: ' + (res.reason || 'unknown'));
       return;
@@ -2822,7 +2843,7 @@
 
   function describeEntry(e) {
     if (e.category === 'raceway') {   // N10
-      return e.name + ' - $' + (e.cost || 0).toLocaleString() + ' a foot, ' + racewayWidthOf(e) + ' in wide, overhead';
+      return e.name + ': $' + (e.cost || 0).toLocaleString() + ' a foot, ' + racewayWidthOf(e) + ' in wide, overhead';
     }
     var isCooling = (e.category === 'cooling');
     var parts = [
@@ -3966,9 +3987,9 @@
       var sel = (ui.selection.kind === 'uplink' && ui.selection.upId === u.id) ? ' hr-demarc-sel' : '';
       var gb = (u.maxBps || 0) / 1e9;
       var gbTxt = gb > 0 ? ((Math.round(gb * 10) / 10).toString().replace(/\.0$/, '') + ' Gbps') : '0';
-      var title = site ? uplinkLabel(u.id) + ' (remote site) - ' + gbTxt + ' ' + (u.media === 'fiber' ? 'fiber' : 'copper')
-                       : uplinkLabel(u.id) + ' (ISP demarc) - ' + gbTxt +
-                         (u.costMo ? ' - $' + (u.costMo | 0).toLocaleString() + '/mo' : '');
+      var title = site ? uplinkLabel(u.id) + ' (remote site): ' + gbTxt + ' ' + (u.media === 'fiber' ? 'fiber' : 'copper')
+                       : uplinkLabel(u.id) + ' (ISP demarc): ' + gbTxt +
+                         (u.costMo ? ', $' + (u.costMo | 0).toLocaleString() + '/mo' : '');
       if (site) {
         html += '<svg class="hr-demarc hr-demarc-site hr-site-' + (u.media === 'fiber' ? 'fiber' : 'copper') + sel +
                 '" data-demarc-id="' + esc(u.id) + '" role="button" tabindex="0" title="' + esc(title) + '" ' +
@@ -4060,7 +4081,7 @@
   function linkFailMsg(reason) {
     switch (reason) {
       case 'dup':          return 'Those are already linked.';
-      case 'out-occupied': return 'This already has an outbound link - one OUT per rack or site.';
+      case 'out-occupied': return 'This already has an outbound link: one OUT per rack or site.';
       case 'to-site':      return 'A remote site only sends: drag its OUT port onto a rack.';
       case 'cycle':        return 'That would loop the path back on itself.';
       case 'self':         return 'A rack cannot link to itself.';
@@ -4186,7 +4207,7 @@
     // capex cost token; tooltip shows the marginal rate + yearly figure.
     if (kpisOn && s.powerCost && s.powerCost.usdPerMonth > 0) {
       var pc = s.powerCost;
-      line2.push('<span class="hr-power-cost" title="Electricity at a progressive rate - the marginal ' +
+      line2.push('<span class="hr-power-cost" title="Electricity at a progressive rate: the marginal ' +
         '$' + pc.marginalUsdPerKwh.toFixed(2) + '/kWh climbs as you draw more power. ' +
         '≈ $' + Math.round(pc.usdPerYear).toLocaleString() + '/yr">' +
         '⚡ $' + Math.round(pc.usdPerMonth).toLocaleString() + '/mo</span>');
@@ -4200,7 +4221,7 @@
     if (kpisOn && ispTotal > 0) {
       var ispOver = !!(s.ispUsage && s.ispUsage.overCap);
       var ispTip = 'ISP opex per month: $' + Math.round(s.ispCostMo || 0).toLocaleString() + ' flat fee + $' +
-        Math.round(ispUse).toLocaleString() + ' usage (progressive transit - the $/Gbps climbs as a link is pushed harder' +
+        Math.round(ispUse).toLocaleString() + ' usage (progressive transit: the $/Gbps climbs as a link is pushed harder' +
         (ispOver ? '; you are bursting PAST a committed cap into the top band' : '') + '). ≈ $' +
         Math.round(ispTotal * 12).toLocaleString() + '/yr';
       line2.push('<span class="hr-isp-cost' + (ispOver ? ' hr-isp-over' : '') + '" title="' + ispTip + '">' +
@@ -4225,16 +4246,16 @@
         var bad = rez.genTransferGap || rez.genUndersized || rez.unprotectedW > 0;
         rtxt = '🔋 ' + fmtRuntime(rez.runtimeMin) + (bad ? ' ⚠' : '');
         rcls = bad ? 'hr-resil-bad' : 'hr-resil';
-        rtip = 'On UPS battery only - about ' + fmtRuntime(rez.runtimeMin) + ' on a power cut, then dark. ' +
+        rtip = 'On UPS battery only: about ' + fmtRuntime(rez.runtimeMin) + ' on a power cut, then dark. ' +
           (!rez.hasGen ? 'No generator.'
             : rez.genUndersized ? 'The generator is too small to carry the load.'
-            : rez.genTransferGap ? 'The generator transfer is longer than the UPS runtime - load drops before it starts.'
+            : rez.genTransferGap ? 'The generator transfer is longer than the UPS runtime, so load drops before it starts.'
             : '') +
           (rez.unprotectedW > 0 ? ' ' + Math.round(rez.unprotectedW) + ' W is unprotected (no UPS).' : '') +
           poolNote;
       } else {   // off
         rtxt = '⚠ No backup'; rcls = 'hr-resil-bad';
-        rtip = 'Powered equipment with no UPS - it all drops on a power cut.';
+        rtip = 'Powered equipment with no UPS: it all drops on a power cut.';
       }
       line2.push('<span class="' + rcls + '" title="' + rtip + '">' + rtxt + '</span>');
     }
@@ -4252,7 +4273,7 @@
         Math.round(tcoCapex).toLocaleString() + ' + 3 x annual opex $' + Math.round(tcoOpexYr).toLocaleString() +
         ' (power $' + Math.round(tcoPowerYr).toLocaleString() + ' + ISP $' + Math.round(tcoIspYr).toLocaleString() +
         (tcoLeaseYr > 0 ? ' + lease $' + Math.round(tcoLeaseYr).toLocaleString() : '') +
-        ' / yr). Menu - TCO Report for charts.';
+        ' / yr). TCO Report in the menu has charts.';
       line2.push('<span class="hr-tco-token" title="' + tcoTip + '">💰 3yr $' + Math.round(tco3).toLocaleString() + '</span>');
     }
     // Room temperature estimate replaces the uplink readout. Always
@@ -4975,9 +4996,9 @@
          '(R turns it).')
       : isRet
       ? ('Drains up to ' + Math.round(deps.engine.returnDrainBtu(c)).toLocaleString() +
-         ' BTU/hr - place on the HOT (exhaust) aisle.')
+         ' BTU/hr; place on the HOT (exhaust) aisle.')
       : ('Cooling: ' + Math.round(deps.engine.coolSourceBtu(c)).toLocaleString() +
-         ' BTU/hr - place on the COLD (intake) aisle' +
+         ' BTU/hr; place on the COLD (intake) aisle' +
          (c.kind === 'floor'
            ? ', or directly under a rack (open-bottom cabinets feed cold air straight up).'
            : '.'));
@@ -5242,10 +5263,42 @@
   // adds up to 100. Changing one share moves the internet share (or, when
   // the internet share is the one changed, the between racks share); if
   // that would go below 0, the other share gives way.
-  function trafficPcts() {
-    var mix = deps.engine.trafficMix(state);
+  function trafficPcts(rack) {
+    var mix = deps.engine.trafficMix(state, rack);
     var inr = Math.round(mix.inRack * 100), btw = Math.round(mix.between * 100);
     return { load: Math.round(mix.load * 100), inRack: inr, between: btw, internet: Math.max(0, 100 - inr - btw) };
+  }
+  // One share changed to v (whole percent): the in rack and between racks
+  // shares after the rule above.
+  function splitShares(p, key, v) {
+    var a = p.inRack, b = p.between, c;
+    if (key === 'inRack') { a = v; c = 100 - a - b; if (c < 0) { b = 100 - a; } }
+    else if (key === 'between') { b = v; c = 100 - a - b; if (c < 0) { a = 100 - b; } }
+    else { c = v; b = 100 - a - c; if (b < 0) { b = 0; a = 100 - c; } }
+    return { inRack: a, between: b };
+  }
+  // N13: a rack's own traffic settings, in its Connections block (bottom
+  // pane). Set to Room, it follows the room's settings on the ISP.
+  function rackTrafficHtml(rack) {
+    var own = !!rack.traffic, p = trafficPcts(rack);
+    var h = '<h4 class="hr-h2">Traffic</h4>' +
+            '<div class="hr-field hr-field-row">' +
+              '<span class="hr-field-label">Settings</span>' +
+              '<div class="hr-acq-toggle">' +
+                '<button type="button" class="hr-acq-btn' + (own ? '' : ' hr-on') + '" data-act-det="traffic-room" title="Use the room&#39;s traffic settings, set on the ISP.">Room</button>' +
+                '<button type="button" class="hr-acq-btn' + (own ? ' hr-on' : '') + '" data-act-det="traffic-own" title="Give this rack its own load and split, such as a storage rack that talks to other racks more.">This Rack</button>' +
+              '</div>' +
+            '</div>';
+    if (!own) {
+      return h + '<p class="hr-layer-help">Follows the room&#39;s settings: ' + p.load + '% load, ' + p.inRack + '% in rack, ' +
+             p.between + '% between racks and ' + p.internet + '% internet (set on the ISP).</p>';
+    }
+    function field(label, key, v) {
+      return '<label class="hr-field"><b>' + label + '</b><input type="number" min="0" max="100" step="1" ' +
+             'data-edit-rtraffic="' + key + '" value="' + v + '"></label>';
+    }
+    return h + field('Average load %', 'load', p.load) + field('In rack %', 'inRack', p.inRack) +
+           field('Between racks %', 'between', p.between) + field('Internet %', 'internet', p.internet);
   }
   function trafficFieldsHtml() {
     var p = trafficPcts();
@@ -5259,7 +5312,8 @@
            field('Internet %', 'internet', p.internet) +
            '<p class="hr-layer-help">Each device sends its network speed times the average load. ' +
            'In rack traffic stays on the rack&#39;s own switch, between racks traffic rides the links to the core rack ' +
-           '(the one linked to the ISP), and only internet traffic reaches the ISP. The three shares add up to 100%.</p>';
+           '(the one linked to the ISP), and only internet traffic reaches the ISP. The three shares add up to 100%. ' +
+           'A rack can have its own: select it on this layer and set its Traffic to This Rack.</p>';
   }
   function wireTrafficFields() {
     els.rackElev.querySelectorAll('[data-edit-traffic]').forEach(function (inp) {
@@ -5271,11 +5325,8 @@
         if (key === 'load') {
           deps.room.editRoom(state, { netLoadPct: v / 100 });
         } else {
-          var a = p.inRack, b = p.between, c;
-          if (key === 'inRack') { a = v; c = 100 - a - b; if (c < 0) { b = 100 - a; } }
-          else if (key === 'between') { b = v; c = 100 - a - b; if (c < 0) { a = 100 - b; } }
-          else { c = v; b = 100 - a - c; if (b < 0) { b = 0; a = 100 - c; } }
-          deps.room.editRoom(state, { intraRackPct: a / 100, betweenRackPct: b / 100 });
+          var sp = splitShares(p, key, v);
+          deps.room.editRoom(state, { intraRackPct: sp.inRack / 100, betweenRackPct: sp.between / 100 });
         }
         renderConnections(); renderDetails(); renderRack(); mutated();
       });
@@ -5502,7 +5553,7 @@
         }
         h += '</ul>';
       } else {
-        h += '<p class="hr-conn-warn">No switch in this rack - 0 uplink capacity. Add a switch.</p>';
+        h += '<p class="hr-conn-warn">No switch in this rack, so it has no uplink capacity. Add a switch.</p>';
       }
       return h;
     }
@@ -5566,16 +5617,18 @@
                '<div>Leaves this rack: <b>' + prettyBps(rinfo.demand) + '</b> (' + prettyBps(rinfo.between) +
                  ' to other racks, ' + prettyBps(rinfo.internet) + ' to the internet)</div>' +
                '<div>OUT link carries: <b>' + prettyBps(rinfo.flow) + '</b></div>' +
-               (rinfo.over ? '<div class="hr-conn-warn">Over capacity - add switch bandwidth or split the load.</div>' : '') +
+               (rinfo.over ? '<div class="hr-conn-warn">Over capacity: add switch bandwidth or split the load.</div>' : '') +
                (rinfo.outTo == null && rinfo.demand > 0 ? '<div class="hr-conn-warn">Not routed to an ISP yet.</div>' : '') +
              '</div>';
+      var trk = deps.room.findRack(state, selfId);   // N13: its own traffic settings
+      if (trk) meta += rackTrafficHtml(trk);
     } else if (ci.sites && ci.sites[selfId]) {
       // N9: a remote site's link and its own traffic.
       var sr = ci.sites[selfId], su = deps.room.findUplink(state, selfId);
       meta = '<div class="hr-conn-stats' + (sr.over ? ' hr-conn-over' : '') + '">' +
                '<div>Link: <b>' + prettyBps(sr.cap) + ' ' + (su && su.media === 'fiber' ? 'fiber' : 'copper') + '</b></div>' +
                '<div>This site sends: <b>' + prettyBps(sr.demand) + '</b> to the internet</div>' +
-               (sr.over ? '<div class="hr-conn-warn">Over the link&#39;s speed - raise Link Gbps or send less.</div>' : '') +
+               (sr.over ? '<div class="hr-conn-warn">Over the link&#39;s speed: raise Link Gbps or send less.</div>' : '') +
                (sr.outTo == null ? '<div class="hr-conn-warn">Not linked to a rack yet.</div>' : '') +
              '</div>';
     } else {
@@ -6308,8 +6361,8 @@
         html += '<div class="hr-kv"><b>Size</b> ' + e.u + 'U</div>';
         if (deps.room.isRailU(ui.selection.uStart)) html += '<div class="hr-kv"><b>Mounted</b> ' + railName(ui.selection.uStart) + '</div>';   // R6
         html += '<div class="hr-kv"><b>Acquisition</b> ' +
-                  (rent ? ('Lease - $' + Math.round(rentMo).toLocaleString() + '/mo <span class="hr-note-dim">(opex)</span>')
-                        : ('Buy - $' + (e.cost || 0).toLocaleString() + ' <span class="hr-note-dim">(capex)</span>')) +
+                  (rent ? ('Lease: $' + Math.round(rentMo).toLocaleString() + '/mo <span class="hr-note-dim">(opex)</span>')
+                        : ('Buy: $' + (e.cost || 0).toLocaleString() + ' <span class="hr-note-dim">(capex)</span>')) +
                 '</div>';
         html += '<div class="hr-kv"><b>Heat</b> ' + Math.round((e.btu != null ? e.btu : (e.watts || 0) * 3.412)) + ' BTU/hr</div>';
         if (e.abilities && e.abilities.length) {
@@ -6326,6 +6379,7 @@
         // full editor (U-height, vendor, abilities) stays on the modal.
         var dis = locked ? ' disabled' : '';
         html += '<h4 class="hr-h2">Edit</h4>';
+        html += sharedNoteHtml(e);   // UI41
         html += '<label class="hr-field">Name <input data-edit-dev="name" value="' + esc(e.name) + '"' + dis + '></label>';
         // E12: acquisition toggle - Buy (purchase price -> capex) vs Lease
         // (monthly rate -> opex). The active mode's price field is highlighted.
@@ -6336,8 +6390,8 @@
                     '<button type="button" class="hr-acq-btn' + (rent ? ' hr-on' : '') + '" data-act-det="acq-lease"' + (locked ? ' disabled' : '') + '>Lease</button>' +
                   '</div>' +
                 '</div>';
-        html += '<label class="hr-field' + (rent ? ' hr-field-dim' : '') + '">Purchase $ <input type="number" min="0" step="100" data-edit-dev="cost" value="' + (e.cost || 0) + '"' + dis + ' title="One-time purchase price (capex) - used when this device is bought."></label>';
-        html += '<label class="hr-field' + (rent ? '' : ' hr-field-dim') + '">Rental $/mo <input type="number" min="0" step="10" data-edit-dev="rentUsdMo" value="' + Math.round(rentMo) + '"' + dis + ' title="Monthly lease rate (opex) - used when this device is leased. Set to 0 for a free/donated unit."></label>';
+        html += '<label class="hr-field' + (rent ? ' hr-field-dim' : '') + '">Purchase $ <input type="number" min="0" step="100" data-edit-dev="cost" value="' + (e.cost || 0) + '"' + dis + ' title="One-time purchase price (capex), used when this device is bought."></label>';
+        html += '<label class="hr-field' + (rent ? '' : ' hr-field-dim') + '">Rental $/mo <input type="number" min="0" step="10" data-edit-dev="rentUsdMo" value="' + Math.round(rentMo) + '"' + dis + ' title="Monthly lease rate (opex), used when this device is leased. Set to 0 for a free/donated unit."></label>';
         html += '<label class="hr-field">Power W <input type="number" min="0" step="10" data-edit-dev="watts" value="' + (e.watts || 0) + '"' + dis + '></label>';
         // E3: a UPS backs power - its spec is backup capacity (kVA) + the rated
         // runtime at full load; runtime then scales inversely with the actual
@@ -6437,8 +6491,8 @@
         }
         // E12: the rack frame's own acquisition (Buy = capex / Lease = opex).
         rackPairs.push(['Acq', r2.rent
-          ? ('Lease - $' + Math.round(r2.rentUsdMo || 0).toLocaleString() + '/mo')
-          : ('Buy - $' + (r2.cost || 0).toLocaleString())]);
+          ? ('Lease: $' + Math.round(r2.rentUsdMo || 0).toLocaleString() + '/mo')
+          : ('Buy: $' + (r2.cost || 0).toLocaleString())]);
         html += '<div class="hr-kv-pairs">';
         for (var ri = 0; ri < rackPairs.length; ri++) {
           html += '<span class="hr-kv-pair"><b>' + rackPairs[ri][0] + '</b> ' + rackPairs[ri][1] + '</span>';
@@ -6622,6 +6676,21 @@
   }
 
   function wireDetailsEvents() {
+    // N13: a rack's own traffic settings (its Connections block).
+    els.details.querySelectorAll('[data-edit-rtraffic]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        if (ui.viewOnly || ui.selection.kind !== 'rack') return;
+        var rk = selectedRack();
+        if (!rk || !rk.traffic) return;
+        var key = inp.dataset.editRtraffic;
+        var v = Math.max(0, Math.min(100, Math.round(+inp.value || 0)));
+        var p = trafficPcts(rk), t = { load: p.load / 100, inRack: p.inRack / 100, between: p.between / 100 };
+        if (key === 'load') t.load = v / 100;
+        else { var sp = splitShares(p, key, v); t.inRack = sp.inRack / 100; t.between = sp.between / 100; }
+        deps.room.editRack(state, rk.id, { traffic: t });
+        renderConnections(); renderRack(); renderDetails(); mutated();
+      });
+    });
     // Connections info lists (ISP / rack in conn mode) live in this pane
     // now; wire their row-jump + × removal.
     if (els.details.querySelector('[data-conn-del], [data-conn-other]')) {
@@ -6653,7 +6722,7 @@
         }
         else                      patch[k] = Math.max(0, +inp.value || 0);
         var res = deps.room.editDeviceProperties(state, ui.selection.rackId, ui.selection.uStart, patch);
-        if (!res.ok) { if (res.reason === 'locked') toast('Device is locked - unlock first.'); return; }
+        if (!res.ok) { if (res.reason === 'locked') toast('Device is locked: unlock it first.'); return; }
         renderRack(); renderDetails(); renderRoom(); mutated();
       });
     });
@@ -6670,6 +6739,7 @@
       'rotate-rack': 1, 'remove-rack': 1, 'rotate-racks': 1, 'remove-racks': 1,
       'remove-device': 1, 'lock-device': 1, 'acq-buy': 1, 'acq-lease': 1,
       'acq-buy-rack': 1, 'acq-lease-rack': 1, 'cap-typed': 1, 'cap-pdus': 1,
+      'traffic-room': 1, 'traffic-own': 1,
       'edit-device-properties': 1, 'rack-desc-edit': 1, 'rack-color-clear': 1
     };
     els.details.querySelectorAll('[data-act-det]').forEach(function (b) {
@@ -6681,7 +6751,7 @@
         if (a === 'remove-device') {
           if (ui.selection.kind !== 'device') return;
           var res = deps.room.removeDevice(state, ui.selection.rackId, ui.selection.uStart);
-          if (!res.ok && res.reason === 'locked') { toast('Device is locked - unlock first.'); return; }
+          if (!res.ok && res.reason === 'locked') { toast('Device is locked: unlock it first.'); return; }
           select({ kind: 'rack', rackId: ui.selection.rackId });
           renderRack(); renderDetails(); mutated();
         }
@@ -6699,6 +6769,15 @@
           if (ui.selection.kind !== 'rack') return;
           deps.room.setRackAcq(state, ui.selection.rackId, a === 'acq-lease-rack');
           renderRack(); renderDetails(); mutated();
+        }
+        if (a === 'traffic-room' || a === 'traffic-own') {   // N13
+          if (ui.selection.kind !== 'rack') return;
+          var trk2 = selectedRack();
+          if (!trk2 || (a === 'traffic-own') === !!trk2.traffic) return;
+          var rm0 = deps.engine.trafficMix(state);
+          deps.room.editRack(state, ui.selection.rackId,
+            { traffic: a === 'traffic-own' ? { load: rm0.load, inRack: rm0.inRack, between: rm0.between } : null });
+          renderConnections(); renderRack(); renderDetails(); mutated();
         }
         if (a === 'cap-typed' || a === 'cap-pdus') {   // R7
           if (ui.selection.kind !== 'rack') return;
@@ -6915,7 +6994,7 @@
     }
     if (ui.selection.kind === 'device') {
       var res = deps.room.removeDevice(state, ui.selection.rackId, ui.selection.uStart);
-      if (!res.ok && res.reason === 'locked') { toast('Device is locked - unlock first.'); return; }
+      if (!res.ok && res.reason === 'locked') { toast('Device is locked: unlock it first.'); return; }
       select({ kind: 'rack', rackId: ui.selection.rackId });
       renderRack(); renderDetails(); mutated();
     } else if (ui.selection.kind === 'rack') {

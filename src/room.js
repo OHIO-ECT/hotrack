@@ -230,6 +230,9 @@
       rackUnits: u,
       maxWatts: (opts.maxWatts != null) ? opts.maxWatts : DEFAULTS.maxWatts,
       capFromPdus: !!opts.capFromPdus,     // R7: cap at the PDUs' rating instead of maxWatts
+      // N13: its own traffic settings { load, inRack, between } (fractions),
+      // or null to follow the room's.
+      traffic: opts.traffic ? cleanTraffic(opts.traffic) : null,
       // E12-style acquisition for the rack frame: cost = purchase (capex),
       // rentUsdMo = monthly lease (opex), rent = leased when true (default buy).
       cost: rackCost,
@@ -1064,6 +1067,14 @@
     return null;
   }
 
+  // N13: a rack's traffic settings, each 0 to 1, in rack plus between racks
+  // at most 1 (the internet share is what they leave).
+  function cleanTraffic(t) {
+    var c = function (v) { v = +v || 0; return v < 0 ? 0 : (v > 1 ? 1 : v); };
+    var inr = c(t.inRack);
+    return { load: c(t.load), inRack: inr, between: Math.min(c(t.between), 1 - inr) };
+  }
+
   function editRack(room, rackId, patch) {
     if (viewOnly) return { ok: false, reason: 'view-only' };
     var r = findRack(room, rackId);
@@ -1073,6 +1084,7 @@
     if (patch.color !== undefined) r.color = patch.color || null;
     if (patch.maxWatts != null) r.maxWatts = patch.maxWatts | 0;
     if (patch.capFromPdus != null) r.capFromPdus = !!patch.capFromPdus;   // R7
+    if (patch.traffic !== undefined) r.traffic = patch.traffic ? cleanTraffic(patch.traffic) : null;   // N13
     if (patch.cost != null) r.cost = Math.max(0, patch.cost | 0);              // E12: rack purchase price
     if (patch.rentUsdMo != null) r.rentUsdMo = Math.max(0, patch.rentUsdMo | 0); // E12: rack monthly lease
     if (patch.rackUnits != null) {
