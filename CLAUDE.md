@@ -342,6 +342,7 @@ Room state:
   walls: [ { o: 'h'|'v', x, y, type, door?, doorFlip? } ],   // W1: interior walls, one per inch edge; "wl" runs,
                                       //     "wd" doors, "wf" doors hinged on the other jamb (W4)
   wallTypes: null | { n, s, e, w },   // W2: outer wall types (null = all drywall); share code "wt"
+  perimSegs: [ { side, a, len, type } ],  // W5: parts of outer walls of another type; share code "ws"
   door: null | { wall, pos, flip? },  // the first outer door (null = south, centered); "d", flip "f" (W4)
   extraDoors: [ { wall, pos, flip? } ],  // W3: the other outer doors; "xd" ([wall, pos, 1] when flipped)
   uplinks: [ { id, gridCell, maxBps, cost, watts, costMo,   // N4/N7: an ISP, UPLINK_IN (24 in) square; "up"
@@ -372,7 +373,14 @@ into the room. The wall types (W2) live in `data.WALL_TYPES`; the engine
 reads their `pass`,
 `leak` and `trap` in `wallCoefficients`, and the default room (drywall
 outside, no interior walls) must give exactly the field it gave before
-walls had types. Before deploying an engine change, load the previous
+walls had types. Part of an outer wall can be another type (W5, a stretch
+of glass beside a door): `room.perimSegs` holds `{ side, a, len, type }`,
+kept canonical by `room.normPerimSegs` (only where the type differs from
+the wall's own, so a room without parts reads exactly as before). The
+engine reads each outer wall tile by tile (`engine.perimeterTypes`, also
+in `wallCost` and `coarseRoom`), airflow reads a cage part at each cell's
+middle, and Draw Walls paints a part when a drag starts on an outer wall.
+Before deploying an engine change, load the previous
 `engine.js` into a second namespace and compare `computeHeatField` on every
 scenario: the fields should match exactly.
 
@@ -449,6 +457,12 @@ room's east edge, where the plan's leg through the wall is one run), and
 in the Combined layouts 009's and 007's existing wire-basket tray as
 `raceway-basket-12` at no cost. Plan tray outside a layout's room is left
 out. The ISP box's center sits on the east leg's center line.
+Since SC20 each layout has the plans' glass as W5 parts: 011's north wall
+on both sides of its door (x 24 to 118 and 158 to 194), and in the
+Combined layouts 009's east wall beside its door (y 143 to 178) and, in
+Combined 007-011, 007's (y 257 to 297). Hotrack prices it as new glass,
+$3,250 to $5,125 a layout. `gen-schn.html` builds neither the raceways nor
+the glass, so change a SCHN code by decoding the live one.
 
 **Remote sites (N9).** A remote site is a `room.uplinks` record with
 `kind: 'site'` (`room.isSite`): another room or building on the network.

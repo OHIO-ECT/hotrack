@@ -293,6 +293,13 @@
       }).join('');
       if (wtc !== 'dddd') out.wt = wtc;
     }
+    // W5: parts of the outer walls of another type, as [[side, a, len, type
+    // code], ...], canonical and omitted when there are none.
+    if (state.perimSegs && state.perimSegs.length) {
+      var ws = room.normPerimSegs(state.perimSegs, state.widthTiles, state.heightTiles, state.wallTypes)
+        .map(function (sg) { return [sg.side, sg.a, sg.len, WALL_CODE[sg.type] || 'd']; });
+      if (ws.length) out.ws = ws;
+    }
     // W3: outer doors past the first, as [[wall, pos], ...], with a third
     // element 1 when the hinge is flipped (W4).
     if (state.extraDoors && state.extraDoors.length) {
@@ -466,6 +473,9 @@
       extraDoors: s.xd ? s.xd.map(function (d) {
         return d[2] ? { wall: d[0], pos: d[1] | 0, flip: true } : { wall: d[0], pos: d[1] | 0 };
       }) : [],
+      perimSegs: s.ws ? s.ws.map(function (r) {           // W5
+        return { side: r[0], a: r[1] | 0, len: r[2] | 0, type: WALL_FROM_CODE[r[3]] || 'drywall' };
+      }) : [],
       coolSources: s.cs ? s.cs.map(function (c) {
         var kind = c.k === 'f' ? 'floor' : (c.k === 'i' ? 'inrow' : 'overhead');
         var role = (c.rl === 'r' && kind !== 'inrow') ? 'return' : 'supply';
@@ -559,6 +569,7 @@
     // CFG3: an old code's room, laid out in old tiles, into inches. A door
     // left at the old default spot is the new default too.
     if (!inches) room.fromLegacy(st, s.gf === 1 ? 1 : 2);
+    if (st.perimSegs.length) st.perimSegs = room.normPerimSegs(st.perimSegs, st.widthTiles, st.heightTiles, st.wallTypes);
     return st;
   }
 
@@ -676,6 +687,16 @@
       };
       if (typesKey(re.wallTypes) !== typesKey(state.wallTypes)) {
         console.warn('[hotrack] selfCheck wall types mismatch');
+        return false;
+      }
+      // W5: the parts of the outer walls, compared run by run.
+      var partsKey = function (st) {
+        return ['n', 's', 'e', 'w'].map(function (k) {
+          return room.perimeterRuns(st, k).map(function (r) { return r.a + '+' + r.len + r.type; }).join(' ');
+        }).join('|');
+      };
+      if (partsKey(re) !== partsKey(state)) {
+        console.warn('[hotrack] selfCheck outer wall parts mismatch');
         return false;
       }
       // W3: the extra outer doors.

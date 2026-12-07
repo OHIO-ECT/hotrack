@@ -2159,13 +2159,21 @@
 
   // CFG3: the straight run between two grid points, snapped to whichever
   // axis the pointer moved further along: { o, x, y, len } or null.
+  // W5: a run along an outer wall is a part of that wall: it also carries
+  // `side` and `a`, the tile it starts at along the wall.
   function runAlong(g0, g1) {
+    var W = state.widthTiles, H = state.heightTiles;
     if (Math.abs(g1.x - g0.x) >= Math.abs(g1.y - g0.y)) {
-      if (g1.x === g0.x || g0.y <= 0 || g0.y >= state.heightTiles) return null;
-      return { o: 'h', x: Math.min(g0.x, g1.x), y: g0.y, len: Math.abs(g1.x - g0.x) };
+      if (g1.x === g0.x) return null;
+      var hx = Math.min(g0.x, g1.x), hl = Math.abs(g1.x - g0.x);
+      if (g0.y <= 0) return { side: 'n', a: hx, o: 'h', x: hx, y: 0, len: hl };
+      if (g0.y >= H) return { side: 's', a: hx, o: 'h', x: hx, y: H, len: hl };
+      return { o: 'h', x: hx, y: g0.y, len: hl };
     }
-    if (g0.x <= 0 || g0.x >= state.widthTiles) return null;
-    return { o: 'v', x: g0.x, y: Math.min(g0.y, g1.y), len: Math.abs(g1.y - g0.y) };
+    var vy = Math.min(g0.y, g1.y), vl = Math.abs(g1.y - g0.y);
+    if (g0.x <= 0) return { side: 'w', a: vy, o: 'v', x: 0, y: vy, len: vl };
+    if (g0.x >= W) return { side: 'e', a: vy, o: 'v', x: W, y: vy, len: vl };
+    return { o: 'v', x: g0.x, y: vy, len: vl };
   }
 
   // CFG3: the interior wall run (room.wallRuns) within a few pixels of a
@@ -2191,6 +2199,12 @@
     if (t0.fx < -6 || t0.fy < -6 || t0.fx > W + 6 || t0.fy > H + 6) return;
     ev.preventDefault();
     var g0 = { x: Math.max(0, Math.min(W, Math.round(t0.fx))), y: Math.max(0, Math.min(H, Math.round(t0.fy))) };
+    // W5: a drag that starts on an outer wall runs along it.
+    var onEdge = nearestEdge(ev.clientX, ev.clientY);
+    if (onEdge && onEdge.wall === 'n') g0.y = 0;
+    else if (onEdge && onEdge.wall === 's') g0.y = H;
+    else if (onEdge && onEdge.wall === 'w') g0.x = 0;
+    else if (onEdge && onEdge.wall === 'e') g0.x = W;
     var startX = ev.clientX, startY = ev.clientY, dragging = false, run = null;
     var type = ui.wallType || 'drywall';
     function preview() {
@@ -2215,13 +2229,32 @@
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up);
       document.removeEventListener('pointercancel', up);
-      var R = deps.room, res;
+      var R = deps.room, res, typeName = ((deps.data.WALL_TYPES || {})[type] || {}).name || type;
       if (!dragging || !run) {
         var ed = nearestEdge(startX, startY);
-        if (ed && ed.wall) { renderWalls(); toast('That is an outer wall. Set its type under Outer Walls.'); return; }
-        var hit = wallRunNear(startX, startY);
-        if (!hit) { renderWalls(); if (ed) toast('Drag along the floor to draw a wall.'); return; }
-        res = R.setWallRun(state, hit.o, hit.x, hit.y, hit.len, hit.type !== type, type);
+        if (ed && ed.wall) {
+          // W5: a click on a part of an outer wall changes it to this type,
+          // or back to the wall's own type when it already is this type.
+          var base = R.perimeterType(state, ed.wall), part = null;
+          R.perimeterRuns(state, ed.wall).forEach(function (r) { if (ed.pos >= r.a && ed.pos < r.a + r.len) part = r; });
+          if (!part || part.type === base) {
+            renderWalls();
+            toast('Drag along an outer wall to make part of it ' + typeName.toLowerCase() + ', or set a whole wall under Outer Walls.');
+            return;
+          }
+          res = R.setPerimeterRun(state, ed.wall, part.a, part.len, part.type === type ? base : type);
+        } else {
+          var hit = wallRunNear(startX, startY);
+          if (!hit) { renderWalls(); if (ed) toast('Drag along the floor to draw a wall.'); return; }
+          res = R.setWallRun(state, hit.o, hit.x, hit.y, hit.len, hit.type !== type, type);
+        }
+      } else if (run.side) {
+        // W5: along an outer wall: the first inch decides, as with a wall:
+        // already this type takes the part back to the wall's own type.
+        var own = R.perimeterType(state, run.side);
+        var back = R.perimeterTypeAt(state, run.side, run.a) === type && type !== own;
+        res = R.setPerimeterRun(state, run.side, run.a, run.len, back ? own : type);
+        if (res.ok && !res.changed) toast('That part of the wall is already ' + typeName.toLowerCase() + '.');
       } else {
         var first = R.findWall(state, run.o, run.x, run.y);
         res = R.setWallRun(state, run.o, run.x, run.y, run.len, !(first && first.type === type), type);
@@ -3073,21 +3106,26 @@
     var html = blockedTilesHtml(W, H, px);
     ['n', 's', 'e', 'w'].forEach(function (side) {
       var horiz = side === 'n' || side === 's';
-      var len = horiz ? W : H;
-      var cls = 'hr-wall hr-wall-' + side + ' hr-wt-' + R.perimeterType(state, side);
       var gaps = doors.filter(function (d) { return d.wall === side; })
                       .map(function (d) { return d.pos; })
                       .sort(function (a, b) { return a - b; });
-      function seg(a, b) {                          // tiles [a, b) of this wall
+      function seg(a, b, type) {                    // tiles [a, b) of this wall
         if (b <= a) return;
         var st = horiz
           ? (side === 'n' ? 'top:0' : 'bottom:0') + ';left:' + (a * px) + 'px;width:' + ((b - a) * px) + 'px'
           : (side === 'w' ? 'left:0' : 'right:0') + ';top:' + (a * px) + 'px;height:' + ((b - a) * px) + 'px';
-        html += '<div class="' + cls + '" style="' + st + '"></div>';
+        html += '<div class="hr-wall hr-wall-' + side + ' hr-wt-' + type + '" style="' + st + '"></div>';
       }
-      var start = 0;
-      gaps.forEach(function (g) { seg(start, g); start = g + DI; });
-      seg(start, len);
+      // W5: each run of one type (a glass part, say), cut at the doors.
+      R.perimeterRuns(state, side).forEach(function (r) {
+        var start = r.a, end = r.a + r.len;
+        gaps.forEach(function (g) {
+          if (g + DI <= start || g >= end) return;
+          seg(start, Math.min(g, end), r.type);
+          start = Math.max(start, g + DI);
+        });
+        seg(start, end, r.type);
+      });
     });
 
     // W1: interior walls, centered on their tile edge and long enough to
@@ -4509,7 +4547,7 @@
     var msg = armedModel ? 'Click tiles to place the ' + armedModel.name + '. Esc when done.'
             : (ui.armed === 'add-rack') ? 'Click a tile to place a rack.'
             : (ui.armed === 'block-tiles') ? 'Click or drag across tiles to block or unblock them. Shift+drag fills a rectangle. Esc when done.'
-            : (ui.armed === 'draw-walls') ? 'Drag along the grid lines to draw a wall. Click a wall to take it down. Esc when done.'
+            : (ui.armed === 'draw-walls') ? 'Drag along the grid lines to draw a wall, or along an outer wall to change part of it. Click a wall to take it down. Esc when done.'
             : (ui.armed === 'add-doors') ? 'Click a wall to add a door, or a door to remove it. Esc when done.'
             : '';
     els.roomArmed.textContent = msg;
@@ -5114,7 +5152,7 @@
     var wallCostNow = deps.engine.wallCost ? deps.engine.wallCost(st) : 0;
     var curType = WT[ui.wallType] || WT.drywall || {};
     var wallNote = wallOn
-      ? 'Drag in the room to draw a straight wall, to the inch; click a wall to take it down or change it to this type. Press Esc or Draw Walls again when done.'
+      ? 'Drag in the room to draw a straight wall, to the inch; click a wall to take it down or change it to this type. Drag along an outer wall to make that part of it this type. Press Esc or Draw Walls again when done.'
       : nWalls
         ? nRuns + ' wall' + (nRuns === 1 ? '' : 's') + ', ' + (Math.round(wallFeet * 10) / 10).toLocaleString() + ' ft. Walls cost $' +
           wallCostNow.toLocaleString() + ' in all.'
@@ -5134,6 +5172,11 @@
       '</div>';
     // W2: the four outer walls' types.
     var sideNames = { n: 'North', s: 'South', e: 'East', w: 'West' };
+    // W5: and the parts of them of another type, as "North: glass 2 ft to 9 ft 10 in".
+    var perimParts = (st.perimSegs || []).map(function (sg) {
+      return sideNames[sg.side] + ': ' + ((WT[sg.type] || {}).name || sg.type).toLowerCase() + ' ' +
+             ftIn(sg.a) + ' to ' + ftIn(sg.a + sg.len);
+    });
     var outerHtml =
       '<div class="hr-field hr-field-block hr-outer-walls-field"><b>Outer Walls</b>' +
         '<span class="hr-outer-walls">' +
@@ -5142,7 +5185,8 @@
                    typeOptions(deps.room.perimeterType(st, sd)) + '</select></label>';
           }).join('') +
         '</span>' +
-        '<span class="hr-field-note hr-note-dim">The room\'s own drywall is already built and free. Any other outer wall is priced along its length.</span>' +
+        (perimParts.length ? '<span class="hr-field-note">' + esc(perimParts.join('; ')) + '.</span>' : '') +
+        '<span class="hr-field-note hr-note-dim">The room\'s own drywall is already built and free. Any other outer wall, or part of one, is priced along its length. Draw Walls along an outer wall to make part of it another type.</span>' +
       '</div>';
     // W3: doors on the outline and in interior walls.
     var pDoors = deps.room.perimeterDoors(st);

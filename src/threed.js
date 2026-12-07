@@ -443,6 +443,11 @@
       return c;
     });
     w._doors = RM.perimeterDoors(st).map(function (d) { return { wall: d.wall, pos: d.pos * ts, flip: d.flip }; });
+    // W5: each outer wall as runs of one type, in world units.
+    w._perimRuns = {};
+    if (RM.perimeterRuns) ['n', 's', 'e', 'w'].forEach(function (sd) {
+      w._perimRuns[sd] = RM.perimeterRuns(st, sd).map(function (r) { return { a: r.a * ts, len: r.len * ts, type: r.type }; });
+    });
     w.door = w._doors[0] || null; w.extraDoors = w._doors.slice(1);
     w.walls = RM.wallRuns(st).map(function (r) {
       return { o: r.o, x: r.x * ts, y: r.y * ts, len: r.len * ts, type: r.type };
@@ -555,11 +560,15 @@
     var RM = NS.room;
     var doors = st._doors ? st._doors : RM.perimeterDoors ? RM.perimeterDoors(st)
               : [(RM.effectiveDoor ? RM.effectiveDoor(st) : (st.door || { wall:'s', pos:Math.floor(W/2) }))];
-    var wcol = [0.42,0.40,0.36], bcol = [0.30,0.28,0.26], mcol = [0.36,0.38,0.40], ccol = [0.50,0.50,0.47];
+    // 3D15: painted drywall, concrete block, an aluminum glass frame, dark
+    // cage posts with galvanized wire.
+    var wcol = [0.74,0.72,0.68], bcol = [0.58,0.58,0.56], mcol = [0.66,0.68,0.70], ccol = [0.20,0.21,0.22];
+    var MORTAR = [0.40,0.40,0.38], BASE = [0.20,0.20,0.21], BASE_H = 0.10, WIRE = [0.62,0.64,0.64];
+    var SHINE = [0.95,0.98,1.0], JP = 0.01;
     var DW = st._dw || 1;                            // CFG3: a door's width in units (36 in)
     var grp = { n: { p: [], n: [], c: [] }, s: { p: [], n: [], c: [] },
                 e: { p: [], n: [], c: [] }, w: { p: [], n: [], c: [] } };
-    var gP = [], gN = [], gC = [], GLASS = [0.62, 0.80, 0.92];
+    var gP = [], gN = [], gC = [], GLASS = [0.55, 0.78, 0.92];
     // F26: blocked (non-floor) tiles get a dark cap over the floor grid and a
     // wall along each edge they share with floor, named for the perimeter
     // wall that faces the same way (floor to its south = like the north
@@ -603,33 +612,76 @@
     }
     // One straight, full-height wall piece from (x0, z0) to (x1, z1) on the
     // floor plan, of wall type `t`, into side group `g`. `alongX` says which
-    // way it runs. Glass is a framed pane; a cage is posts, rails and wire.
+    // way it runs. 3D15: each type looks like its material. Drywall is
+    // painted board with a dark cove base; block is concrete masonry with its
+    // mortar joints in running bond; glass is a pane in an aluminum frame, a
+    // mullion every 4 ft and two highlight streaks a pane; a cage is square
+    // wire mesh on dark posts every 4 ft. Joints and trim stand JP off both
+    // faces so they never fight the face for depth.
+    function pushStrip(G, alongX, x0, z0, x1, z1, a0, a1, y0, y1, col) {
+      if (alongX) pushBox(G.p,G.n,G.c, a0,y0,z0 - JP, a1,y1,z1 + JP, col);
+      else        pushBox(G.p,G.n,G.c, x0 - JP,y0,a0, x1 + JP,y1,a1, col);
+    }
+    // A slanted highlight band on a glass pane, both faces: its foot runs
+    // from a0 to a1 at height yb, and it leans `d` along the wall by yt.
+    function pushStreak(alongX, mid, a0, a1, d, yb, yt) {
+      [[mid + 0.012, 1], [mid - 0.012, -1]].forEach(function (f) {
+        var q = [[a0, yb], [a1, yb], [a1 + d, yt], [a0, yb], [a1 + d, yt], [a0 + d, yt]];
+        q.forEach(function (v) {
+          if (alongX) { gP.push(v[0], v[1], f[0]); gN.push(0, 0, f[1]); }
+          else        { gP.push(f[0], v[1], v[0]); gN.push(f[1], 0, 0); }
+          gC.push(SHINE[0], SHINE[1], SHINE[2]);
+        });
+      });
+    }
     function pushWallPiece(g, t, x0, z0, x1, z1, alongX) {
-      var G = grp[g];
-      if (t !== 'glass' && t !== 'cage') {
-        pushBox(G.p,G.n,G.c, x0,0,z0, x1,ceilH,z1, t === 'block' ? bcol : wcol);
+      var G = grp[g], s0 = alongX ? x0 : z0, s1 = alongX ? x1 : z1, len = s1 - s0;
+      var mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, mid = alongX ? mz : mx, i, a;
+      if (t === 'block') {
+        pushBox(G.p,G.n,G.c, x0,0,z0, x1,ceilH,z1, bcol);
+        var nc = Math.max(4, Math.round(ceilH / 0.25)), ch = ceilH / nc, bl = 2 * ch, jt = 0.008;
+        for (i = 1; i < nc; i++) pushStrip(G, alongX, x0, z0, x1, z1, s0, s1, i * ch - jt, i * ch + jt, MORTAR);
+        for (i = 0; i < nc; i++) {                         // head joints, staggered a half block
+          var off = (i % 2) ? bl / 2 : 0;
+          for (a = Math.ceil((s0 - off) / bl) * bl + off; a < s1 - jt; a += bl) {
+            if (a > s0 + jt) pushStrip(G, alongX, x0, z0, x1, z1, a - jt, a + jt, i * ch, (i + 1) * ch, MORTAR);
+          }
+        }
         return;
       }
-      var len = alongX ? (x1 - x0) : (z1 - z0), fr = 0.05, fcol = (t === 'glass') ? mcol : ccol;
-      var steps = Math.max(1, Math.round(len)), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-      for (var i = 0; i <= steps; i++) {                     // a post at each tile boundary
-        var a = (alongX ? x0 : z0) + len * i / steps;
+      if (t !== 'glass' && t !== 'cage') {                 // drywall
+        pushBox(G.p,G.n,G.c, x0,0,z0, x1,ceilH,z1, wcol);
+        pushStrip(G, alongX, x0, z0, x1, z1, s0, s1, 0, BASE_H, BASE);
+        return;
+      }
+      var panels = Math.max(1, Math.round(len / 2)), pw = len / panels, fr = 0.05;
+      var fcol = (t === 'glass') ? mcol : ccol;
+      for (i = 0; i <= panels; i++) {                      // a mullion or post every 4 ft
+        a = s0 + pw * i;
         if (alongX) pushBox(G.p,G.n,G.c, a - fr / 2,0,z0, a + fr / 2,ceilH,z1, fcol);
         else        pushBox(G.p,G.n,G.c, x0,0,a - fr / 2, x1,ceilH,a + fr / 2, fcol);
       }
-      var rails = (t === 'glass') ? [[0, 0.08], [ceilH - 0.06, ceilH]]
-                                  : [[0, 0.05], [1.1, 1.14], [ceilH - 0.05, ceilH]];
+      var rails = (t === 'glass') ? [[0, 0.10], [ceilH - 0.06, ceilH]] : [[0, 0.05], [ceilH - 0.05, ceilH]];
       rails.forEach(function (rr) { pushBox(G.p,G.n,G.c, x0,rr[0],z0, x1,rr[1],z1, fcol); });
       if (t === 'glass') {
-        if (alongX) pushBox(gP,gN,gC, x0,0.08,mz - 0.01, x1,ceilH - 0.06,mz + 0.01, GLASS);
-        else        pushBox(gP,gN,gC, mx - 0.01,0.08,z0, mx + 0.01,ceilH - 0.06,z1, GLASS);
+        var y0 = 0.10, y1 = ceilH - 0.06, hgt = y1 - y0;
+        if (alongX) pushBox(gP,gN,gC, x0,y0,mz - 0.01, x1,y1,mz + 0.01, GLASS);
+        else        pushBox(gP,gN,gC, mx - 0.01,y0,z0, mx + 0.01,y1,z1, GLASS);
+        for (i = 0; i < panels; i++) {
+          var q0 = s0 + pw * i + fr / 2, qw = pw - fr, d = qw * 0.25;
+          pushStreak(alongX, mid, q0 + qw * 0.16, q0 + qw * 0.27, d, y0 + hgt * 0.2, y0 + hgt * 0.8);
+          pushStreak(alongX, mid, q0 + qw * 0.33, q0 + qw * 0.37, d, y0 + hgt * 0.2, y0 + hgt * 0.8);
+        }
         return;
       }
-      var nWire = Math.max(1, Math.round(len * 8)), ww = 0.008;   // wire every 1/8 tile
-      for (var k = 1; k < nWire; k++) {
-        var b = (alongX ? x0 : z0) + len * k / nWire;
-        if (alongX) pushBox(G.p,G.n,G.c, b - ww,0.05,mz - ww, b + ww,ceilH - 0.05,mz + ww, fcol);
-        else        pushBox(G.p,G.n,G.c, mx - ww,0.05,b - ww, mx + ww,ceilH - 0.05,b + ww, fcol);
+      var sp = 0.125, ww = 0.005, yb = 0.05, yt = ceilH - 0.05;   // cage: a 3 in square mesh
+      for (a = Math.ceil(s0 / sp) * sp; a < s1; a += sp) {
+        if (alongX) pushBox(G.p,G.n,G.c, a - ww,yb,mz - ww, a + ww,yt,mz + ww, WIRE);
+        else        pushBox(G.p,G.n,G.c, mx - ww,yb,a - ww, mx + ww,yt,a + ww, WIRE);
+      }
+      for (var y = yb + sp; y < yt; y += sp) {
+        if (alongX) pushBox(G.p,G.n,G.c, x0,y - ww,mz - ww, x1,y + ww,mz + ww, WIRE);
+        else        pushBox(G.p,G.n,G.c, mx - ww,y - ww,z0, mx + ww,y + ww,z1, WIRE);
       }
     }
     // Outer walls, one run per stretch between doors.
@@ -640,15 +692,24 @@
       // any inch, so walk the sorted openings.
       var cuts = doors.filter(function (d) { return d.wall === side; })
                       .map(function (d) { return d.pos; }).sort(function (a, b) { return a - b; });
-      function piece(a, i) {
+      function piece(a, i, ty) {
         if (i <= a) return;
-        if (side === 'n')      pushWallPiece('n', t, a, 0, i, WALL_T, true);
-        else if (side === 's') pushWallPiece('s', t, a, H - WALL_T, i, H, true);
-        else if (side === 'w') pushWallPiece('w', t, 0, a, WALL_T, i, false);
-        else                   pushWallPiece('e', t, W - WALL_T, a, W, i, false);
+        if (side === 'n')      pushWallPiece('n', ty, a, 0, i, WALL_T, true);
+        else if (side === 's') pushWallPiece('s', ty, a, H - WALL_T, i, H, true);
+        else if (side === 'w') pushWallPiece('w', ty, 0, a, WALL_T, i, false);
+        else                   pushWallPiece('e', ty, W - WALL_T, a, W, i, false);
       }
-      cuts.forEach(function (g) { piece(a0, g); a0 = Math.max(a0, g + DW); });
-      piece(a0, len);
+      // W5: run by run (a glass part, say), each cut at the doors.
+      var runs = (st._perimRuns && st._perimRuns[side]) || [{ a: 0, len: len, type: t }];
+      runs.forEach(function (r) {
+        var s0 = Math.max(a0, r.a), e0 = r.a + r.len;
+        cuts.forEach(function (g) {
+          if (g + DW <= s0 || g >= e0) return;
+          piece(s0, Math.min(g, e0), r.type);
+          s0 = Math.max(s0, g + DW);
+        });
+        piece(s0, e0, r.type);
+      });
     });
     // F26: the walls along blocked tiles, drywall. F48: one mesh per face
     // plane: `at` is the face toward the floor, the blocked side lies to the
@@ -660,6 +721,8 @@
         var key = side + ':' + at.toFixed(5);
         var g = innerFaces[key] || (innerFaces[key] = { side: side, at: at, p: [], n: [], c: [] });
         pushBox(g.p,g.n,g.c, b[0],0,b[1], b[2],ceilH,b[3], wcol);
+        pushStrip(g, side === 'n' || side === 's', b[0], b[1], b[2], b[3],   // 3D15: drywall's base
+                  side === 'n' || side === 's' ? b[0] : b[1], side === 'n' || side === 's' ? b[2] : b[3], 0, BASE_H, BASE);
       });
     });
     var innerWalls = Object.keys(innerFaces).map(function (k) {

@@ -1290,6 +1290,19 @@
     if (!T) return null;
     return T[id] || T.drywall;
   }
+  // W5: an outer wall's type tile by tile, `len` tiles from the west end of
+  // 'n' and 's' or the north end of 'e' and 'w': the wall's own type
+  // (`wallTypes`) under the parts in `room.perimSegs`.
+  function perimeterTypes(room, side, len) {
+    var L = (len != null) ? len : ((side === 'n' || side === 's') ? (room.widthTiles | 0) : (room.heightTiles | 0));
+    var base = (room.wallTypes && room.wallTypes[side]) || 'drywall', at = new Array(L), j;
+    for (j = 0; j < L; j++) at[j] = base;
+    (room.perimSegs || []).forEach(function (sg) {
+      if (!sg || sg.side !== side) return;
+      for (j = Math.max(0, sg.a | 0); j < Math.min(L, (sg.a | 0) + (sg.len | 0)); j++) at[j] = sg.type || base;
+    });
+    return at;
+  }
   // N10: the overhead raceways' price: each run's feet times its dollars a
   // foot (tray that is already there costs nothing), and their total feet.
   function racewaysCost(room) {
@@ -1309,21 +1322,25 @@
     var tf = feetPerTile(room), total = 0;
     var ws = room.walls || [];
     for (var i = 0; i < ws.length; i++) total += wallTypeOf(ws[i].type).costPerFt * tf;
-    var wt = room.wallTypes;
-    if (wt) {
+    // W2/W5: each outer wall that isn't drywall, by the tile, along the
+    // floor (not along blocked tiles); a part of another type (W5) is priced
+    // as its own type.
+    if (room.wallTypes || (room.perimSegs && room.perimSegs.length)) {
       var W = room.widthTiles | 0, H = room.heightTiles | 0;
       var mask = blockedMask(room, W, H);
       var sides = ['n', 's', 'e', 'w'];
       for (var k = 0; k < sides.length; k++) {
-        var side = sides[k], t = wt[side];
-        if (!t || t === 'drywall') continue;
-        var span = (side === 'n' || side === 's') ? W : H, tiles = 0;
-        for (var j = 0; j < span; j++) {
+        var side = sides[k], types = perimeterTypes(room, side), tiles = {}, order = [];
+        for (var j = 0; j < types.length; j++) {
+          var t = types[j];
+          if (!t || t === 'drywall') continue;
           var x = side === 'w' ? 0 : side === 'e' ? W - 1 : j;
           var y = side === 'n' ? 0 : side === 's' ? H - 1 : j;
-          if (!mask || !mask[y * W + x]) tiles++;
+          if (mask && mask[y * W + x]) continue;
+          if (!tiles[t]) { tiles[t] = 0; order.push(t); }
+          tiles[t]++;
         }
-        total += wallTypeOf(t).costPerFt * tiles * tf;
+        for (var o = 0; o < order.length; o++) total += wallTypeOf(order[o]).costPerFt * tiles[order[o]] * tf;
       }
     }
     return Math.round(total);
@@ -1347,10 +1364,12 @@
     var gk = gridK(room);
     var mode = new Uint8Array(N * 4), k = new Float64Array(N * 4), trap = new Float64Array(N);
     var drywall = wallTypeOf('drywall') || { pass: 0, leak: 0, trap: 1 };
-    var wt = room.wallTypes || null;
+    // W5: each outer wall's type tile by tile along it.
     var outer = {};
     ['n', 's', 'w', 'e'].forEach(function (sd) {
-      outer[sd] = (wt && wt[sd] && wallTypeOf(wt[sd])) || drywall;
+      outer[sd] = perimeterTypes(room, sd, (sd === 'n' || sd === 's') ? W : H).map(function (t) {
+        return wallTypeOf(t) || drywall;
+      });
     });
     // Interior walls by edge: 'h' between (x, y-1) and (x, y); 'v' between (x-1, y) and (x, y).
     var hW = null, vW = null;
@@ -1381,19 +1400,19 @@
       for (var xx = 0; xx < W; xx++) {
         var p = yy * W + xx, b4 = p * 4, t = 0;
         // North
-        if (yy === 0) t += setSide(b4, outer.n, true);
+        if (yy === 0) t += setSide(b4, outer.n[xx], true);
         else if (blk && blk[p - W]) { mode[b4] = 1; t += 1; }
         else if (hW && hW[p]) t += setSide(b4, hW[p], false);
         // South
-        if (yy === H - 1) t += setSide(b4 + 1, outer.s, true);
+        if (yy === H - 1) t += setSide(b4 + 1, outer.s[xx], true);
         else if (blk && blk[p + W]) { mode[b4 + 1] = 1; t += 1; }
         else if (hW && hW[p + W]) t += setSide(b4 + 1, hW[p + W], false);
         // West
-        if (xx === 0) t += setSide(b4 + 2, outer.w, true);
+        if (xx === 0) t += setSide(b4 + 2, outer.w[yy], true);
         else if (blk && blk[p - 1]) { mode[b4 + 2] = 1; t += 1; }
         else if (vW && vW[p]) t += setSide(b4 + 2, vW[p], false);
         // East
-        if (xx === W - 1) t += setSide(b4 + 3, outer.e, true);
+        if (xx === W - 1) t += setSide(b4 + 3, outer.e[yy], true);
         else if (blk && blk[p + 1]) { mode[b4 + 3] = 1; t += 1; }
         else if (vW && vW[p + 1]) t += setSide(b4 + 3, vW[p + 1], false);
         trap[p] = t;
@@ -2062,6 +2081,21 @@
         }
       }
     }
+    // W5: each 1 ft cell of an outer wall takes the type of most of its
+    // inches (the wall's own type on a tie), like the interior walls above.
+    out.perimSegs = [];
+    if (room.perimSegs && room.perimSegs.length) {
+      ['n', 's', 'e', 'w'].forEach(function (side) {
+        var horiz = side === 'n' || side === 's', Li = horiz ? Wi : Hi, Lc = horiz ? W : H;
+        var inch = perimeterTypes(room, side, Li), base = (room.wallTypes && room.wallTypes[side]) || 'drywall';
+        for (var c = 0; c < Lc; c++) {
+          var cnt = {}, best = base, bestN = 0;
+          for (var q = c * CELL_IN; q < Math.min(Li, (c + 1) * CELL_IN); q++) cnt[inch[q]] = (cnt[inch[q]] || 0) + 1;
+          for (var ty in cnt) if (cnt[ty] > bestN || (cnt[ty] === bestN && ty === base)) { best = ty; bestN = cnt[ty]; }
+          if (best !== base) out.perimSegs.push({ side: side, a: c, len: 1, type: best });
+        }
+      });
+    }
     function cdoor(d) { return d ? { wall: d.wall, pos: Math.round(d.pos / CELL_IN), flip: d.flip } : d; }
     out.door = cdoor(room.door);
     out.extraDoors = (room.extraDoors || []).map(cdoor);
@@ -2187,6 +2221,7 @@
     roomAreaSqFt: roomAreaSqFt,
     blockedMask: blockedMask,
     wallCost: wallCost,                // W1/W2: build price of the walls
+    perimeterTypes: perimeterTypes,    // W5: an outer wall's type tile by tile
     racewaysCost: racewaysCost,        // N10: the overhead raceways' price
     wallCoefficients: wallCoefficients,          // F26: per-tile mask of the blocked (non-floor) tiles
     estimateRoomTemp: estimateRoomTemp,

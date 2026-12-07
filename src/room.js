@@ -14,6 +14,7 @@
  *     blocked: [ [x, y, w, h], ... ]  // F26/CFG3: non-floor rectangles inside the room
  *     walls: [ {o:'h'|'v', x, y, type, door?, doorFlip?} ],   // W1: interior walls on tile edges
  *     wallTypes: null | {n, s, e, w},              // W2: outer wall types (null = drywall)
+ *     perimSegs: [ {side, a, len, type} ],         // W5: part of an outer wall of another type
  *     door: null | {wall, pos, flip?},             // the first outer door (null = south, centered)
  *     extraDoors: [ {wall, pos, flip?} ]           // W3: outer doors past the first
  *   }
@@ -125,6 +126,8 @@
       // W1/W2/W3: interior walls, outer wall types and the extra outer doors.
       walls: opts.walls ? opts.walls.map(normWall) : [],
       wallTypes: opts.wallTypes ? normWallTypes(opts.wallTypes) : null,
+      perimSegs: opts.perimSegs ? normPerimSegs(opts.perimSegs, opts.widthTiles || DEFAULTS.widthTiles,
+                                                opts.heightTiles || DEFAULTS.heightTiles, opts.wallTypes) : [],
       extraDoors: opts.extraDoors ? opts.extraDoors.map(function (d) { return doorRecord(d.wall, d.pos | 0, d.flip); }) : []
     };
   }
@@ -760,7 +763,84 @@
     next[side] = normWallType(type);
     var before = perimeterType(room, side);
     room.wallTypes = normWallTypes(next);
+    // W5: a part that now matches the wall's own type is no longer a part.
+    if (room.perimSegs && room.perimSegs.length) {
+      room.perimSegs = normPerimSegs(room.perimSegs, room.widthTiles, room.heightTiles, room.wallTypes);
+    }
     return { ok: true, changed: before !== next[side] };
+  }
+
+  // W5: part of an outer wall can be another type (a run of glass beside a
+  // door, say). `room.perimSegs` holds those parts, [{ side, a, len, type }],
+  // `a` and `len` in tiles along the side: from the west end of the north
+  // and south walls, from the north end of the east and west walls. The
+  // canonical form is sorted n, s, e, w then by `a`, merged where two of a
+  // type touch, clipped to the wall, and keeps only parts whose type differs
+  // from the wall's own (`wallTypes`), so a room without parts reads exactly
+  // as before.
+  var SIDES = ['n', 's', 'e', 'w'];
+  function perimeterLength(room, side) {
+    return (side === 'n' || side === 's') ? (room.widthTiles | 0) : (room.heightTiles | 0);
+  }
+  function normPerimSegs(segs, W, H, wallTypes) {
+    var out = [];
+    SIDES.forEach(function (side) {
+      var L = (side === 'n' || side === 's') ? (W | 0) : (H | 0);
+      var base = (wallTypes && wallTypes[side] && normWallType(wallTypes[side])) || DEFAULT_WALL_TYPE;
+      var at = new Array(L), j;
+      for (j = 0; j < L; j++) at[j] = base;
+      (segs || []).forEach(function (sg) {
+        if (!sg || sg.side !== side) return;
+        var a = Math.max(0, sg.a | 0), b = Math.min(L, (sg.a | 0) + Math.max(0, sg.len | 0)), t = normWallType(sg.type);
+        for (j = a; j < b; j++) at[j] = t;
+      });
+      var cur = null;
+      for (j = 0; j <= L; j++) {
+        var t2 = j < L ? at[j] : null;
+        if (cur && t2 === cur.type) { cur.len++; continue; }
+        if (cur && cur.type !== base) out.push(cur);
+        cur = t2 ? { side: side, a: j, len: 1, type: t2 } : null;
+      }
+    });
+    return out;
+  }
+  // The type at tile `along` of an outer wall.
+  function perimeterTypeAt(room, side, along) {
+    var ss = room.perimSegs || [];
+    for (var i = 0; i < ss.length; i++) {
+      if (ss[i].side === side && along >= ss[i].a && along < ss[i].a + ss[i].len) return ss[i].type;
+    }
+    return perimeterType(room, side);
+  }
+  // An outer wall as runs of one type each, end to end: [{ a, len, type }].
+  function perimeterRuns(room, side) {
+    var L = perimeterLength(room, side), base = perimeterType(room, side), out = [], at = 0;
+    (room.perimSegs || []).filter(function (sg) { return sg.side === side; })
+      .sort(function (p, q) { return p.a - q.a; })
+      .forEach(function (sg) {
+        var a = Math.max(at, sg.a), b = Math.min(L, sg.a + sg.len);
+        if (b <= a) return;
+        if (a > at) out.push({ a: at, len: a - at, type: base });
+        out.push({ a: a, len: b - a, type: sg.type });
+        at = b;
+      });
+    if (at < L) out.push({ a: at, len: L - at, type: base });
+    return out;
+  }
+  // Give tiles [a, a + len) of an outer wall `type`; the wall's own type
+  // takes a part back out.
+  function setPerimeterRun(room, side, a, len, type) {
+    if (viewOnly) return { ok: false, reason: 'view-only' };
+    if (SIDES.indexOf(side) < 0) return { ok: false, reason: 'out-of-bounds' };
+    var L = perimeterLength(room, side);
+    a = a | 0; len = len | 0;
+    var b = Math.min(L, a + len);
+    a = Math.max(0, a);
+    if (b <= a) return { ok: false, reason: 'out-of-bounds' };
+    var before = JSON.stringify(room.perimSegs || []);
+    room.perimSegs = normPerimSegs((room.perimSegs || []).concat([{ side: side, a: a, len: b - a, type: normWallType(type) }]),
+                                   room.widthTiles, room.heightTiles, room.wallTypes);
+    return { ok: true, changed: JSON.stringify(room.perimSegs) !== before };
   }
 
   // W3: a door in an interior wall. Turning one on builds a wall of `type`
@@ -2086,6 +2166,10 @@
     if (room.walls && room.walls.length) {
       room.walls = room.walls.filter(function (w) { return edgeValid(room, w.o, w.x, w.y); });
     }
+    // W5: and clip the outer walls' parts to the new lengths.
+    if (room.perimSegs && room.perimSegs.length) {
+      room.perimSegs = normPerimSegs(room.perimSegs, room.widthTiles, room.heightTiles, room.wallTypes);
+    }
     // Re-clamp the door so a resize doesn't leave it past the wall end.
     if (room.door) {
       room.door.pos = clampDoorPos(room, room.door.wall, room.door.pos);
@@ -2211,6 +2295,11 @@
     interiorWallFeet: interiorWallFeet,
     perimeterType: perimeterType,
     setPerimeterType: setPerimeterType,
+    perimeterLength: perimeterLength,           // W5
+    normPerimSegs: normPerimSegs,
+    perimeterTypeAt: perimeterTypeAt,
+    perimeterRuns: perimeterRuns,
+    setPerimeterRun: setPerimeterRun,
     setWallDoor: setWallDoor,
     flipWallDoor: flipWallDoor,
     perimeterDoors: perimeterDoors,

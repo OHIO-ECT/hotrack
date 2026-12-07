@@ -282,17 +282,26 @@
     // E25: the floor cells along an outer cage wall, weighted by how many
     // cage sides they touch. A part with any trades its unbalanced air
     // there; one with none spreads it evenly, as before.
-    var wt = room.wallTypes || null, edgeW = null;
-    var cageN = !!(wt && passesAir(wt.n)), cageS = !!(wt && passesAir(wt.s));
-    var cageW = !!(wt && passesAir(wt.w)), cageE = !!(wt && passesAir(wt.e));
-    if (cageN || cageS || cageW || cageE) {
+    // W5: a cell counts the part of the outer wall at its middle, so a
+    // stretch of cage in an otherwise solid wall trades air only there.
+    var wt = room.wallTypes || null, edgeW = null, RMd = NS.room;
+    function cageAt(side, along) {
+      return passesAir((RMd && RMd.perimeterTypeAt) ? RMd.perimeterTypeAt(room, side, along) : (wt && wt[side]));
+    }
+    var anyCage = ['n', 's', 'e', 'w'].some(function (sd) {
+      return passesAir(wt && wt[sd]) ||
+             (room.perimSegs || []).some(function (sg) { return sg.side === sd && passesAir(sg.type); });
+    });
+    if (anyCage) {
       edgeW = new Float64Array(N);
+      var Wi = room.widthTiles | 0, Hi = room.heightTiles | 0;
       for (j = 0; j < H; j++) {
         for (i = 0; i < W; i++) {
           c = j * W + i;
           if (solid[c]) continue;
-          edgeW[c] = (cageN && j === 0 ? 1 : 0) + (cageS && j === H - 1 ? 1 : 0) +
-                     (cageW && i === 0 ? 1 : 0) + (cageE && i === W - 1 ? 1 : 0);
+          var xi = Math.min(Wi - 1, i * CELL_IN + CELL_IN / 2), yi = Math.min(Hi - 1, j * CELL_IN + CELL_IN / 2);
+          edgeW[c] = (j === 0 && cageAt('n', xi) ? 1 : 0) + (j === H - 1 && cageAt('s', xi) ? 1 : 0) +
+                     (i === 0 && cageAt('w', yi) ? 1 : 0) + (i === W - 1 && cageAt('e', yi) ? 1 : 0);
         }
       }
     }
